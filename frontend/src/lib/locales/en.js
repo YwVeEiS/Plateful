@@ -383,7 +383,7 @@ export default {
     title: 'Paint',
     start: 'Paint',
     painted: 'Painted',
-    color: 'Colour',
+    color: 'Color',
     supports: 'Supports',
     seam: 'Seam',
     enforce: 'Enforce',
