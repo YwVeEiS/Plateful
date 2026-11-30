@@ -3,8 +3,8 @@ FTPS (990, implizites TLS) für den Upload auf die microSD.
 
 Erkenntnisse aus M0 (PLAN): Der P1 schickt nur Änderungen, deshalb wird zusammengeführt und alle
 5 Minuten `pushall` angefordert. `mc_percent` zählt die Vorbereitung mit, Plateful rechnet den
-Fortschritt ab der ersten Schicht. Der FTPS-Datenkanal muss die TLS-Sitzung wiederverwenden, und das
-TLS-Ende darf nicht abgewartet werden.
+Fortschritt ab der ersten Schicht. Der FTPS-Datenkanal muss die TLS-Sitzung wiederverwenden. Beim
+Upload close_notify senden (sonst meldet der X1 „426“), auf die Antwort aber nur kurz warten (der P1 schickt keine).
 """
 from __future__ import annotations
 
@@ -421,7 +421,8 @@ def _num(v, lo: float, hi: float) -> float:
 # --- FTPS ------------------------------------------------------------------------------
 
 class _ImplicitFTPS(ftplib.FTP_TLS):
-    """Bambu: implizites TLS auf 990, Datenkanal mit derselben TLS-Sitzung, ohne close_notify abzuwarten."""
+    """Bambu: implicit TLS on 990, data channel reuses the TLS session; close_notify is sent but its answer
+    is only awaited briefly (see _send_close_notify)."""
 
     def __init__(self, *a, **k):
         super().__init__(*a, **k)
@@ -448,7 +449,19 @@ class _ImplicitFTPS(ftplib.FTP_TLS):
         with self.transfercmd(cmd, rest) as conn:
             while buf := fp.read(blocksize):
                 conn.sendall(buf)
+            _send_close_notify(conn)
         return self.voidresp()
+
+
+def _send_close_notify(conn: ssl.SSLSocket) -> None:
+    """End the TLS data channel properly. The X1 answers a channel closed without close_notify with
+    "426 Failure reading network stream", the P1 never answers with its own close_notify. So send ours
+    and wait only briefly for the reply."""
+    conn.settimeout(3)
+    try:
+        conn.unwrap()
+    except (OSError, ValueError):  # ssl.SSLError and timeouts are OSErrors
+        pass
 
 
 def ftps_upload(host: str, code: str, path: Path, remote_name: str) -> None:
