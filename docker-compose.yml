@@ -1,0 +1,52 @@
+# Plateful with prebuilt images from GitHub Container Registry.
+#
+#   mkdir plateful && cd plateful
+#   curl -O https://raw.githubusercontent.com/YwVeEiS/Plateful/main/docker-compose.yml
+#   docker compose up -d
+#
+# Then open http://<your-server>:8320 and follow the setup assistant.
+#
+# Both containers use the host network: the backend discovers printers via SSDP/mDNS and talks to them
+# on your LAN, and the web app forwards /api/ and /ws to 127.0.0.1:8321. Host networking needs Linux
+# (Docker Desktop on macOS/Windows does not fully support it).
+name: plateful
+services:
+  plateful-backend:
+    image: ghcr.io/ywveeis/plateful-backend:latest
+    container_name: plateful-backend
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - ./plateful-data:/data          # database, uploads, slices, backups
+    environment:
+      TZ: UTC                          # your time zone, e.g. America/New_York
+      PORT: "8321"
+      # Optional: create the admin account on first start (otherwise the setup assistant asks)
+      # ADMIN_USER: admin
+      # ADMIN_PASSWORD: change-me
+      # Optional: preset Spoolman and failure detection (can also be set in the app)
+      # SPOOLMAN_URL: http://127.0.0.1:7912
+      # DETECT_URL: http://127.0.0.1:3333
+
+  plateful-webapp:
+    image: ghcr.io/ywveeis/plateful-webapp:latest
+    container_name: plateful-webapp
+    restart: unless-stopped
+    network_mode: host                 # serves the web app on port 8320
+    environment:
+      TZ: UTC
+    depends_on:
+      - plateful-backend
+
+  # Optional: AI failure detection (Obico ML API, CPU). Afterwards enter http://127.0.0.1:3333
+  # under More → Failure detection. Builds from source on first start (takes a while).
+  # ml-api:
+  #   build:
+  #     context: https://github.com/TheSpaghettiDetective/obico-server.git#release:ml_api
+  #     dockerfile: Containerfile.cpu
+  #   image: obico-ml-api:local
+  #   container_name: plateful-ml-api
+  #   restart: unless-stopped
+  #   network_mode: host               # listens on port 3333
+  #   environment:
+  #     ML_API_TOKEN: choose-a-long-random-token   # enter the same token in Plateful

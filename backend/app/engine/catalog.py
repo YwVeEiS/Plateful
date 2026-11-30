@@ -1,0 +1,401 @@
+"""Druckermodelle, die Plateful kennt: welche Engine-Profile, Druckplatten und Qualitätsstufen dazugehören.
+
+Basic-Einstellungen (Qualität, Stützen, Haftung, Festigkeit, Druckplatte) werden hier in Orca-Werte
+übersetzt. Advanced (M4) setzt später einzelne Werte direkt.
+"""
+from __future__ import annotations
+
+import re
+
+from .profiles import Library, first_value
+
+# Druckplatten, wie Plateful sie nennt → Orca-Name (`curr_bed_type`)
+PLATES = {
+    "textured": "Textured PEI Plate",
+    "smooth": "High Temp Plate",
+    "shimmer": "Textured PEI Plate",   # Effektplatte, Temperaturen wie texturiert
+    "supertack": "Supertack Plate",
+    "cool": "Cool Plate",
+    "engineering": "Engineering Plate",
+}
+
+MODELS: dict[str, dict] = {
+    "snapmaker_u1": {
+        "label": "Snapmaker U1",
+        "protocol": "moonraker",
+        "vendor": "Snapmaker",
+        "machine": "Snapmaker U1 (0.4 nozzle)",
+        "quality": {
+            "fast": "0.28mm Standard @Snapmaker U1 (0.4 nozzle)",
+            "standard": "0.20mm Standard @Snapmaker U1 (0.4 nozzle)",
+            "fine": "0.12mm Standard @Snapmaker U1 (0.4 nozzle)",
+        },
+        "plates": ["textured", "smooth", "shimmer"],
+        "default_plate": "textured",
+        "tools": 4,
+        "output": "gcode",
+        "filament_vendor": "Snapmaker",
+    },
+    "bambu_p1s": {
+        "label": "Bambu Lab P1S",
+        "protocol": "bambu",
+        "vendor": "BBL",
+        "machine": "Bambu Lab P1S 0.4 nozzle",
+        "quality": {
+            "fast": "0.24mm Draft @BBL X1C",
+            "standard": "0.20mm Standard @BBL X1C",
+            "fine": "0.12mm Fine @BBL X1C",
+        },
+        "plates": ["textured", "smooth", "shimmer", "supertack", "cool", "engineering"],
+        "default_plate": "textured",
+        "tools": 4,
+        "output": "gcode.3mf",
+        "filament_vendor": "Bambu Lab",
+    },
+    "bambu_x1c": {
+        "label": "Bambu Lab X1 Carbon",
+        "protocol": "bambu",
+        "vendor": "BBL",
+        "machine": "Bambu Lab X1 Carbon 0.4 nozzle",
+        "quality": {
+            "fast": "0.24mm Draft @BBL X1C",
+            "standard": "0.20mm Standard @BBL X1C",
+            "fine": "0.12mm Fine @BBL X1C",
+        },
+        "plates": ["textured", "smooth", "shimmer", "supertack", "cool", "engineering"],
+        "default_plate": "textured",
+        "tools": 4,
+        "output": "gcode.3mf",
+        "filament_vendor": "Bambu Lab",
+    },
+}
+
+# Bambu meldet Modellcodes per SSDP/MQTT
+BAMBU_MODEL_CODES = {
+    "C11": "bambu_p1s",   # P1P (beim Nutzer ein P1P mit P1S-Umbau)
+    "C12": "bambu_p1s",   # P1S
+    "BL-P001": "bambu_x1c",
+    "BL-P002": "bambu_x1c",  # X1
+    "C13": "bambu_x1c",   # X1E
+}
+
+QUALITIES = ("fast", "standard", "fine")
+SUPPORTS = ("off", "auto", "everywhere")
+ADHESION = ("auto", "on", "off")
+STRENGTH = ("light", "normal", "strong")
+
+BASIC_DEFAULTS = {"quality": "standard", "supports": "off", "adhesion": "auto", "strength": "normal"}
+
+
+def model(model_id: str) -> dict:
+    if model_id not in MODELS:
+        raise KeyError(model_id)
+    return MODELS[model_id]
+
+
+def _norm(s: str) -> str:
+    return "".join(ch for ch in (s or "").lower() if ch.isalnum())
+
+
+def same_printer(model_id: str, creator: str | None) -> bool:
+    """Wurden die Einstellungen einer 3MF für dieses Druckermodell gemacht? creator = printer_model bzw.
+    printer_settings_id aus der Datei („Bambu Lab P2S“, „Snapmaker U1 (0.4 nozzle)“). Unbekannt zählt als gleich."""
+    if not creator or model_id not in MODELS:
+        return True
+    m = MODELS[model_id]
+    c = _norm(creator)
+    return any(_norm(n) and (c.startswith(_norm(n)) or _norm(n).startswith(c)) for n in (m["label"], m["machine"]))
+
+
+# Einstellungen, die zur Form gehören (Schichten, Wände, Füllung, Stützen, Brim, Naht …). Kommen die Einstellungen
+# einer 3MF von einem anderen Drucker, übernimmt Plateful nur diese; Geschwindigkeiten, Beschleunigungen,
+# Temperaturen, Lüfter und Rückzug kommen vom Profil des eigenen Druckers.
+DESIGN_KEYS = (
+    "layer_height", "initial_layer_print_height", "wall_loops", "top_shell_layers", "bottom_shell_layers",
+    "top_shell_thickness", "bottom_shell_thickness", "sparse_infill_density", "sparse_infill_pattern",
+    "top_surface_pattern", "bottom_surface_pattern", "internal_solid_infill_pattern", "infill_direction",
+    "enable_support", "support_type", "support_style", "support_on_build_plate_only", "support_threshold_angle",
+    "support_critical_regions_only", "support_top_z_distance", "support_bottom_z_distance",
+    "support_interface_top_layers", "support_interface_bottom_layers", "support_object_xy_distance",
+    "support_interface_pattern", "support_base_pattern", "support_base_pattern_spacing", "enforce_support_layers",
+    "tree_support_branch_angle", "tree_support_branch_diameter", "tree_support_wall_count",
+    "brim_type", "brim_width", "brim_object_gap", "raft_layers", "skirt_loops", "skirt_distance",
+    "seam_position", "ironing_type", "wall_generator", "wall_sequence", "only_one_wall_top",
+    "fuzzy_skin", "fuzzy_skin_thickness", "fuzzy_skin_point_distance", "elefant_foot_compensation",
+    "xy_hole_compensation", "xy_contour_compensation", "spiral_mode", "detect_thin_wall",
+    "enable_prime_tower", "prime_tower_width",
+)
+
+
+def basic_overrides(basic: dict, plate: str) -> dict:
+    """Basic-Einstellungen → Orca-Prozesswerte (ohne die Qualität, die wählt das Prozessprofil)."""
+    o: dict = {"curr_bed_type": PLATES.get(plate, PLATES["textured"])}
+    s = basic.get("supports", "off")
+    if s == "off":
+        o["enable_support"] = "0"
+    else:
+        o["enable_support"] = "1"
+        o["support_type"] = "tree(auto)"
+        o["support_on_build_plate_only"] = "1" if s == "auto" else "0"
+    a = basic.get("adhesion", "auto")
+    if a == "on":
+        o["brim_type"] = "outer_only"
+        o["brim_width"] = "5"
+    elif a == "off":
+        o["brim_type"] = "no_brim"
+    else:
+        o["brim_type"] = "auto_brim"
+    st = basic.get("strength", "normal")
+    if st == "light":
+        o["wall_loops"] = "2"
+        o["sparse_infill_density"] = "10%"
+    elif st == "strong":
+        o["wall_loops"] = "4"
+        o["sparse_infill_density"] = "30%"
+        o["top_shell_layers"] = "5"
+        o["bottom_shell_layers"] = "4"
+    return o
+
+
+# --- Advanced: die häufigsten Orca-Werte -----------------------------------------------
+# key = Orca-Schlüssel; scope process (Prozessprofil) bzw. filament (jedes Filamentprofil).
+# bed_temperature ist ein eigener Name: er setzt die Betttemperatur der gewählten Druckplatte.
+_INFILL = ["grid", "gyroid", "cubic", "crosshatch", "honeycomb", "3dhoneycomb", "lightning", "triangles",
+           "adaptivecubic", "line", "rectilinear", "concentric"]
+_TOP = ["monotonicline", "monotonic", "rectilinear", "concentric", "alignedrectilinear", "hilbertcurve",
+        "archimedeanchords", "octagramspiral"]
+ADVANCED: list[dict] = [
+    # Qualität
+    {"key": "layer_height", "group": "quality", "type": "float", "min": 0.04, "max": 0.4, "step": 0.02, "unit": "mm"},
+    {"key": "initial_layer_print_height", "group": "quality", "type": "float", "min": 0.1, "max": 0.4, "step": 0.02,
+     "unit": "mm"},
+    {"key": "seam_position", "group": "quality", "type": "enum", "options": ["aligned", "nearest", "back", "random"]},
+    {"key": "ironing_type", "group": "quality", "type": "enum", "options": ["no ironing", "top", "topmost", "solid"]},
+    {"key": "wall_generator", "group": "quality", "type": "enum", "options": ["classic", "arachne"]},
+    {"key": "fuzzy_skin", "group": "quality", "type": "enum", "options": ["none", "external", "all", "allwalls"],
+     "default": "none"},
+    {"key": "elefant_foot_compensation", "group": "quality", "type": "float", "min": 0, "max": 1, "step": 0.05,
+     "unit": "mm"},
+    # Festigkeit
+    {"key": "wall_loops", "group": "strength", "type": "int", "min": 1, "max": 20},
+    {"key": "top_shell_layers", "group": "strength", "type": "int", "min": 0, "max": 30},
+    {"key": "bottom_shell_layers", "group": "strength", "type": "int", "min": 0, "max": 30},
+    {"key": "sparse_infill_density", "group": "strength", "type": "percent", "min": 0, "max": 100, "step": 5,
+     "unit": "%"},
+    {"key": "sparse_infill_pattern", "group": "strength", "type": "enum", "options": _INFILL},
+    {"key": "top_surface_pattern", "group": "strength", "type": "enum", "options": _TOP},
+    {"key": "only_one_wall_top", "group": "strength", "type": "bool"},
+    {"key": "detect_thin_wall", "group": "strength", "type": "bool"},
+    # Geschwindigkeit
+    {"key": "outer_wall_speed", "group": "speed", "type": "int", "min": 10, "max": 1000, "step": 10, "unit": "mm/s"},
+    {"key": "inner_wall_speed", "group": "speed", "type": "int", "min": 10, "max": 1000, "step": 10, "unit": "mm/s"},
+    {"key": "sparse_infill_speed", "group": "speed", "type": "int", "min": 10, "max": 1000, "step": 10,
+     "unit": "mm/s"},
+    {"key": "top_surface_speed", "group": "speed", "type": "int", "min": 10, "max": 1000, "step": 10,
+     "unit": "mm/s"},
+    {"key": "initial_layer_speed", "group": "speed", "type": "int", "min": 5, "max": 500, "step": 5, "unit": "mm/s"},
+    # Stützen und Haftung
+    {"key": "support_type", "group": "support", "type": "enum",
+     "options": ["tree(auto)", "normal(auto)", "tree(manual)", "normal(manual)"]},
+    {"key": "support_threshold_angle", "group": "support", "type": "int", "min": 0, "max": 90, "step": 5,
+     "unit": "°"},
+    {"key": "support_top_z_distance", "group": "support", "type": "float", "min": 0, "max": 1, "step": 0.02,
+     "unit": "mm"},
+    {"key": "brim_width", "group": "support", "type": "float", "min": 0, "max": 20, "step": 1, "unit": "mm"},
+    {"key": "skirt_loops", "group": "support", "type": "int", "min": 0, "max": 10},
+    # Filament
+    {"key": "nozzle_temperature", "group": "filament", "type": "int", "min": 150, "max": 320, "step": 5,
+     "unit": "°C", "scope": "filament"},
+    {"key": "nozzle_temperature_initial_layer", "group": "filament", "type": "int", "min": 150, "max": 320,
+     "step": 5, "unit": "°C", "scope": "filament"},
+    {"key": "bed_temperature", "group": "filament", "type": "int", "min": 0, "max": 120, "step": 5, "unit": "°C",
+     "scope": "filament"},
+    {"key": "fan_max_speed", "group": "filament", "type": "int", "min": 0, "max": 100, "step": 5, "unit": "%",
+     "scope": "filament"},
+    # Sonstiges
+    {"key": "enable_prime_tower", "group": "other", "type": "bool"},
+    {"key": "enable_arc_fitting", "group": "other", "type": "bool"},
+    {"key": "print_sequence", "group": "other", "type": "enum", "options": ["by layer", "by object"]},
+]
+ADVANCED_BY_KEY = {f["key"]: f for f in ADVANCED}
+
+# Betttemperatur der Druckplatte → Orca-Schlüssel im Filamentprofil
+PLATE_TEMP_KEYS = {
+    "Textured PEI Plate": ("textured_plate_temp", "textured_plate_temp_initial_layer"),
+    "High Temp Plate": ("hot_plate_temp", "hot_plate_temp_initial_layer"),
+    "Cool Plate": ("cool_plate_temp", "cool_plate_temp_initial_layer"),
+    "Engineering Plate": ("eng_plate_temp", "eng_plate_temp_initial_layer"),
+    "Supertack Plate": ("supertack_plate_temp", "supertack_plate_temp_initial_layer"),
+}
+
+
+def clean_value(f: dict, v):
+    """Wert für ein Feld (ADVANCED oder Profil-Editor) prüfen; None, wenn ungültig."""
+    if v is None or v == "":
+        return None
+    t = f["type"]
+    try:
+        if t == "enum":
+            return v if v in f["options"] else None
+        if t == "bool":
+            return bool(v) if isinstance(v, bool) else str(v).lower() in ("1", "true", "on")
+        n = float(str(v).rstrip("%"))
+        if n != n or not f["min"] <= n <= f["max"]:
+            return None
+        return int(round(n)) if t in ("int", "percent") else round(n, 3)
+    except (TypeError, ValueError):
+        return None
+
+
+def clean_advanced(values: dict | None) -> dict:
+    """Nur bekannte Schlüssel mit gültigen Werten; alles andere fällt weg."""
+    out: dict = {}
+    for k, v in (values or {}).items():
+        f = ADVANCED_BY_KEY.get(k)
+        if f:
+            c = clean_value(f, v)
+            if c is not None:
+                out[k] = c
+    return out
+
+
+def orca_value(f: dict, v) -> str:
+    if f["type"] == "bool":
+        return "1" if v else "0"
+    if f["type"] == "percent":
+        return f"{v}%"
+    return str(v)
+
+
+def _set(d: dict, key: str, value: str) -> None:
+    """Wert setzen; Listenwerte (je Filament bzw. Druckervariante) bekommen ihn in jedem Eintrag."""
+    old = d.get(key)
+    d[key] = [value] * len(old) if isinstance(old, list) and old else value
+
+
+def apply_advanced(advanced: dict, plate_type: str, process: dict | None = None,
+                   filaments: list[dict] | None = None) -> None:
+    """Advanced-Werte in Prozess- bzw. Filamentprofile (oder die Projektwerte einer 3MF) schreiben."""
+    bed_keys = PLATE_TEMP_KEYS.get(PLATES.get(plate_type, PLATES["textured"]), ())
+    for k, v in advanced.items():
+        f = ADVANCED_BY_KEY[k]
+        val = orca_value(f, v)
+        if f.get("scope") == "filament":
+            keys = bed_keys if k == "bed_temperature" else (k,)
+            for fd in filaments or []:
+                for key in keys:
+                    _set(fd, key, val)
+        elif process is not None:
+            _set(process, k, val)
+
+
+def field_value(f: dict, raw):
+    """Profilwert (Orca-Text, oft Liste) → Wert für die WebApp; None, wenn er fehlt oder nicht passt."""
+    raw = first_value(raw)
+    if raw is None:
+        raw = f.get("default")
+    if raw is None:
+        return None
+    if f["type"] == "bool":
+        return str(raw).lower() in ("1", "true")
+    if f["type"] == "enum":
+        return str(raw)
+    try:
+        n = float(str(raw).rstrip("%"))
+    except ValueError:
+        return None
+    return int(round(n)) if f["type"] in ("int", "percent") else round(n, 3)
+
+
+def advanced_defaults(process: dict, filament: dict, plate_type: str) -> dict:
+    """Werte aus den Profilen, damit die WebApp zeigt, was ohne Änderung gilt."""
+    out: dict = {}
+    bed_keys = PLATE_TEMP_KEYS.get(PLATES.get(plate_type, PLATES["textured"]), ())
+    for f in ADVANCED:
+        k = f["key"]
+        src = filament if f.get("scope") == "filament" else process
+        v = field_value(f, src.get(bed_keys[0] if k == "bed_temperature" and bed_keys else k))
+        if v is not None:
+            out[k] = v
+    return out
+
+
+def clean_basic(values: dict | None) -> dict:
+    v = dict(BASIC_DEFAULTS)
+    for k, allowed in (("quality", QUALITIES), ("supports", SUPPORTS), ("adhesion", ADHESION), ("strength", STRENGTH)):
+        if values and values.get(k) in allowed:
+            v[k] = values[k]
+    return v
+
+
+# --- Filamentprofile wählen ---------------------------------------------------------
+
+_filament_cache: dict[tuple[int, str], list[dict]] = {}
+
+
+def _filaments_for(lib: Library, machine: str) -> list[dict]:
+    key = (id(lib), machine)
+    if key not in _filament_cache:
+        out = []
+        for name in lib.compatible("filament", machine):
+            try:
+                d = lib.flat("filament", name)
+            except Exception:  # noqa: BLE001 – kaputte Profile überspringen
+                continue
+            out.append({
+                "name": name,
+                "type": _norm_type(first_value(d.get("filament_type"))),
+                "vendor": str(first_value(d.get("filament_vendor")) or ""),
+                "id": str(d.get("filament_id") or ""),
+            })
+        _filament_cache[key] = out
+    return _filament_cache[key]
+
+
+TYPE_ALIASES = {"PET": "PETG"}
+
+
+def _norm_type(t) -> str:
+    t = str(t or "").upper().strip()
+    return TYPE_ALIASES.get(t, t)
+
+
+def _words(s: str) -> set[str]:
+    return {w for w in re.split(r"[^a-z0-9+]+", s.lower()) if w}
+
+
+def pick_filament(lib: Library, model_id: str, material: str | None, sub_type: str | None = None,
+                  vendor: str | None = None, bambu_id: str | None = None) -> str:
+    """Passendes Filamentprofil für ein eingelegtes Material (Typ wie „PLA“, Untertyp wie „Silk“)."""
+    m = model(model_id)
+    candidates = _filaments_for(lib, m["machine"])
+    material = TYPE_ALIASES.get((material or "PLA").upper().strip(), (material or "PLA").upper().strip())
+    if bambu_id:
+        for c in candidates:
+            if c["id"] == bambu_id:
+                return c["name"]
+    same_type = [c for c in candidates if c["type"] == material] or [c for c in candidates if c["type"] == "PLA"]
+    if not same_type:
+        raise KeyError(f"Kein Filamentprofil für {material} auf {m['label']}")
+    sub = _words(sub_type or "") - {"basic", "none"}
+    vend = (vendor or "").lower()
+
+    def score(c: dict) -> tuple:
+        words = _words(c["name"])
+        s = 0
+        if sub and sub <= words:
+            s += 4
+        elif not sub and not (words - {"generic", "bambu", "snapmaker", "lab", "basic", material.lower(), "bbl", "x1c",
+                                        "p1s", "u1", "0", "4", "nozzle"}):
+            s += 2  # schlichtes Profil, wenn kein Untertyp gefragt ist
+        if vend and (vend in c["vendor"].lower() or vend.split()[0] in words):
+            s += 3
+        if "generic" in words:
+            s += 1
+        if words & {"support", "esd", "translucent", "glow", "metal", "marble", "sparkle", "galaxy", "wood", "aero"} - sub:
+            s -= 5  # Spezialfilamente nur, wenn danach gefragt wird
+        if "basic" in words and not sub:
+            s += 1
+        return (s, -len(c["name"]))
+
+    return max(same_type, key=score)["name"]

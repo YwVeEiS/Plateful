@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/remote-schema.json",
+  "identifier": "device",
+  "description": "WebApp vom Server: nur „Slicen auf diesem Gerät“ (local.rs device_slice). Das Backend prüft das Paket.",
+  "windows": ["main"],
+  "remote": { "urls": ["https://*", "http://*"] },
+  "permissions": ["allow-device-slice"]
+}

@@ -1,0 +1,53 @@
+# Third-party components
+
+Plateful itself is licensed under the **GNU Affero General Public License v3.0** (`LICENSE`).
+It uses the following components, each under its own license.
+
+## Backend image
+
+| Component | License | Note |
+|---|---|---|
+| [Snapmaker Orca](https://github.com/Snapmaker/OrcaSlicer) (OrcaSlicer, based on Bambu Studio / PrusaSlicer) | AGPL-3.0 | Slicing engine, unmodified AppImage, run as a separate program |
+| Printer and filament profiles from Orca | AGPL-3.0 | read from the AppImage |
+| Ubuntu 24.04, Python, ffmpeg | various (GPL/LGPL and others) | Ubuntu packages |
+| FastAPI | MIT | |
+| Uvicorn | BSD-3-Clause | |
+| websockets | BSD-3-Clause | |
+| argon2-cffi | MIT | |
+| python-multipart | Apache-2.0 | |
+| HTTPX | BSD-3-Clause | |
+| Eclipse Paho MQTT | EPL-2.0 / EDL-1.0 | |
+| pywebpush | MPL-2.0 | |
+
+## Web app
+
+| Component | License | Note |
+|---|---|---|
+| Svelte | MIT | |
+| three.js (with fflate and earcut from `examples/`) | MIT (fflate MIT, earcut ISC) | 3D view, loading STL/3MF/OBJ, cutting |
+| Droid Sans Bold (from three.js) | Apache-2.0 | font for text parts |
+| Inter (Fontsource) | SIL Open Font License 1.1 | interface font |
+
+## Apps
+
+| Component | License | Note |
+|---|---|---|
+| Tauri 2 | MIT / Apache-2.0 | desktop app |
+| Python and the backend packages listed above | PSF and the licenses above | bundled with PyInstaller (GPL-2.0 with bootloader exception) in the Mac app, and in the Android app |
+| Snapmaker Orca for aarch64 (Snapmaker Flatpak) | AGPL-3.0 | Android app, unmodified binary |
+| GNU C Library (glibc) | LGPL-2.1+ | Android app; two system calls patched by `apps/android/runtime/patch_glibc.py` |
+| Libraries from the GNOME runtime (Flathub) | various (LGPL/GPL/MIT and others) | Android app, needed by Orca; unused ones replaced by stubs (`apps/android/runtime/stub_libs.py`) |
+| Python 3.12 and packages from Ubuntu 24.04 / PyPI | PSF and various | Android app |
+
+`apps/android/runtime/` contains the scripts that download and assemble these components, including their
+checksums.
+
+## Optional, as separate containers
+
+| Component | License | Note |
+|---|---|---|
+| [Obico ML API](https://github.com/TheSpaghettiDetective/obico-server) | AGPL-3.0 | failure detection, not part of Plateful |
+| [Spoolman](https://github.com/Donkie/Spoolman) | MIT | spool management, not part of Plateful |
+
+Bambu Lab, Snapmaker, Printables, MakerWorld and Thingiverse are trademarks of their respective owners. Plateful is
+not affiliated with any of these companies.

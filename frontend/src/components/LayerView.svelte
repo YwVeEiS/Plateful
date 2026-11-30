@@ -1,0 +1,396 @@
+<script>
+  // Schichtvorschau des fertigen Slice-Ergebnisses (Format: backend/app/engine/layers.py).
+  // Alle Strecken liegen in einem Puffer; der Regler zeigt nur die Schichten bis zur gewählten.
+  import { onMount } from 'svelte';
+  import { t } from '../lib/i18n.svelte.js';
+  import { api } from '../lib/api.js';
+  import Segmented from './Segmented.svelte';
+
+  let { sliceId, bed = 256 } = $props();
+
+  // Farben je Art wie in Orca (Reihenfolge = TYPES im Backend)
+  const TYPE_COLORS = [
+    '#ff7d38', '#ffe7a0', '#2b5ce6', '#b03029', '#9654cc', '#f04040', '#66b8ff',
+    '#4d80ba', '#e6e6e6', '#ff9f80', '#3fbf5f', '#00876e', '#b3e3ab', '#8a8a8a',
+  ];
+  const TYPE_KEYS = [
+    'outer_wall', 'inner_wall', 'overhang', 'sparse_infill', 'solid_infill', 'top', 'bottom',
+    'bridge', 'gap', 'ironing', 'support', 'skirt', 'prime_tower', 'other',
+  ];
+
+  let box = $state();
+  let loading = $state(true);
+  let failed = $state(false);
+  let total = $state(0);
+  let layer = $state(0);
+  let mode = $state('type');
+  let zs = $state([]);
+  let present = $state([]); // welche Arten vorkommen
+  let ctl = null;
+  let ready = $state(false); // Ansicht aufgebaut: Effekte laufen danach erneut
+
+  onMount(() => {
+    let disposed = false;
+    let cleanup = () => {};
+    (async () => {
+      try {
+        const THREE = await import('three');
+        const { OrbitControls } = await import('three/examples/jsm/controls/OrbitControls.js');
+        const res = await api(`/slices/${sliceId}/layers.bin`, { raw: true });
+        if (!res.ok) throw new Error(`http ${res.status}`);
+        const buf = await res.arrayBuffer();
+        if (disposed) return;
+        const data = decode(buf);
+        cleanup = mount(THREE, OrbitControls, data);
+        loading = false;
+      } catch (e) {
+        console.warn('Schichtvorschau', e);
+        failed = true;
+        loading = false;
+      }
+    })();
+    return () => {
+      disposed = true;
+      cleanup();
+    };
+  });
+
+  function decode(buf) {
+    const dv = new DataView(buf);
+    const magic = String.fromCharCode(...new Uint8Array(buf, 0, 4));
+    if (magic !== 'PLL2') throw new Error('format');
+    const L = dv.getUint32(4, true);
+    const N = dv.getUint32(8, true);
+    const lz = new Float32Array(L);
+    const start = new Uint32Array(L + 1);
+    for (let i = 0; i < L; i++) {
+      lz[i] = dv.getFloat32(12 + 8 * i, true);
+      start[i] = dv.getUint32(16 + 8 * i, true);
+    }
+    start[L] = N;
+    const off = 12 + 8 * L;
+    const co = new Int16Array(buf, off, 4 * N);
+    const kinds = new Uint8Array(buf, off + 8 * N, N);
+    const tools = new Uint8Array(buf, off + 9 * N, N);
+    // Farben je Werkzeug, wie der Slicer sie geschrieben hat
+    const c = off + 10 * N;
+    const colors = [];
+    for (let i = 0; i < dv.getUint8(c); i++) {
+      colors.push('#' + [0, 1, 2].map((k) => dv.getUint8(c + 1 + 3 * i + k).toString(16).padStart(2, '0')).join(''));
+    }
+    return { L, N, lz, start, co, kinds, tools, colors };
+  }
+
+  function mount(THREE, OrbitControls, d) {
+    const { L, N, lz, start, co, kinds, tools, colors } = d;
+    total = L;
+    layer = L - 1;
+    zs = Array.from(lz);
+    present = TYPE_KEYS.map((_, i) => kinds.includes(i));
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    box.appendChild(renderer.domElement);
+    const scene = new THREE.Scene();
+
+    // G-Code: X/Y auf dem Bett, Z oben → Three.js: Y oben, Bettmitte im Ursprung
+    const h = bed / 2;
+    const pos = new Float32Array(N * 6);
+    const layerOf = new Uint32Array(N);
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (let l = 0; l < L; l++) {
+      const z = lz[l];
+      for (let i = start[l]; i < start[l + 1]; i++) {
+        layerOf[i] = l;
+        const x0 = co[4 * i] / 100, y0 = co[4 * i + 1] / 100, x1 = co[4 * i + 2] / 100, y1 = co[4 * i + 3] / 100;
+        const p = 6 * i;
+        pos[p] = x0 - h; pos[p + 1] = z; pos[p + 2] = h - y0;
+        pos[p + 3] = x1 - h; pos[p + 4] = z; pos[p + 5] = h - y1;
+        minX = Math.min(minX, x0, x1); maxX = Math.max(maxX, x0, x1);
+        minY = Math.min(minY, y0, y1); maxY = Math.max(maxY, y0, y1);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const col = new Float32Array(N * 6);
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+
+    const palette = (list) => list.map((c) => new THREE.Color(c || '#c9ccd1'));
+    const typeCols = palette(TYPE_COLORS);
+    const toolCols = palette(colors.length ? colors : ['#c9ccd1']);
+    function paint() {
+      for (let i = 0; i < N; i++) {
+        const c = mode === 'type' ? typeCols[kinds[i]] ?? typeCols[13] : toolCols[tools[i]] ?? toolCols[0];
+        // abwechselnd etwas heller/dunkler, damit die Schichten erkennbar sind
+        const f = layerOf[i] % 2 ? 0.86 : 1;
+        const p = 6 * i;
+        col[p] = col[p + 3] = c.r * f;
+        col[p + 1] = col[p + 4] = c.g * f;
+        col[p + 2] = col[p + 5] = c.b * f;
+      }
+      geo.attributes.color.needsUpdate = true;
+    }
+    paint();
+
+    const lines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ vertexColors: true }));
+    scene.add(lines);
+    // aktuelle Schicht hell darüber
+    const top = new THREE.LineSegments(undefined, new THREE.LineBasicMaterial({ color: 0xffffff }));
+    top.renderOrder = 1;
+    scene.add(top);
+
+    // Druckplatte
+    const css = getComputedStyle(box);
+    const plate = new THREE.Mesh(
+      new THREE.BoxGeometry(bed, 1.2, bed),
+      new THREE.MeshStandardMaterial({ color: css.getPropertyValue('--plate').trim() || '#3a3d42', roughness: 0.9 }),
+    );
+    plate.position.y = -0.61;
+    scene.add(plate);
+    const lineColor = css.getPropertyValue('--plate-line').trim() || '#565a61';
+    const grid = new THREE.GridHelper(bed, Math.round(bed / 20), lineColor, lineColor);
+    grid.position.y = 0.02;
+    grid.material.transparent = true;
+    grid.material.opacity = 0.45;
+    scene.add(grid);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f99, 1.6));
+
+    const height = L ? lz[L - 1] : 10;
+    const cx = (minX + maxX) / 2 - h;
+    const cz = h - (minY + maxY) / 2;
+    const radius = Math.max(maxX - minX, maxY - minY, height, 20) * 0.75;
+    const camera = new THREE.PerspectiveCamera(35, 1, 0.5, 5000);
+    const target = new THREE.Vector3(cx, height / 2, cz);
+    const d0 = (radius / Math.tan((camera.fov * Math.PI) / 360)) * 0.95;
+    camera.position.set(cx + d0 * 0.62, height / 2 + d0 * 0.55, cz + d0 * 0.75);
+    camera.lookAt(target);
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.copy(target);
+    controls.enableDamping = true;
+    controls.screenSpacePanning = true;
+    controls.minDistance = 10;
+    controls.maxDistance = Math.max(bed * 2.2, radius * 6);
+
+    // helle Linie für die aktuelle Schicht: eigene Geometrie mit geteiltem Positionspuffer
+    const topGeo = new THREE.BufferGeometry();
+    topGeo.setAttribute('position', geo.attributes.position);
+    top.geometry = topGeo;
+    function show(l) {
+      geo.setDrawRange(0, start[l + 1] * 2);
+      topGeo.setDrawRange(start[l] * 2, (start[l + 1] - start[l]) * 2);
+      top.visible = l < L - 1;
+    }
+
+    let frame = 0;
+    let running = true;
+    const loop = () => {
+      if (!running) return;
+      controls.update();
+      renderer.render(scene, camera);
+      frame = requestAnimationFrame(loop);
+    };
+    const resize = () => {
+      const w = box.clientWidth;
+      const hh = box.clientHeight;
+      if (!w || !hh) return;
+      renderer.setSize(w, hh, false);
+      camera.aspect = w / hh;
+      camera.updateProjectionMatrix();
+    };
+    const ro = new ResizeObserver(resize);
+    ro.observe(box);
+    resize();
+    loop();
+
+    ctl = {
+      layer: show,
+      repaint: paint,
+    };
+    ctl.layer(L - 1);
+    ready = true;
+
+    return () => {
+      running = false;
+      cancelAnimationFrame(frame);
+      ro.disconnect();
+      controls.dispose();
+      geo.dispose();
+      topGeo.dispose();
+      lines.material.dispose();
+      top.material.dispose();
+      plate.geometry.dispose();
+      plate.material.dispose();
+      grid.geometry.dispose();
+      grid.material.dispose();
+      renderer.dispose();
+      renderer.domElement.remove();
+      ctl = null;
+      ready = false;
+    };
+  }
+
+  // layer zuerst lesen: bei ctl?.layer(layer) wertet JS das Argument nicht aus, solange ctl null ist (beim Laden),
+  // dann hätte der Effekt keine Abhängigkeit und liefe nie wieder
+  $effect(() => {
+    const l = Number(layer);
+    if (ready) ctl?.layer(l);
+  });
+  $effect(() => {
+    void mode;
+    if (ready) ctl?.repaint();
+  });
+
+  const fmtZ = (z) => (z == null ? '–' : String(Math.round(z * 100) / 100).replace('.', ','));
+
+  function step(n) {
+    layer = Math.max(0, Math.min(total - 1, layer + n));
+  }
+
+  function onKey(e) {
+    if (e.key === 'ArrowUp' || e.key === 'ArrowRight') step(1);
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') step(-1);
+    else return;
+    e.preventDefault();
+  }
+</script>
+
+<div class="wrap">
+  <div class="view" bind:this={box}>
+    {#if loading}<span class="spinner" aria-hidden="true"></span>{/if}
+    {#if failed}<p class="fail">{t('layers.failed')}</p>{/if}
+  </div>
+  {#if !loading && !failed}
+    <div class="bar">
+      <button type="button" class="step" onclick={() => step(-1)} aria-label={t('layers.down')}>−</button>
+      <input
+        type="range"
+        min="0"
+        max={total - 1}
+        bind:value={layer}
+        onkeydown={onKey}
+        aria-label={t('layers.slider')}
+      />
+      <button type="button" class="step" onclick={() => step(1)} aria-label={t('layers.up')}>+</button>
+      <span class="info">{t('layers.of', { n: layer + 1, total })}<small>{fmtZ(zs[layer])} mm</small></span>
+    </div>
+    <div class="modes">
+      <Segmented
+        options={[{ value: 'type', label: t('layers.by_type') }, { value: 'tool', label: t('layers.by_filament') }]}
+        bind:value={mode}
+        label={t('layers.color_by')}
+      />
+    </div>
+    {#if mode === 'type'}
+      <div class="legend">
+        {#each TYPE_KEYS as k, i (k)}
+          {#if present[i]}<span><i style:background={TYPE_COLORS[i]}></i>{t(`layers.types.${k}`)}</span>{/if}
+        {/each}
+      </div>
+    {/if}
+  {/if}
+</div>
+
+<style>
+  .wrap {
+    --plate: #3b3e44;
+    --plate-line: #5c6068;
+  }
+  .view {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    max-height: 56dvh;
+    border-radius: var(--r-lg);
+    overflow: hidden;
+    background: radial-gradient(120% 90% at 50% 20%, var(--surface) 0%, var(--fill) 100%);
+    touch-action: none;
+  }
+  .view :global(canvas) {
+    display: block;
+    width: 100% !important;
+    height: 100% !important;
+  }
+  .bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .bar input {
+    flex: 1;
+    min-width: 0;
+    accent-color: var(--accent);
+  }
+  .step {
+    width: 36px;
+    height: 36px;
+    flex: none;
+    border: 0;
+    border-radius: 10px;
+    background: var(--fill);
+    font-size: 20px;
+    line-height: 1;
+  }
+  .info {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    min-width: 86px;
+    font-variant-numeric: tabular-nums;
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .info small {
+    font-weight: 400;
+    color: var(--text-2);
+    font-size: 12px;
+  }
+  .modes {
+    margin-top: 8px;
+    max-width: 280px;
+  }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    margin-top: 8px;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .legend i {
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+  }
+  .fail {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    color: var(--text-2);
+    font-size: 14px;
+  }
+  .spinner {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 28px;
+    height: 28px;
+    margin: -14px;
+    border-radius: 50%;
+    border: 3px solid var(--accent);
+    border-right-color: transparent;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+</style>

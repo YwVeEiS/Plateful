@@ -1,0 +1,494 @@
+"""Klipper-Drucker über Moonraker (HTTP), zugeschnitten auf den Snapmaker U1.
+
+Zustand: Abfrage alle 2 s (beim Drucken) bzw. 5 s. Werkzeuge und eingelegtes Filament kommen aus
+`print_task_config` (U1, RFID), der Ladezustand aus `filament_feed left|right`.
+Druckstart beim U1 mit `SDCARD_PRINT_FILE_WITH_PARAMETERS … MAP_TABLE=[[Filament, Werkzeug], …]`:
+der Drucker verteilt die Farben selbst auf die Werkzeuge (wie `ams_mapping` bei Bambu).
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+from pathlib import Path
+from urllib.parse import quote
+
+import httpx
+
+from .base import SPEED_LEVELS, Adapter, PrinterError, empty_state
+
+log = logging.getLogger("plateful.moonraker")
+
+STATUS = {"standby": "idle", "printing": "printing", "paused": "paused", "complete": "finished",
+          "cancelled": "idle", "error": "error"}
+QUERY = ("print_stats&virtual_sdcard&display_status&heater_bed&webhooks&toolhead=extruder,homed_axes"
+         "&gcode_move=speed_factor&print_task_config&filament_detect"
+         "&filament_feed%20left&filament_feed%20right&temperature_sensor%20cavity")
+HIDDEN_MACRO = re.compile(r"^(_|INNER_|T\d+$|SM_PRINT_|PRINT_START|PRINT_END|PRINT_PRESTART|SET_PRINT_STATS|"
+                          r"FEEDING_RUNOUT|CONTROL_|FEED_HANG|CANCEL_PRINT$|PAUSE$|RESUME$)")
+TEMP_REPORT = re.compile(r"^(ok\s+)?(B|T\d?):\s*-?\d")
+UPLOAD_DIR = "plateful"
+
+
+def _rgba_to_hex(v: str | None) -> str | None:
+    if not v or len(v) < 6:
+        return None
+    return "#" + v[:6].upper()
+
+
+class MoonrakerAdapter(Adapter):
+    protocol = "moonraker"
+
+    def __init__(self, printer, on_change):
+        super().__init__(printer, on_change)
+        port = printer.get("port") or 7125
+        self.base = f"http://{printer['host']}:{port}"
+        self.client: httpx.AsyncClient | None = None
+        self.task: asyncio.Task | None = None
+        self._meta: dict[str, dict] = {}
+        self._fails = 0
+        self._objects: list[str] | None = None
+        self._query = QUERY
+        self._leds: list[str] = []
+        self._fans: dict[str, str] = {}      # Anzeigename → Klipper-Objekt
+        self._extruders: list[str] = []
+        self._wake = asyncio.Event()
+        self._camera: dict | None = None
+
+    async def start(self) -> None:
+        self.client = httpx.AsyncClient(base_url=self.base, timeout=httpx.Timeout(8, connect=4))
+        self.task = asyncio.create_task(self._loop(), name=f"moonraker-{self.id}")
+
+    async def stop(self) -> None:
+        if self.task:
+            self.task.cancel()
+            try:
+                await self.task
+            except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                pass
+        if self.client:
+            await self.client.aclose()
+
+    async def _discover(self) -> None:
+        """Einmal je Verbindung: welche Extruder, Lüfter, Lichter, Kamera hat der Drucker?"""
+        r = await self.client.get("/printer/objects/list")
+        r.raise_for_status()
+        objs = r.json()["result"]["objects"]
+        self._objects = objs
+        self._extruders = sorted(o for o in objs if re.fullmatch(r"extruder\d*", o))
+        self._leds = [o for o in objs if o.split(" ")[0] in ("led", "neopixel", "dotstar")]
+        self._fans = {}
+        if "fan" in objs:
+            self._fans["part"] = "fan"
+        for o in objs:
+            if o.startswith("fan_generic "):
+                self._fans[o.split(" ", 1)[1].removesuffix("_fan")] = o
+        extra = self._extruders + self._leds + list(self._fans.values())
+        self._query = QUERY + "".join("&" + quote(o) for o in extra)
+        try:
+            w = await self.client.get("/server/webcams/list")
+            cams = [c for c in w.json().get("result", {}).get("webcams", []) if c.get("enabled", True)]
+            if cams and cams[0].get("snapshot_url"):
+                url = cams[0]["snapshot_url"]
+                if url.startswith("/"):
+                    url = f"http://{self.printer['host']}{url}"
+                self._camera = {"kind": "snapshot", "url": url, "flip_h": cams[0].get("flip_horizontal", False),
+                                "flip_v": cams[0].get("flip_vertical", False), "rotation": cams[0].get("rotation", 0)}
+        except Exception:  # noqa: BLE001
+            self._camera = None
+
+    def camera(self) -> dict | None:
+        return self._camera
+
+    async def _loop(self) -> None:
+        while True:
+            try:
+                if self._objects is None:
+                    await self._discover()
+                r = await self.client.get(f"/printer/objects/query?{self._query}")
+                r.raise_for_status()
+                status = r.json()["result"]["status"]
+                await self._changed(await self._normalize(status))
+                self._fails = 0
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:  # noqa: BLE001 – Drucker aus, Netz weg
+                self._fails += 1
+                if self._fails >= 2 and self.state["status"] != "offline":
+                    log.info("U1 %s nicht erreichbar: %s", self.printer.get("host"), e)
+                    await self._changed(empty_state())
+                    self._objects = None  # nach dem Neustart neu erkunden
+            busy = self.state["status"] in ("printing", "paused", "preparing")
+            # nach einem Steuerbefehl sofort neu abfragen (_wake), sonst im Takt
+            try:
+                await asyncio.wait_for(self._wake.wait(), 2 if busy else (5 if self._fails < 3 else 15))
+            except asyncio.TimeoutError:
+                pass
+            self._wake.clear()
+
+    async def _metadata(self, filename: str) -> dict:
+        if filename not in self._meta:
+            try:
+                r = await self.client.get("/server/files/metadata", params={"filename": filename})
+                self._meta[filename] = r.json().get("result", {}) if r.status_code == 200 else {}
+            except Exception:  # noqa: BLE001
+                return {}
+        return self._meta[filename]
+
+    async def _normalize(self, s: dict) -> dict:
+        st = empty_state()
+        ps = s.get("print_stats", {})
+        wh = s.get("webhooks", {})
+        status = STATUS.get(ps.get("state"), "idle")
+        if wh.get("state") not in (None, "ready"):
+            status = "error"
+            st["error"] = wh.get("state_message") or wh.get("state")
+        st["status"] = status
+        fname = ps.get("filename") or None
+        st["job_file"] = fname
+        st["job_name"] = Path(fname).stem if fname else None
+        info = ps.get("info") or {}
+        st["layer"] = info.get("current_layer")
+        st["layers"] = info.get("total_layer")
+        st["elapsed"] = round(ps.get("print_duration") or 0)
+        if status in ("printing", "paused", "finished"):
+            prog = s.get("virtual_sdcard", {}).get("progress")
+            if prog is None:
+                prog = s.get("display_status", {}).get("progress")
+            st["progress"] = round(prog, 4) if prog is not None else None
+            if status == "finished":
+                st["progress"] = 1.0
+            if fname and status != "finished":
+                meta = await self._metadata(fname)
+                est = meta.get("estimated_time")
+                pd = ps.get("print_duration") or 0
+                if est:
+                    st["remaining"] = max(0, round(est - pd))
+                elif prog and prog > 0.03:
+                    st["remaining"] = round(pd / prog - pd)
+            if status == "printing" and not (st["layer"] or 0):
+                st["status"] = "preparing"
+                st["stage"] = "heating"
+        exc = ps.get("exception") or {}
+        if status == "paused":
+            st["message"] = exc.get("message") or ps.get("message") or None
+        if status == "error":
+            st["error"] = st["error"] or ps.get("message") or exc.get("message") or "error"
+
+        temps = {"nozzle": [], "bed": None, "chamber": None}
+        for name in self._extruders or ["extruder"]:
+            e = s.get(name)
+            if e:
+                temps["nozzle"].append({"cur": round(e.get("temperature", 0)), "target": round(e.get("target", 0))})
+        hb = s.get("heater_bed")
+        if hb:
+            temps["bed"] = {"cur": round(hb.get("temperature", 0)), "target": round(hb.get("target", 0))}
+        cav = s.get("temperature_sensor cavity")
+        if cav and cav.get("temperature") is not None:
+            temps["chamber"] = {"cur": round(cav["temperature"]), "target": None}
+        st["temps"] = temps
+
+        ptc = s.get("print_task_config") or {}
+        feed = {}
+        for side in ("left", "right"):
+            for k, v in (s.get(f"filament_feed {side}") or {}).items():
+                if k.startswith("extruder"):
+                    feed[int(k[8:] or 0)] = v
+        tools = []
+        types = ptc.get("filament_type") or []
+        cards = ((s.get("filament_detect") or {}).get("info")) or []
+        for i in range(len(types) or 4):
+            t = (types[i] if i < len(types) else "NONE") or "NONE"
+            empty = t.upper() == "NONE"
+            fd = feed.get(i, {})
+            channel = fd.get("channel_state")
+            tools.append({
+                "index": i,
+                "label": str(i + 1),
+                "type": None if empty else t,
+                "sub_type": None if empty else (_at(ptc.get("filament_sub_type"), i) or None),
+                "vendor": None if empty else (_at(ptc.get("filament_vendor"), i) or None),
+                "color": None if empty else _rgba_to_hex(_at(ptc.get("filament_color_rgba"), i)),
+                "empty": empty and not fd.get("filament_detected"),
+                "detected": bool(fd.get("filament_detected")),
+                "loaded": channel == "load_finish" if channel else None,
+                "remain": None,
+                "spool_id": _at(ptc.get("filament_spool_id"), i) or None,
+                "card_uid": None if empty else _card_uid(_at(cards, i)),
+                "weight": None,
+            })
+        st["tools"] = tools
+
+        for led in self._leds:
+            data = (s.get(led) or {}).get("color_data") or []
+            st["light"] = any(v > 0.01 for px in data for v in px)
+        factor = (s.get("gcode_move") or {}).get("speed_factor")
+        if factor:
+            pct = factor * 100
+            st["speed"] = min(SPEED_LEVELS, key=lambda k: abs(SPEED_LEVELS[k] - pct))
+            st["speed_percent"] = round(pct)
+        st["fans"] = {k: round((s.get(o) or {}).get("speed") or 0, 2) for k, o in self._fans.items()}
+        st["homed"] = (s.get("toolhead") or {}).get("homed_axes") or ""
+        ext = (s.get("toolhead") or {}).get("extruder") or ""
+        if ext in self._extruders:
+            st["active_tool"] = self._extruders.index(ext)
+        return st
+
+    # --- Aktionen ----------------------------------------------------------------
+    def check_ready(self, mapping: list[int]) -> None:
+        super().check_ready(mapping)
+        tools = {t["index"]: t for t in self.state.get("tools", [])}
+        not_loaded = [m + 1 for m in mapping if m >= 0 and tools.get(m, {}).get("loaded") is False]
+        if not_loaded:
+            raise PrinterError("tool_not_loaded", ",".join(map(str, not_loaded)), tools=not_loaded)
+
+    # --- Zeitraffer: Moonraker-Wurzel „timelapse“ (MP4 und JPG gleichen Namens) ---
+    async def timelapses(self) -> list[dict]:
+        if not self.client:
+            raise PrinterError("printer_offline")
+        try:
+            r = await self.client.get("/server/files/list", params={"root": "timelapse"})
+        except httpx.HTTPError as e:
+            raise PrinterError("printer_offline", str(e)) from None
+        if r.status_code == 404:
+            return []
+        files = (r.json().get("result") or []) if r.status_code < 300 else []
+        names = {f["path"] for f in files}
+        out = []
+        for f in files:
+            n = f["path"]
+            if not n.lower().endswith((".mp4", ".webm", ".mkv")) or "/" in n:
+                continue
+            jpg = n.rsplit(".", 1)[0] + ".jpg"
+            out.append({"name": n, "size": f.get("size"), "modified": f.get("modified"),
+                        "thumb": jpg if jpg in names else None})
+        return out
+
+    async def timelapse_fetch(self, name: str, dest) -> None:
+        if not self.client:
+            raise PrinterError("printer_offline")
+        try:
+            async with self.client.stream("GET", f"/server/files/timelapse/{quote(name)}",
+                                          timeout=httpx.Timeout(600, connect=5)) as r:
+                if r.status_code >= 300:
+                    raise PrinterError("timelapse_not_found")
+                with open(dest, "wb") as fh:
+                    async for chunk in r.aiter_bytes(1 << 16):
+                        fh.write(chunk)
+        except httpx.HTTPError as e:
+            raise PrinterError("printer_offline", str(e)) from None
+
+    async def timelapse_thumb(self, thumb: str) -> bytes | None:
+        if not self.client:
+            return None
+        try:
+            r = await self.client.get(f"/server/files/timelapse/{quote(thumb)}")
+        except httpx.HTTPError:
+            return None
+        return r.content if r.status_code < 300 else None
+
+    async def timelapse_delete(self, name: str, thumb: str | None) -> None:
+        if not self.client:
+            raise PrinterError("printer_offline")
+        for n in [name] + ([thumb] if thumb else []):
+            try:
+                r = await self.client.delete(f"/server/files/timelapse/{quote(n)}")
+            except httpx.HTTPError as e:
+                raise PrinterError("printer_offline", str(e)) from None
+            if r.status_code >= 300 and r.status_code != 404:
+                raise PrinterError("timelapse_delete_failed", r.text[:200])
+
+    async def send_job(self, path, remote_name: str, mapping: list[int], start: bool, options: dict) -> str:
+        if not self.client:
+            raise PrinterError("printer_offline")
+        remote = f"{UPLOAD_DIR}/{remote_name}"
+        try:
+            with open(path, "rb") as fh:
+                r = await self.client.post(
+                    "/server/files/upload", data={"root": "gcodes", "path": UPLOAD_DIR},
+                    files={"file": (remote_name, fh, "application/octet-stream")},
+                    timeout=httpx.Timeout(600, connect=5))
+            if r.status_code >= 300:
+                raise PrinterError("upload_failed", r.text[:200])
+        except httpx.HTTPError as e:
+            raise PrinterError("upload_failed", str(e)) from None
+        if start:
+            pairs = [f"[{i},{t}]" for i, t in enumerate(mapping) if t is not None and t >= 0]
+            cmd = f"SDCARD_PRINT_FILE_WITH_PARAMETERS FILENAME={remote}"
+            if pairs:
+                cmd += f" MAP_TABLE=[{','.join(pairs)}]"
+            if "bed_level" in options:
+                cmd += f" BED_LEVEL={1 if options['bed_level'] else 0}"
+            if "timelapse" in options:
+                cmd += f" TIME_LAPSE_CAMERA={1 if options['timelapse'] else 0}"
+            await self._gcode(cmd, timeout=120)
+        self._meta.pop(remote, None)
+        return remote
+
+    async def _gcode(self, script: str, timeout: float = 30) -> None:
+        try:
+            r = await self.client.post("/printer/gcode/script", params={"script": script},
+                                       timeout=httpx.Timeout(timeout, connect=5))
+        except httpx.HTTPError as e:
+            raise PrinterError("printer_unreachable", str(e)) from None
+        if r.status_code >= 300:
+            try:
+                msg = r.json().get("error", {}).get("message", r.text)
+            except ValueError:
+                msg = r.text
+            raise PrinterError("printer_refused", str(msg)[:300])
+        self._wake.set()
+
+    async def control(self, kind: str, args: dict) -> None:
+        if not self.client or self.state["status"] == "offline":
+            raise PrinterError("printer_offline")
+        if kind == "light":
+            if not self._leds:
+                raise PrinterError("not_supported")
+            v = 1 if args.get("on") else 0
+            led = self._leds[0].split(" ", 1)[1]
+            # Klipper nimmt alle vier Kanäle an, nicht vorhandene Pins bleiben einfach aus
+            await self._gcode(f"SET_LED LED={led} RED={v} GREEN={v} BLUE={v} WHITE={v}")
+        elif kind == "temp":
+            target = _num(args.get("target"), 0, 120 if args.get("heater") == "bed" else 320)
+            if args.get("heater") == "bed":
+                heater = "heater_bed"
+            else:
+                i = int(args.get("index") or 0)
+                names = self._extruders or ["extruder"]
+                if not 0 <= i < len(names):
+                    raise PrinterError("invalid_action")
+                heater = names[i]
+            await self._gcode(f"SET_HEATER_TEMPERATURE HEATER={heater} TARGET={target:.0f}")
+        elif kind == "speed":
+            level = int(args.get("level") or 2)
+            if level not in SPEED_LEVELS:
+                raise PrinterError("invalid_action")
+            await self._gcode(f"M220 S{SPEED_LEVELS[level]}")
+        elif kind == "fan":
+            name = args.get("name")
+            speed = _num(args.get("speed"), 0, 1)
+            if name not in self._fans:
+                raise PrinterError("invalid_action")
+            if self._fans[name] == "fan":
+                await self._gcode(f"M106 S{round(speed * 255)}")
+            else:
+                await self._gcode(f"SET_FAN_SPEED FAN={self._fans[name].split(' ', 1)[1]} SPEED={speed:.2f}")
+        elif kind == "home":
+            self.ensure_idle()
+            await self._gcode("G28", timeout=180)
+        elif kind == "move":
+            self.ensure_idle()
+            axis = str(args.get("axis", "")).upper()
+            dist = _num(args.get("dist"), -100, 100)
+            if axis not in ("X", "Y", "Z"):
+                raise PrinterError("invalid_action")
+            if axis.lower() not in (self.state.get("homed") or ""):
+                raise PrinterError("not_homed")
+            feed = 600 if axis == "Z" else 6000
+            await self._gcode(f"G91\nG1 {axis}{dist:.2f} F{feed}\nG90", timeout=60)
+        elif kind == "filament":
+            self.ensure_idle()
+            if not self._objects or "gcode_macro AUTO_FEEDING" not in self._objects:
+                raise PrinterError("not_supported")
+            tool = int(args.get("tool") or 0)
+            action = "LOAD=1" if args.get("action") == "load" else "UNLOAD=1"
+            await self._gcode(f"AUTO_FEEDING EXTRUDER={tool} {action}", timeout=300)
+        elif kind == "gcode":
+            script = str(args.get("script") or "").strip()
+            if not script or len(script) > 2000:
+                raise PrinterError("invalid_action")
+            await self._gcode(script, timeout=300)
+        elif kind == "macro":
+            name = str(args.get("name") or "")
+            if f"gcode_macro {name}" not in (self._objects or []):
+                raise PrinterError("invalid_action")
+            await self._gcode(name, timeout=300)
+        else:
+            raise PrinterError("invalid_action")
+
+    async def link_spool(self, index: int, spool_id: int | None) -> None:
+        """Spoolman-Spule mit dem Kanal verknüpfen (SpoolLink); danach bucht Moonraker den Verbrauch selbst."""
+        await self._gcode(f"SET_SPOOL_ID CHANNEL={int(index)} SPOOL_ID={int(spool_id or 0)}")
+
+    async def macros(self) -> list[dict]:
+        if not self.client:
+            return []
+        names = [o[12:] for o in (self._objects or []) if o.startswith("gcode_macro ")]
+        names = [n for n in names if not HIDDEN_MACRO.match(n.upper())]
+        desc: dict[str, str] = {}
+        try:
+            r = await self.client.get("/printer/objects/query?configfile=settings")
+            settings = r.json()["result"]["status"]["configfile"]["settings"]
+            for n in names:
+                d = (settings.get(f"gcode_macro {n.lower()}") or {}).get("description") or ""
+                if d and d != "G-Code macro":
+                    desc[n] = d
+        except Exception:  # noqa: BLE001
+            pass
+        return [{"name": n, "description": desc.get(n, "")} for n in sorted(names)]
+
+    async def console(self) -> list[dict]:
+        if not self.client:
+            return []
+        try:
+            r = await self.client.get("/server/gcode_store", params={"count": 150})
+            items = r.json().get("result", {}).get("gcode_store", [])
+        except Exception:  # noqa: BLE001
+            return []
+        return [{"time": i.get("time"), "type": i.get("type"), "text": i.get("message", "")} for i in items
+                if not (i.get("type") == "response" and TEMP_REPORT.match(i.get("message", "")))]
+
+    async def command(self, action: str) -> None:
+        paths = {"pause": "/printer/print/pause", "resume": "/printer/print/resume", "cancel": "/printer/print/cancel"}
+        if action not in paths:
+            raise PrinterError("invalid_action")
+        try:
+            r = await self.client.post(paths[action])
+        except httpx.HTTPError as e:
+            raise PrinterError("printer_unreachable", str(e)) from None
+        if r.status_code >= 300:
+            raise PrinterError("printer_refused", r.text[:300])
+
+
+def _num(v, lo: float, hi: float) -> float:
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        raise PrinterError("invalid_action") from None
+    if not lo <= x <= hi:
+        raise PrinterError("invalid_action")
+    return x
+
+
+def _card_uid(card) -> str | None:
+    """Karten-UID der RFID-Karte (OpenRFID), wie SpoolLink sie in Spoolman ablegt: Hex in Großbuchstaben."""
+    raw = (card or {}).get("CARD_UID") if isinstance(card, dict) else None
+    if isinstance(raw, list) and raw and any(raw):
+        return "".join(f"{b & 0xFF:02X}" for b in raw)
+    return None
+
+
+def _at(lst, i):
+    try:
+        return lst[i]
+    except (TypeError, IndexError):
+        return None
+
+
+async def probe(host: str, port: int = 7125, timeout: float = 3) -> dict | None:
+    """Antwortet unter host:port ein Moonraker? Liefert Modell-Vorschlag und Namen."""
+    try:
+        async with httpx.AsyncClient(base_url=f"http://{host}:{port}", timeout=timeout) as c:
+            r = await c.get("/printer/info")
+            if r.status_code != 200:
+                return None
+            info = r.json().get("result", {})
+            q = await c.get("/printer/objects/query?print_task_config")
+            is_u1 = q.status_code == 200 and "print_task_config" in q.json().get("result", {}).get("status", {})
+            return {"protocol": "moonraker", "host": host, "port": port,
+                    "model": "snapmaker_u1" if is_u1 else None,
+                    "name": "Snapmaker U1" if is_u1 else (info.get("hostname") or "Klipper"),
+                    "serial": None}
+    except (httpx.HTTPError, ValueError):
+        return None

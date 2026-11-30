@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Eingebaute Startseite: Server wählen, lokaler Modus, Orca laden.",
+  "windows": ["main"],
+  "permissions": ["core:default", "allow-local-available", "allow-local-start", "allow-orca-status", "allow-orca-install"]
+}

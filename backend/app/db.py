@@ -1,0 +1,284 @@
+"""SQLite-Zugriff und Schema-Migrationen."""
+import json
+import os
+import sqlite3
+from contextlib import contextmanager
+from typing import Any, Iterator
+
+from . import config
+
+# Neue Migrationen nur hinten anhängen, nie bestehende ändern.
+MIGRATIONS: list[str] = [
+    # 1: Konten, Sitzungen, Einladungen, Einstellungen der Installation
+    """
+    CREATE TABLE users (
+        id            INTEGER PRIMARY KEY,
+        username      TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        display_name  TEXT NOT NULL DEFAULT '',
+        password_hash TEXT NOT NULL,
+        role          TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('admin', 'user')),
+        disabled      INTEGER NOT NULL DEFAULT 0,
+        settings      TEXT NOT NULL DEFAULT '{}',
+        created_at    TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE sessions (
+        token_hash TEXT PRIMARY KEY,
+        user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        expires_at TEXT NOT NULL,
+        user_agent TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX sessions_user ON sessions(user_id);
+
+    CREATE TABLE invites (
+        code       TEXT PRIMARY KEY,
+        created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        note       TEXT NOT NULL DEFAULT '',
+        role       TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('admin', 'user')),
+        max_uses   INTEGER NOT NULL DEFAULT 1,
+        used_count INTEGER NOT NULL DEFAULT 0,
+        expires_at TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE password_resets (
+        token_hash TEXT PRIMARY KEY,
+        user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        expires_at TEXT NOT NULL
+    );
+
+    CREATE TABLE app_settings (
+        key   TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+    );
+    """,
+    # 2: Drucker, Modelldateien, Slice-Ergebnisse, Druckaufträge (Warteschlange)
+    """
+    CREATE TABLE printers (
+        id          INTEGER PRIMARY KEY,
+        name        TEXT NOT NULL,
+        model       TEXT NOT NULL,
+        protocol    TEXT NOT NULL CHECK (protocol IN ('moonraker', 'bambu')),
+        host        TEXT NOT NULL,
+        port        INTEGER,
+        serial      TEXT,
+        access_code TEXT,
+        settings    TEXT NOT NULL DEFAULT '{}',
+        sort        INTEGER NOT NULL DEFAULT 0,
+        created_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE files (
+        id         INTEGER PRIMARY KEY,
+        user_id    INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        name       TEXT NOT NULL,
+        ext        TEXT NOT NULL,
+        size       INTEGER NOT NULL,
+        sha256     TEXT NOT NULL,
+        analysis   TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX files_user ON files(user_id, created_at);
+
+    CREATE TABLE slices (
+        id          INTEGER PRIMARY KEY,
+        file_id     INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+        user_id     INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        printer_id  INTEGER REFERENCES printers(id) ON DELETE SET NULL,
+        model       TEXT NOT NULL,
+        params      TEXT NOT NULL DEFAULT '{}',
+        status      TEXT NOT NULL DEFAULT 'queued',
+        result      TEXT NOT NULL DEFAULT '{}',
+        error       TEXT,
+        created_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        finished_at TEXT
+    );
+    CREATE INDEX slices_file ON slices(file_id);
+
+    CREATE TABLE jobs (
+        id          INTEGER PRIMARY KEY,
+        slice_id    INTEGER NOT NULL REFERENCES slices(id) ON DELETE CASCADE,
+        printer_id  INTEGER NOT NULL REFERENCES printers(id) ON DELETE CASCADE,
+        user_id     INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        name        TEXT NOT NULL,
+        status      TEXT NOT NULL DEFAULT 'queued',
+        mapping     TEXT NOT NULL DEFAULT '[]',
+        options     TEXT NOT NULL DEFAULT '{}',
+        remote_file TEXT,
+        error       TEXT,
+        position    INTEGER NOT NULL DEFAULT 0,
+        created_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        started_at  TEXT,
+        finished_at TEXT
+    );
+    CREATE INDEX jobs_printer ON jobs(printer_id, status, position);
+    """,
+    # 3: Zugangsschlüssel (andere Programme, MCP) und Push-Abos
+    """
+    CREATE TABLE api_tokens (
+        id          INTEGER PRIMARY KEY,
+        user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name        TEXT NOT NULL,
+        token_hash  TEXT NOT NULL UNIQUE,
+        prefix      TEXT NOT NULL,
+        created_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        last_used   TEXT
+    );
+    CREATE TABLE push_subs (
+        id          INTEGER PRIMARY KEY,
+        user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        endpoint    TEXT NOT NULL UNIQUE,
+        p256dh      TEXT NOT NULL,
+        auth        TEXT NOT NULL,
+        user_agent  TEXT,
+        prefs       TEXT NOT NULL DEFAULT '{}',
+        created_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        last_ok     TEXT
+    );
+    """,
+    # 4: Bibliothek: gelöschte Modelle behalten ihren Verlauf (Datei weg, Eintrag bleibt)
+    """
+    ALTER TABLE files ADD COLUMN deleted_at TEXT;
+    """,
+    # 5: Zugangsdaten je Konto für andere Dienste (MakerWorld-Token), werden nie ausgeliefert
+    """
+    CREATE TABLE user_secrets (
+        user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        key         TEXT NOT NULL,
+        value       TEXT NOT NULL,
+        updated_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (user_id, key)
+    );
+    """,
+    # 6: Spulen: Verbrauch je Auftrag (für Statistik und Kosten), von Plateful angelegte Spulen
+    """
+    CREATE TABLE spool_usage (
+        id          INTEGER PRIMARY KEY,
+        job_id      INTEGER REFERENCES jobs(id) ON DELETE CASCADE,
+        printer_id  INTEGER REFERENCES printers(id) ON DELETE SET NULL,
+        spool_id    INTEGER,
+        tool        INTEGER,
+        filament    INTEGER NOT NULL DEFAULT 0,
+        material    TEXT,
+        color       TEXT,
+        grams       REAL NOT NULL,
+        cost        REAL,
+        booked      INTEGER NOT NULL DEFAULT 0,
+        created_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX spool_usage_job ON spool_usage(job_id);
+    CREATE INDEX spool_usage_spool ON spool_usage(spool_id);
+
+    CREATE TABLE spool_meta (
+        spool_id    INTEGER PRIMARY KEY,
+        auto        INTEGER NOT NULL DEFAULT 0,
+        checked_at  TEXT
+    );
+    """,
+    # 7: eigene Slicer-Profile (Filament, Prozess): Werte über einem Systemprofil, für alle sichtbar
+    """
+    CREATE TABLE user_profiles (
+        id          INTEGER PRIMARY KEY,
+        user_id     INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        kind        TEXT NOT NULL CHECK (kind IN ('filament', 'process')),
+        name        TEXT NOT NULL,
+        inherits    TEXT NOT NULL DEFAULT '',
+        data        TEXT NOT NULL DEFAULT '{}',
+        created_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX user_profiles_kind ON user_profiles(kind, name);
+    """,
+]
+
+
+def connect() -> sqlite3.Connection:
+    conn = sqlite3.connect(config.DB_PATH, timeout=15, check_same_thread=False, isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA busy_timeout = 15000")
+    return conn
+
+
+def migrate() -> None:
+    config.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    conn = connect()
+    try:
+        conn.execute("PRAGMA journal_mode = WAL")
+        version = conn.execute("PRAGMA user_version").fetchone()[0]
+        for i, sql in enumerate(MIGRATIONS[version:], start=version + 1):
+            conn.executescript("BEGIN;" + sql + f"; PRAGMA user_version = {i}; COMMIT;")
+    finally:
+        conn.close()
+
+
+def get_db() -> Iterator[sqlite3.Connection]:
+    """FastAPI-Dependency: eine Verbindung pro Anfrage."""
+    conn = connect()
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+
+@contextmanager
+def transaction(conn: sqlite3.Connection):
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        yield conn
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+
+
+def rows(cur) -> list[dict]:
+    return [dict(r) for r in cur.fetchall()]
+
+
+def row(cur) -> dict | None:
+    r = cur.fetchone()
+    return dict(r) if r else None
+
+
+# --- Einstellungen der Installation (Schlüssel/Wert, Werte als JSON) ----------
+
+APP_DEFAULTS: dict[str, Any] = {
+    "instance_name": "Plateful",
+    "default_language": "auto",  # auto | de | en
+    "accent": "blue",
+    "spoolman_url": os.environ.get("SPOOLMAN_URL", "").strip(),  # leer = keine Spulenverwaltung
+    "price_per_kg": 20.0,  # Kosten, wenn eine Spule keinen Preis hat
+    "currency": "EUR",
+    "detect_url": os.environ.get("DETECT_URL", "").strip(),  # Obico-ML-API, leer = keine Fehlererkennung
+    "detect_token": "",
+    "detect_base": "",  # Adresse von Plateful für die ML-API, leer = automatisch
+}
+SECRET_SETTINGS = ("detect_token",)
+
+
+def get_app_settings(conn: sqlite3.Connection) -> dict[str, Any]:
+    out = dict(APP_DEFAULTS)
+    for r in conn.execute("SELECT key, value FROM app_settings"):
+        if r["key"] in APP_DEFAULTS:
+            out[r["key"]] = json.loads(r["value"])
+    return out
+
+
+def shown_app_settings(s: dict[str, Any]) -> dict[str, Any]:
+    """Für die Ausgabe: geheime Werte nur als „gesetzt“."""
+    out = {k: v for k, v in s.items() if k not in SECRET_SETTINGS}
+    for k in SECRET_SETTINGS:
+        out[f"{k}_set"] = bool(s.get(k))
+    return out
+
+
+def set_app_settings(conn: sqlite3.Connection, values: dict[str, Any]) -> dict[str, Any]:
+    for k, v in values.items():
+        if k in APP_DEFAULTS:
+            conn.execute(
+                "INSERT INTO app_settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (k, json.dumps(v)),
+            )
+    return get_app_settings(conn)

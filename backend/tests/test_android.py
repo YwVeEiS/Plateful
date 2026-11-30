@@ -1,0 +1,104 @@
+"""Android-App: Orca über den Loader starten, Namensauflösung ohne /etc/resolv.conf, Anmeldung der Startseite."""
+import socket
+import struct
+import threading
+
+import pytest
+
+from app import android_dns, config
+from app.engine import slicer
+from tests.test_foreign import APP_PROFILES
+from tests.test_local import _local
+
+
+def test_orca_prefix(monkeypatch):
+    assert config._prefix("") == []
+    assert config._prefix('["/a/libold.so", "--library-path", "/a/o"]') == ["/a/libold.so", "--library-path", "/a/o"]
+    with pytest.raises(ValueError):
+        config._prefix('{"x": 1}')
+
+
+@pytest.mark.skipif(not APP_PROFILES.is_dir(), reason="Orca-Profile fehlen")
+def test_orca_prefix_in_command(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "ORCA_PROFILES", str(APP_PROFILES))
+    monkeypatch.setattr(slicer, "_library", None)
+    monkeypatch.setattr(config, "ORCA_PREFIX", ["/n/libold.so", "--library-path", "/f/o"])
+    monkeypatch.setattr(config, "ORCA_BIN", "/n/liborca.so")
+    src = tmp_path / "m.3mf"
+    src.write_bytes(b"x")
+    job = slicer.SliceJob(source=src, source_name="m.3mf", model_id="snapmaker_u1", workdir=tmp_path / "w",
+                          plate_type="smooth", filaments=["Snapmaker PLA Basic @U1"], use_creator=True)
+    job.workdir.mkdir()
+    monkeypatch.setattr(slicer.files3d, "prepare_project", lambda a, b, *r: b.write_bytes(a.read_bytes()))
+    cmd = slicer.build_command(job)
+    assert cmd[:4] == ["/n/libold.so", "--library-path", "/f/o", "/n/liborca.so"]
+    assert cmd[4] == "--slice"
+
+
+def test_local_login_android(client, monkeypatch):
+    c = _local(client, monkeypatch)
+    r = c.get("/api/auth/local", params={"key": "k" * 40, "app": "https://appassets.androidplatform.net"})
+    assert r.headers["location"] == "/?platefulApp=https%3A%2F%2Fappassets.androidplatform.net#/"
+
+
+def _dns_server(answers: dict[str, str]):
+    """Kleiner DNS-Server auf 127.0.0.1 (A-Einträge, Antwort mit Namenszeiger wie echte Server)."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.bind(("127.0.0.1", 0))
+    s.settimeout(5)
+    seen = []
+
+    def loop():
+        while True:
+            try:
+                msg, addr = s.recvfrom(512)
+            except OSError:
+                return
+            qid = msg[:2]
+            i, labels = 12, []
+            while msg[i]:
+                labels.append(msg[i + 1:i + 1 + msg[i]].decode())
+                i += msg[i] + 1
+            q = msg[12:i + 5]
+            qtype = struct.unpack_from(">H", msg, i + 1)[0]
+            name = ".".join(labels)
+            seen.append((name, qtype))
+            ip = answers.get(name) if qtype == 1 else None
+            head = qid + struct.pack(">HHHHH", 0x8180 if ip else 0x8183, 1, 1 if ip else 0, 0, 0)
+            body = q
+            if ip:
+                body += b"\xc0\x0c" + struct.pack(">HHIH", 1, 1, 120, 4) + socket.inet_aton(ip)
+            s.sendto(head + body, addr)
+
+    threading.Thread(target=loop, daemon=True).start()
+    return s, seen
+
+
+def test_dns_resolves_via_file(tmp_path, monkeypatch):
+    srv, seen = _dns_server({"spoolman.home.arpa": "192.168.1.50"})
+    monkeypatch.setattr(android_dns, "PORT", srv.getsockname()[1])
+    monkeypatch.setattr(android_dns, "_cache", {})
+    monkeypatch.setattr(socket, "getaddrinfo", android_dns._original)
+    conf = tmp_path / "resolv.conf"
+    conf.write_text("nameserver 127.0.0.1\n")
+    android_dns.install(str(conf))
+    try:
+        res = socket.getaddrinfo("Spoolman.home.arpa", 7912, type=socket.SOCK_STREAM)
+        assert {r[4] for r in res} == {("192.168.1.50", 7912)}
+        assert seen == [("spoolman.home.arpa", 1)]
+        socket.getaddrinfo("spoolman.home.arpa", 80)  # aus dem Zwischenspeicher
+        assert len(seen) == 1
+        assert socket.getaddrinfo("localhost", 1, socket.AF_INET)[0][4] == ("127.0.0.1", 1)
+        assert socket.getaddrinfo("10.0.0.1", 2)[0][4] == ("10.0.0.1", 2)
+        with pytest.raises(socket.gaierror):
+            socket.getaddrinfo("gibtsnicht.invalid", 80)
+    finally:
+        socket.getaddrinfo = android_dns._original
+        srv.close()
+
+
+def test_dns_servers_file(tmp_path):
+    conf = tmp_path / "r"
+    conf.write_text("# x\nnameserver 192.168.1.1\nnameserver fe80::1%wlan0\nnameserver kaputt\n")
+    assert android_dns.servers(str(conf)) == ["192.168.1.1", "fe80::1%wlan0"]
+    assert android_dns.servers(str(tmp_path / "fehlt")) == []

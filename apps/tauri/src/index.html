@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Plateful</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f5f5f7;
+        --surface: #fff;
+        --text: #1d1d1f;
+        --text-2: #6e6e73;
+        --sep: rgba(60, 60, 67, 0.14);
+        --accent: #007aff;
+        --danger: #ff3b30;
+        font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable', 'Segoe UI', Roboto, system-ui, sans-serif;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #000;
+          --surface: #1c1c1e;
+          --text: #f5f5f7;
+          --text-2: #98989d;
+          --sep: rgba(84, 84, 88, 0.55);
+          --accent: #0a84ff;
+          --danger: #ff453a;
+        }
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: var(--bg);
+        color: var(--text);
+        -webkit-font-smoothing: antialiased;
+        padding: calc(24px + env(safe-area-inset-top)) 24px calc(24px + env(safe-area-inset-bottom));
+      }
+      main { width: 100%; max-width: 380px; text-align: center; }
+      img { border-radius: 18px; box-shadow: 0 8px 24px rgba(10, 108, 255, 0.3); }
+      h1 { font-size: 30px; margin: 24px 0 8px; letter-spacing: -0.02em; }
+      p { color: var(--text-2); margin: 0 0 28px; font-size: 16px; line-height: 1.4; }
+      label { display: block; text-align: left; font-size: 14px; font-weight: 500; color: var(--text-2); margin: 0 0 6px 4px; }
+      input {
+        width: 100%; height: 50px; padding: 0 16px; border: 0; border-radius: 14px;
+        background: var(--surface); color: var(--text); font-size: 17px; outline: none;
+        box-shadow: inset 0 0 0 1px var(--sep);
+      }
+      input:focus { box-shadow: inset 0 0 0 2px var(--accent); }
+      button {
+        width: 100%; height: 52px; margin-top: 16px; border: 0; border-radius: 14px;
+        background: var(--accent); color: #fff; font: inherit; font-size: 17px; font-weight: 600; cursor: pointer;
+      }
+      button:disabled { opacity: 0.6; }
+      button.plain { background: none; color: var(--accent); margin-top: 6px; }
+      .error { color: var(--danger); font-size: 14px; margin: 10px 0 0 4px; text-align: left; min-height: 1em; }
+      .hint { font-size: 13px; margin: 8px 0 0 4px; text-align: left; }
+      .or { display: flex; align-items: center; gap: 12px; margin: 28px 0 4px; color: var(--text-2); font-size: 13px; }
+      .or::before, .or::after { content: ''; flex: 1; height: 1px; background: var(--sep); }
+      button.second { background: var(--surface); color: var(--accent); box-shadow: inset 0 0 0 1px var(--sep); }
+      #local .hint { text-align: center; margin-top: 8px; }
+      #orca { margin-top: 18px; }
+      #orca p { margin: 0 0 4px; }
+      progress { width: 100%; height: 8px; margin-top: 12px; appearance: none; border: 0; border-radius: 4px; overflow: hidden; background: var(--sep); }
+      progress::-webkit-progress-bar { background: var(--sep); }
+      progress::-webkit-progress-value { background: var(--accent); }
+    </style>
+  </head>
+  <body>
+    <main>
+      <img src="icon.png" alt="" width="72" height="72" />
+      <h1 id="title">Plateful</h1>
+      <p id="lead"></p>
+      <form id="form">
+        <label for="url" id="label"></label>
+        <input id="url" type="url" inputmode="url" autocomplete="url" autocapitalize="off" spellcheck="false"
+               placeholder="https://plateful.example.com" required />
+        <div class="hint" id="hint"></div>
+        <div class="error" id="error"></div>
+        <button id="go" type="submit"></button>
+        <button id="anyway" class="plain" type="button" hidden></button>
+      </form>
+      <section id="local" hidden>
+        <div class="or" id="or"></div>
+        <button id="localgo" class="second" type="button"></button>
+        <div class="hint" id="localhint"></div>
+        <div id="orca" hidden>
+          <p class="hint" id="orcatext"></p>
+          <progress id="orcabar" max="1" value="0" hidden></progress>
+          <div class="hint" id="orcastate"></div>
+          <button id="orcago" type="button"></button>
+        </div>
+        <div class="error" id="localerror"></div>
+      </section>
+    </main>
+    <script src="connect.js"></script>
+  </body>
+</html>

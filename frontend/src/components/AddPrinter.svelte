@@ -1,0 +1,185 @@
+<script>
+  // „Drucker hinzufügen“: sucht beim Öffnen im Netz, Treffer antippen oder von Hand eingeben.
+  import Sheet from './Sheet.svelte';
+  import Button from './Button.svelte';
+  import Field from './Field.svelte';
+  import List from './List.svelte';
+  import Row from './Row.svelte';
+  import Icon from './Icon.svelte';
+  import { post } from '../lib/api.js';
+  import { t, errorText } from '../lib/i18n.svelte.js';
+  import { toast } from '../lib/ui.svelte.js';
+  import { store, upsertPrinter, modelLabel } from '../lib/printers.svelte.js';
+
+  let { open = $bindable(false) } = $props();
+
+  let searching = $state(false);
+  let found = $state([]);
+  let form = $state(null); // {name, model, host, serial, access_code}
+  let saving = $state(false);
+  let error = $state('');
+
+  const models = $derived(Object.entries(store.catalog?.models ?? {}));
+  const isBambu = $derived(form && store.catalog?.models?.[form.model]?.protocol === 'bambu');
+
+  $effect(() => {
+    if (open) {
+      form = null;
+      error = '';
+      search();
+    }
+  });
+
+  async function search() {
+    searching = true;
+    try {
+      found = (await post('/printers/discover')).found;
+    } catch (e) {
+      found = [];
+      toast(errorText(e), { kind: 'error' });
+    } finally {
+      searching = false;
+    }
+  }
+
+  function pick(f) {
+    error = '';
+    form = {
+      name: f.name || modelLabel(f.model),
+      model: f.model || models[0]?.[0],
+      host: f.host,
+      serial: f.serial || '',
+      access_code: '',
+    };
+  }
+
+  function manual() {
+    error = '';
+    form = { name: '', model: models[0]?.[0] ?? 'snapmaker_u1', host: '', serial: '', access_code: '' };
+  }
+
+  async function save(e) {
+    e?.preventDefault();
+    saving = true;
+    error = '';
+    try {
+      const body = { name: form.name.trim() || modelLabel(form.model), model: form.model, host: form.host.trim() };
+      if (isBambu) {
+        body.serial = form.serial.trim();
+        body.access_code = form.access_code.trim();
+      }
+      const p = await post('/printers', body);
+      upsertPrinter(p);
+      toast(t('add.added', { name: p.name }));
+      open = false;
+    } catch (err) {
+      error = errorText(err);
+    } finally {
+      saving = false;
+    }
+  }
+
+  function subtitle(f) {
+    const parts = [f.model ? modelLabel(f.model) : f.model_code || '', f.host];
+    if (f.known) parts.push(t('add.known'));
+    else if (f.lan_mode === false) parts.push(t('add.cloud'));
+    return parts.filter(Boolean).join(' · ');
+  }
+</script>
+
+<Sheet bind:open title={t('add.title')}>
+  {#if !form}
+    <List header={searching ? t('add.searching') : t('add.found')}>
+      {#if searching && !found.length}
+        <Row><span class="searching"><span class="spin"></span>{t('add.searching')}</span></Row>
+      {:else if !found.length}
+        <Row title={t('add.none_found')} />
+      {/if}
+      {#each found as f (f.host + (f.serial || ''))}
+        <Row icon="printer" title={f.name || modelLabel(f.model)} subtitle={subtitle(f)} disabled={f.known} onclick={() => pick(f)} chevron />
+      {/each}
+    </List>
+    <div class="row-btns">
+      <Button kind="secondary" busy={searching} onclick={search}><Icon name="refresh" size={17} stroke={2} />{t('add.search_again')}</Button>
+      <Button kind="plain" onclick={manual}>{t('add.manual')}</Button>
+    </div>
+  {:else}
+    <form onsubmit={save}>
+      <label class="lbl" for="add-model">{t('add.model')}</label>
+      <select id="add-model" class="select" bind:value={form.model}>
+        {#each models as [id, m] (id)}
+          <option value={id}>{m.label}</option>
+        {/each}
+      </select>
+      <Field label={t('printers.name')} bind:value={form.name} placeholder={modelLabel(form.model)} />
+      <Field label={t('printers.host')} hint={t('add.host_hint')} bind:value={form.host} required inputmode="decimal" />
+      {#if isBambu}
+        <Field label={t('add.serial')} hint={t('add.serial_hint')} bind:value={form.serial} required />
+        <Field label={t('printers.access_code')} hint={t('add.access_code_hint')} bind:value={form.access_code} type="password" required />
+        <p class="note">{t('add.lan_note')}</p>
+      {/if}
+      {#if error}<p class="error">{error}</p>{/if}
+      <Button type="submit" size="lg" full busy={saving}>{t('add.connect')}</Button>
+      <Button kind="plain" full onclick={() => (form = null)}>{t('common.back')}</Button>
+    </form>
+  {/if}
+</Sheet>
+
+<style>
+  .row-btns {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: -12px;
+  }
+  .searching {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--text-2);
+  }
+  .spin {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    border: 2px solid var(--accent);
+    border-right-color: transparent;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  .lbl {
+    display: block;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--text-2);
+    padding: 0 0 6px 4px;
+  }
+  .select {
+    width: 100%;
+    height: 50px;
+    padding: 0 14px;
+    margin-bottom: 16px;
+    border-radius: var(--r);
+    border: 0;
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1px var(--separator);
+    font-size: 17px;
+  }
+  .note {
+    font-size: 13px;
+    color: var(--text-2);
+    margin: -4px 4px 16px;
+  }
+  .error {
+    color: var(--danger);
+    font-size: 14px;
+    margin: 0 4px 12px;
+  }
+  form :global(.btn.plain) {
+    margin-top: 6px;
+  }
+</style>

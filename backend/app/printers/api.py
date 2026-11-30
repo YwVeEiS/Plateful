@@ -1,0 +1,296 @@
+"""API: Drucker anlegen, suchen, ansehen und einfach steuern."""
+from __future__ import annotations
+
+import json
+import sqlite3
+
+import time
+
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import FileResponse, Response, StreamingResponse
+from pydantic import BaseModel, Field
+
+from .. import config, push
+from ..auth import admin_user, current_user
+from ..cameras import CameraError, mjpeg_response_iter, relay
+from ..db import get_db, row, transaction
+from ..engine import catalog
+from . import bambu, discovery, moonraker
+from .base import PrinterError
+from .manager import load_row, manager
+
+router = APIRouter(prefix="/api", tags=["printers"])
+
+
+def printer_error(e: PrinterError, status: int = 409) -> HTTPException:
+    return HTTPException(status, {"code": e.code, "detail": e.detail, **e.extra})
+
+
+@router.get("/catalog")
+def get_catalog(user: dict = Depends(current_user)):
+    return {
+        "models": {k: {"label": m["label"], "machine": m["machine"], "protocol": m["protocol"], "plates": m["plates"],
+                       "default_plate": m["default_plate"], "tools": m["tools"]}
+                   for k, m in catalog.MODELS.items()},
+        "qualities": catalog.QUALITIES, "supports": catalog.SUPPORTS,
+        "adhesion": catalog.ADHESION, "strength": catalog.STRENGTH,
+        "basic_defaults": catalog.BASIC_DEFAULTS,
+    }
+
+
+@router.get("/printers")
+def list_printers(user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
+    # thumbnail: Vorschaubild des laufenden bzw. letzten Drucks abrufbar (für andere Programme)
+    return {"printers": [{**p, "thumbnail": _thumb_path(conn, p["id"]) is not None} for p in manager.all_public()]}
+
+
+@router.get("/printers/{printer_id}")
+def get_printer(printer_id: int, user: dict = Depends(current_user)):
+    p = manager.public(printer_id)
+    if not p:
+        raise HTTPException(404, {"code": "printer_not_found"})
+    return p
+
+
+@router.post("/printers/discover")
+async def discover(user: dict = Depends(admin_user), conn: sqlite3.Connection = Depends(get_db)):
+    found = await discovery.discover()
+    known = {(r["host"], r["serial"]) for r in conn.execute("SELECT host, serial FROM printers")}
+    known_hosts = {h for h, _ in known}
+    known_serials = {s for _, s in known if s}
+    for f in found:
+        f["known"] = f["host"] in known_hosts or (f.get("serial") in known_serials if f.get("serial") else False)
+    return {"found": found}
+
+
+class PrinterIn(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    model: str
+    host: str = Field(min_length=3, max_length=120)
+    port: int | None = Field(default=None, ge=1, le=65535)
+    serial: str | None = Field(default=None, max_length=40)
+    access_code: str | None = Field(default=None, max_length=40)
+
+
+async def _check(body: PrinterIn) -> None:
+    proto = catalog.MODELS[body.model]["protocol"]
+    if proto == "bambu":
+        if not body.serial or not body.access_code:
+            raise HTTPException(400, {"code": "missing_access"})
+        try:
+            await bambu.probe(body.host, body.serial, body.access_code)
+        except PrinterError as e:
+            raise printer_error(e, 400) from None
+    else:
+        if not await moonraker.probe(body.host, body.port or 7125):
+            raise HTTPException(400, {"code": "printer_unreachable"})
+
+
+@router.post("/printers")
+async def add_printer(body: PrinterIn, user: dict = Depends(admin_user), conn: sqlite3.Connection = Depends(get_db)):
+    if body.model not in catalog.MODELS:
+        raise HTTPException(400, {"code": "model_unknown"})
+    await _check(body)
+    m = catalog.MODELS[body.model]
+    with transaction(conn):
+        cur = conn.execute(
+            "INSERT INTO printers(name, model, protocol, host, port, serial, access_code, settings, sort) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sort), 0) + 1 FROM printers))",
+            (body.name.strip(), body.model, m["protocol"], body.host.strip(), body.port, body.serial,
+             body.access_code, json.dumps({"plate": m["default_plate"]})))
+        pid = cur.lastrowid
+    await manager.reload(pid)
+    return manager.public(pid)
+
+
+class PrinterPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=60)
+    host: str | None = Field(default=None, min_length=3, max_length=120)
+    access_code: str | None = Field(default=None, max_length=40)
+    plate: str | None = None
+
+
+@router.patch("/printers/{printer_id}")
+async def patch_printer(printer_id: int, body: PrinterPatch, user: dict = Depends(current_user),
+                        conn: sqlite3.Connection = Depends(get_db)):
+    row = load_row(conn, printer_id)
+    if not row:
+        raise HTTPException(404, {"code": "printer_not_found"})
+    connection_change = body.name is not None or body.host is not None or body.access_code is not None
+    if connection_change and user["role"] != "admin":
+        raise HTTPException(403, {"code": "admin_only"})
+    settings = row["settings"]
+    if body.plate is not None:
+        if body.plate not in catalog.MODELS[row["model"]]["plates"]:
+            raise HTTPException(400, {"code": "plate_unknown"})
+        settings["plate"] = body.plate
+    with transaction(conn):
+        conn.execute("UPDATE printers SET name = COALESCE(?, name), host = COALESCE(?, host), "
+                     "access_code = COALESCE(?, access_code), settings = ? WHERE id = ?",
+                     (body.name, body.host, body.access_code or None, json.dumps(settings), printer_id))
+    if body.host is not None or body.access_code:
+        await manager.reload(printer_id)
+    else:
+        manager.update_settings(printer_id, settings)
+        if body.name is not None:
+            manager.rows[printer_id]["name"] = body.name
+        await manager._send(printer_id)
+    return manager.public(printer_id)
+
+
+@router.delete("/printers/{printer_id}")
+async def delete_printer(printer_id: int, user: dict = Depends(admin_user), conn: sqlite3.Connection = Depends(get_db)):
+    with transaction(conn):
+        conn.execute("DELETE FROM printers WHERE id = ?", (printer_id,))
+    relay.drop(f"{printer_id}/")
+    await manager.reload(printer_id)
+    return {"ok": True}
+
+
+class ActionIn(BaseModel):
+    action: str
+
+
+@router.post("/printers/{printer_id}/action")
+async def printer_action(printer_id: int, body: ActionIn, user: dict = Depends(current_user)):
+    a = manager.adapters.get(printer_id)
+    if not a:
+        raise HTTPException(404, {"code": "printer_not_found"})
+    if body.action == "pause":
+        push.manual_pause[printer_id] = time.time()
+    try:
+        await a.command(body.action)
+    except PrinterError as e:
+        raise printer_error(e) from None
+    return {"ok": True}
+
+
+class ControlIn(BaseModel):
+    kind: str
+    args: dict = Field(default_factory=dict)
+
+
+@router.post("/printers/{printer_id}/control")
+async def printer_control(printer_id: int, body: ControlIn, user: dict = Depends(current_user)):
+    """Licht, Temperaturen, Geschwindigkeit, Lüfter, Achsen, Filament, G-Code, Makros."""
+    a = manager.adapters.get(printer_id)
+    if not a:
+        raise HTTPException(404, {"code": "printer_not_found"})
+    try:
+        await a.control(body.kind, body.args)
+    except PrinterError as e:
+        raise printer_error(e) from None
+    return {"ok": True}
+
+
+@router.get("/printers/{printer_id}/macros")
+async def printer_macros(printer_id: int, user: dict = Depends(current_user)):
+    a = manager.adapters.get(printer_id)
+    if not a:
+        raise HTTPException(404, {"code": "printer_not_found"})
+    return {"macros": await a.macros()}
+
+
+@router.get("/printers/{printer_id}/console")
+async def printer_console(printer_id: int, user: dict = Depends(current_user)):
+    a = manager.adapters.get(printer_id)
+    if not a:
+        raise HTTPException(404, {"code": "printer_not_found"})
+    return {"lines": await a.console()}
+
+
+# --- Kameras ------------------------------------------------------------------------
+
+def _feed(printer_id: int, cam: str):
+    src = manager.camera_source(printer_id, cam)
+    if not src:
+        raise HTTPException(404, {"code": "camera_not_found"})
+    return relay.feed(f"{printer_id}/{cam}", src)
+
+
+@router.get("/printers/{printer_id}/cameras/{cam}/snapshot.jpg")
+async def camera_snapshot(printer_id: int, cam: str, user: dict = Depends(current_user)):
+    try:
+        jpg = await _feed(printer_id, cam).snapshot()
+    except CameraError as e:
+        raise HTTPException(503, {"code": str(e)}) from None
+    return Response(jpg, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+@router.get("/printers/{printer_id}/cameras/{cam}/stream.mjpeg")
+async def camera_stream(printer_id: int, cam: str, user: dict = Depends(current_user)):
+    feed = _feed(printer_id, cam)
+    return StreamingResponse(mjpeg_response_iter(feed), media_type="multipart/x-mixed-replace; boundary=frame",
+                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+
+class CameraIn(BaseModel):
+    name: str = Field(default="", max_length=40)
+    url: str = Field(min_length=8, max_length=500)
+    kind: str = "mjpeg"
+
+
+class CamerasIn(BaseModel):
+    cameras: list[CameraIn] = Field(max_length=6)
+
+
+@router.put("/printers/{printer_id}/cameras")
+async def set_cameras(printer_id: int, body: CamerasIn, user: dict = Depends(admin_user),
+                      conn: sqlite3.Connection = Depends(get_db)):
+    r = load_row(conn, printer_id)
+    if not r:
+        raise HTTPException(404, {"code": "printer_not_found"})
+    cams = []
+    for c in body.cameras:
+        if c.kind not in ("mjpeg", "snapshot") or not c.url.startswith(("http://", "https://")):
+            raise HTTPException(400, {"code": "camera_invalid"})
+        cams.append({"name": c.name.strip(), "url": c.url.strip(), "kind": c.kind})
+    settings = r["settings"]
+    settings["cameras"] = cams
+    with transaction(conn):
+        conn.execute("UPDATE printers SET settings = ? WHERE id = ?", (json.dumps(settings), printer_id))
+    manager.update_settings(printer_id, settings)
+    relay.drop(f"{printer_id}/")
+    await manager._send(printer_id)
+    return manager.public(printer_id)
+
+
+@router.get("/printers/{printer_id}/cameras")
+def get_cameras(printer_id: int, user: dict = Depends(admin_user), conn: sqlite3.Connection = Depends(get_db)):
+    r = load_row(conn, printer_id)
+    if not r:
+        raise HTTPException(404, {"code": "printer_not_found"})
+    return {"cameras": r["settings"].get("cameras") or []}
+
+
+def _thumb_path(conn: sqlite3.Connection, printer_id: int):
+    j = row(conn.execute(
+        "SELECT slice_id FROM jobs WHERE printer_id = ? AND status IN ('printing', 'done') "
+        "ORDER BY COALESCE(started_at, created_at) DESC, id DESC LIMIT 1", (printer_id,)))
+    p = config.SLICES_DIR / str(j["slice_id"]) / "thumb.png" if j else None
+    return p if p and p.exists() else None
+
+
+@router.get("/printers/{printer_id}/thumbnail.png")
+def job_thumbnail(printer_id: int, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
+    """Vorschaubild des laufenden bzw. letzten Drucks, wenn er aus Plateful kam."""
+    p = _thumb_path(conn, printer_id)
+    if not p:
+        raise HTTPException(404, {"code": "no_thumbnail"})
+    return FileResponse(p, media_type="image/png", headers={"Cache-Control": "no-cache"})
+
+
+@router.post("/printers/{printer_id}/clear")
+async def plate_cleared(printer_id: int, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
+    """„Platte ist frei“: der letzte fertige Druck ist abgenommen."""
+    row = load_row(conn, printer_id)
+    a = manager.adapters.get(printer_id)
+    if not row or not a:
+        raise HTTPException(404, {"code": "printer_not_found"})
+    settings = row["settings"]
+    settings["cleared"] = a.state.get("job_file")
+    with transaction(conn):
+        conn.execute("UPDATE printers SET settings = ? WHERE id = ?", (json.dumps(settings), printer_id))
+    manager.update_settings(printer_id, settings)
+    await manager._send(printer_id)
+    return manager.public(printer_id)

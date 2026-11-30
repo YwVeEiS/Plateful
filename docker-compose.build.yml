@@ -1,0 +1,33 @@
+# Plateful built from source (instead of the prebuilt images in docker-compose.yml).
+#
+#   git clone https://github.com/YwVeEiS/Plateful.git && cd Plateful
+#   docker compose -f docker-compose.build.yml up -d --build
+#
+# The backend image downloads Snapmaker Orca (Linux AppImage, checksum verified) and is about 1 GB.
+name: plateful
+services:
+  plateful-backend:
+    build:
+      context: backend
+    image: plateful-backend:local
+    container_name: plateful-backend
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - ./plateful-data:/data
+    environment:
+      TZ: UTC
+      PORT: "8321"
+
+  plateful-webapp:
+    build:
+      context: .
+      dockerfile: webapp/Dockerfile
+    image: plateful-webapp:local
+    container_name: plateful-webapp
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      TZ: UTC
+    depends_on:
+      - plateful-backend

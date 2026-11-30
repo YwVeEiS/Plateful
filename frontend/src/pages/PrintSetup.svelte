@@ -1,0 +1,1362 @@
+<script>
+  // Druck-Ablauf mit Datei: Vorschau, Drucker, Farben, Einstellungen. Jede Änderung slicet im
+  // Hintergrund neu; die Zusammenfassung zeigt Zeit und Gramm, dann Drucken/Einreihen/Hochladen.
+  import { untrack } from 'svelte';
+  import Page from '../components/Page.svelte';
+  import Button from '../components/Button.svelte';
+  import Icon from '../components/Icon.svelte';
+  import List from '../components/List.svelte';
+  import Row from '../components/Row.svelte';
+  import Segmented from '../components/Segmented.svelte';
+  import Sheet from '../components/Sheet.svelte';
+  import Switch from '../components/Switch.svelte';
+  import EmptyState from '../components/EmptyState.svelte';
+  import ModelView from '../components/ModelView.svelte';
+  import LayerView from '../components/LayerView.svelte';
+  import EditPanel from '../components/EditPanel.svelte';
+  import PaintPanel from '../components/PaintPanel.svelte';
+  import MixPanel from '../components/MixPanel.svelte';
+  import AdvancedSettings from '../components/AdvancedSettings.svelte';
+  import { t, i18n, errorText } from '../lib/i18n.svelte.js';
+  import { get, post, ApiError } from '../lib/api.js';
+  import { uploadFile } from '../lib/upload.js';
+  import { money } from '../lib/spools.svelte.js';
+  import { go, route } from '../lib/router.svelte.js';
+  import { toast } from '../lib/ui.svelte.js';
+  import {
+    store,
+    startPrinters,
+    printerById,
+    modelLabel,
+    samePrinter,
+    autoMapping,
+    usableTools,
+    duration,
+    grams,
+    endClock,
+    onColor,
+    upsertJob,
+  } from '../lib/printers.svelte.js';
+  import { deviceSlicer } from '../lib/nativeapp.js';
+  import { sliceOnDevice } from '../lib/device.js';
+
+  let { fileId } = $props();
+
+  startPrinters();
+
+  const BED = { snapmaker_u1: 270, bambu_p1s: 256, bambu_x1c: 256 };
+
+  let file = $state(null);
+  let loadError = $state(null);
+  let printerId = $state(null);
+  let useCreator = $state(true);
+  let plate = $state(1);
+  let morePlates = $state([]); // weitere Platten, gesliced im selben Lauf und nacheinander gedruckt
+  let group = $state([]); // [{id, plate}] des letzten Slice-Auftrags
+  let mapping = $state([]);
+  let basic = $state(loadBasic());
+  let advancedOn = $state(loadFlag('plateful-advanced-on'));
+  let advanced = $state({}); // nur geänderte Orca-Werte, gelten für diesen Druck
+  let plateType = $state(null);
+  let options = $state({ bed_level: true, flow_cali: false, timelapse: false });
+  let showOptions = $state(false);
+
+  let sliceId = $state(null);
+  let sliceErr = $state(null);
+  let viewer = $state();
+  let viewerSettled = $state(false);
+  let view = $state('model'); // model | layers
+  let editing = $state(false); // Bearbeiten in 3D
+  let edit = $state(null); // [{src, m}] oder null (unverändert)
+  let extraEdits = $state([]); // viele Kopien: Bearbeitung je weiterer Platte (gilt nur mit edit)
+  let editInfo = $state({});
+  let editOutside = $state(false);
+  let canEdit = $state(false);
+  let painting = $state(false); // Malen (M5)
+  let paint = $state.raw(null); // [{key, n, color?, supports?, seam?}] (Uint8Array je Dreieck, 255 = unverändert, 254 = Baum in trees)
+  let paintVersion = $state(0);
+  let paintUndo = $state(false);
+  let canPaint = $state(false);
+  let reserve = null; // {n, tool}: Farbe, die beim ersten Strich als neues Filament angelegt wird
+  let picking = $state(null); // Index des Filaments, dessen Spule gewählt wird
+  // eigene Profile (Mehr → Profile): Prozess statt Qualität, Filament je Modell-Filament (null = passend zur Spule)
+  let ownProfiles = $state([]);
+  let processProfile = $state(null);
+  let filProfiles = $state([]);
+  get('/profiles')
+    .then((r) => (ownProfiles = r.profiles))
+    .catch(() => null);
+  const ownFilaments = $derived(ownProfiles.filter((x) => x.kind === 'filament'));
+  const ownProcesses = $derived(ownProfiles.filter((x) => x.kind === 'process'));
+  let sending = $state('');
+  let plateAsk = $state(null); // Aktion, die nach „Platte frei“ ausgeführt wird
+
+  const analysis = $derived(file?.analysis ?? {});
+  const baseFilaments = $derived(analysis.filaments?.length ? analysis.filaments : [{ color: null, type: null }]);
+  // gemalte Farben über die der Datei hinaus (M5)
+  let extraFilaments = $state([]);
+  let partsKey = $state(''); // Teile und Höhenbereiche (lib/parts.js), '' = keine
+  let partsMax = 0; // höchste Filament-Nummer in Teilen
+  // Mischfarben (Color Mixing): [{a, b, ratio}], baseFil '' oder 'm1' … = ganzes Modell in dieser Mischung
+  let mixes = $state([]);
+  let baseFil = $state('');
+  const filaments = $derived([...baseFilaments, ...extraFilaments]);
+  const filProfileIds = $derived(filaments.map((_, i) => filProfiles[i] ?? null));
+  const plates = $derived(analysis.plates ?? []);
+  const printer = $derived(printerId ? printerById(printerId) : null);
+  const model = $derived(printer ? store.catalog?.models?.[printer.model] : null);
+  // Druckbett des gewählten Druckers (mm); die 3D-Ansicht wird bei einem Wechsel neu aufgebaut
+  const bed = $derived(BED[printer?.model] ?? 256);
+  const tools = $derived(usableTools(printer));
+  const isBambu = $derived(printer?.protocol === 'bambu');
+  const creatorPossible = $derived(file?.ext === '.3mf' && !!analysis.creator_settings);
+  // in der App mit „Slicen auf diesem Gerät“: Server bereitet vor, Orca läuft hier (lib/device.js)
+  const onDevice = !!deviceSlicer();
+  $effect(() => {
+    for (const s of [slice, ...groupSlices.map((g) => g.s)]) {
+      if (s?.status === 'device') sliceOnDevice(s.id);
+    }
+  });
+  // Einstellungen für einen anderen Drucker (z. B. P2S-Projekt auf dem U1): standardmäßig die eigenen nehmen;
+  // „Aus der Datei“ übernimmt dann nur die Form-Einstellungen (Backend: catalog.DESIGN_KEYS)
+  const creatorForeign = $derived(creatorPossible && !!printer && !samePrinter(printer.model, analysis.creator_printer));
+  $effect(() => {
+    const f = creatorForeign;
+    if (creatorPossible) untrack(() => (useCreator = !f));
+  });
+  const slice = $derived(sliceId ? store.slices[sliceId] : null);
+  const result = $derived(slice?.status === 'done' ? slice.result : null);
+  const used = $derived(result?.used_filaments ?? null);
+
+  // geschätzte Filamentkosten (Spulenpreis aus Spoolman, sonst Standardpreis) und Spulen, die knapp werden
+  let cost = $state(null);
+  $effect(() => {
+    const id = result ? sliceId : null;
+    cost = null;
+    if (!id) return;
+    get(`/slices/${id}/cost`).then((c) => { if (sliceId === id) cost = c; }).catch(() => {});
+  });
+  const short = $derived(cost?.short ?? []);
+  const groupSlices = $derived(group.length > 1 ? group.map((g) => ({ ...g, s: store.slices[g.id] })) : []);
+  const groupDone = $derived(groupSlices.length > 0 && groupSlices.every((g) => g.s?.status === 'done'));
+  // mit mehreren Platten erst senden, wenn alle fertig sind
+  const ready = $derived(!!result && (group.length < 2 || groupDone));
+  const groupTotal = $derived(
+    groupDone
+      ? {
+          seconds: groupSlices.reduce((a, g) => a + (g.s.result.seconds || 0), 0),
+          grams: groupSlices.reduce((a, g) => a + (g.s.result.grams_total || 0), 0),
+        }
+      : null,
+  );
+  const end = $derived(result ? endClock(result.seconds, i18n.lang) : null);
+  const thumbUrl = $derived(
+    analysis.plates?.find((p) => p.index === plate)?.thumbnail ? `/api/files/${fileId}/plates/${plate}.png` : '',
+  );
+
+  function loadFlag(key) {
+    try {
+      return localStorage.getItem(key) === '1';
+    } catch {
+      return false;
+    }
+  }
+
+  function toggleAdvanced(on) {
+    try {
+      localStorage.setItem('plateful-advanced-on', on ? '1' : '0');
+    } catch {
+      /* egal */
+    }
+  }
+
+  function loadBasic() {
+    try {
+      return { quality: 'standard', supports: 'off', adhesion: 'auto', strength: 'normal', ...JSON.parse(localStorage.getItem('plateful-basic') || '{}') };
+    } catch {
+      return { quality: 'standard', supports: 'off', adhesion: 'auto', strength: 'normal' };
+    }
+  }
+
+  // Datei laden
+  $effect(() => {
+    get(`/files/${fileId}`)
+      .then((f) => {
+        file = f;
+        plate = f.analysis?.plates?.[0]?.index ?? 1;
+      })
+      .catch((e) => (loadError = e));
+  });
+
+  // „Nochmal drucken“ aus der Bibliothek (#/print/<id>?from=<slice>): Einstellungen dieses Slice übernehmen
+  const fromSlice = Number(route.query.from) || null;
+  let prefill = $state(fromSlice ? 'pending' : null); // pending | ready | null
+  let prefillParams = null;
+  if (fromSlice) {
+    get(`/slices/${fromSlice}`)
+      .then((s) => (s.file_id === fileId ? (prefillParams = s) : null))
+      .catch(() => null)
+      .finally(() => (prefill = prefill === 'pending' ? 'ready' : prefill));
+  }
+
+  $effect(() => {
+    if (prefill !== 'ready' || !file || !store.printers.length) return;
+    prefill = null;
+    const s = prefillParams;
+    if (!s) return;
+    const p = s.params || {};
+    const pr = store.printers.find((x) => x.id === s.printer_id);
+    if (pr) choosePrinter(pr.id);
+    if (plates.some((x) => x.index === p.plate)) plate = p.plate;
+    if (p.basic) basic = { ...basic, ...p.basic };
+    if (p.profiles?.process?.id) processProfile = p.profiles.process.id;
+    if (p.profiles?.filaments) {
+      const fp = [];
+      for (const [i, info] of Object.entries(p.profiles.filaments)) fp[Number(i)] = info.id;
+      filProfiles = fp;
+    }
+    if (p.advanced && Object.keys(p.advanced).length) {
+      advanced = { ...p.advanced };
+      advancedOn = true;
+    }
+    if (p.plate_type && (!pr || store.catalog?.models?.[pr.model]?.plates?.includes(p.plate_type))) plateType = p.plate_type;
+    if (typeof p.use_creator === 'boolean' && creatorPossible) useCreator = p.use_creator;
+    if (pr && Array.isArray(p.mapping) && p.mapping.length >= baseFilaments.length) {
+      const valid = new Set(usableTools(pr).map((x) => x.index));
+      const m = p.mapping.slice(0, baseFilaments.length);
+      if (m.every((x) => valid.has(x))) mapping = m;
+    }
+    toast(t(p.edit || p.painted ? 'library.again_lost' : 'library.again_hint'), { ms: 3500 });
+  });
+
+  // Drucker vorwählen: zuletzt benutzter, sonst ein freier, sonst der erste
+  $effect(() => {
+    if (printerId || !store.printers.length || prefill) return;
+    let last = null;
+    try {
+      last = Number(localStorage.getItem('plateful-printer'));
+    } catch {
+      /* egal */
+    }
+    const p =
+      store.printers.find((x) => x.id === last && x.state?.status !== 'offline') ||
+      store.printers.find((x) => x.state?.status === 'idle') ||
+      store.printers.find((x) => x.state?.status !== 'offline') ||
+      store.printers[0];
+    choosePrinter(p.id);
+  });
+
+  function choosePrinter(id) {
+    printerId = id;
+    try {
+      localStorage.setItem('plateful-printer', String(id));
+    } catch {
+      /* egal */
+    }
+    const p = printerById(id);
+    plateType = p?.settings?.plate ?? store.catalog?.models?.[p?.model]?.default_plate ?? 'textured';
+    options.bed_level = p?.protocol === 'bambu';
+    remap();
+  }
+
+  function remap() {
+    if (!file) return;
+    mapping = autoMapping(filaments, printer, shownIdx.length > 1);
+  }
+
+  // Werkzeuge ändern sich (Spule gewechselt) oder Datei kommt an: neu zuordnen, wenn die Zuordnung nicht mehr passt
+  $effect(() => {
+    if (!file || !printer) return;
+    const valid = new Set(tools.map((x) => x.index));
+    if (mapping.some((m) => tools.length && !valid.has(m))) remap();
+    else if (mapping.length !== filaments.length) {
+      // gemalte Farben dazu/weg: vorhandene Zuordnung behalten
+      if (mapping.length && mapping.length < filaments.length) {
+        mapping = [...mapping, ...autoMapping(filaments, printer, shownIdx.length > 1).slice(mapping.length)];
+      } else if (mapping.length > filaments.length && filaments.length) mapping = mapping.slice(0, filaments.length);
+      else remap();
+    }
+  });
+
+  // Viewer: erst ein Bild machen, dann slicen (für das Vorschaubild auf dem Drucker)
+  function snapshotWanted() {
+    return file && (file.ext !== '.3mf' || !thumbUrl || !!edit);
+  }
+
+  function togglePlate(idx) {
+    if (idx === plate) {
+      if (!morePlates.length) return;
+      plate = morePlates[0];
+      morePlates = morePlates.slice(1);
+    } else if (morePlates.includes(idx)) {
+      morePlates = morePlates.filter((x) => x !== idx);
+    } else {
+      morePlates = [...morePlates, idx].sort((a, b) => a - b);
+      edit = null;
+      extraEdits = [];
+      paint = null;
+      painting = false;
+      extraFilaments = [];
+    }
+  }
+
+  function showPlate(idx) {
+    if (morePlates.includes(idx)) {
+      // gleiche Auswahl, nur eine andere Platte ansehen: vorhandenes Ergebnis zeigen, nicht neu slicen
+      morePlates = [...morePlates.filter((x) => x !== idx), plate].sort((a, b) => a - b);
+      const g = group.find((x) => x.plate === idx);
+      if (g) sliceId = g.id;
+    }
+    plate = idx;
+  }
+
+  // Malen: Filament-Nummer für ein Werkzeug (neue Farbe erst beim ersten Strich anlegen)
+  function colorOf(idx) {
+    const i = mapping.indexOf(idx);
+    if (i >= 0) return i + 1;
+    const n = filaments.length + 1;
+    if (n > 16) return null;
+    reserve = { n, tool: idx };
+    return n;
+  }
+
+  function onPaint(e) {
+    paint = e.paint?.length ? e.paint : null;
+    paintVersion = e.version;
+    paintUndo = e.canUndo;
+    if (reserve && e.colors >= reserve.n && filaments.length + 1 === reserve.n) {
+      const tl = tools.find((x) => x.index === reserve.tool);
+      extraFilaments = [...extraFilaments, { color: tl?.color ?? null, type: tl?.type ?? null }];
+      mapping = [...mapping, reserve.tool];
+      reserve = null;
+    }
+  }
+
+  function stopPainting() {
+    painting = false;
+    // nicht (mehr) benutzte neue Farben am Ende wieder entfernen
+    const used = viewer?.paintAct('usedColors') ?? 1;
+    const keep = Math.max(0, Math.max(used, partsMax) - baseFilaments.length);
+    if (extraFilaments.length > keep) {
+      extraFilaments = extraFilaments.slice(0, keep);
+      mapping = mapping.slice(0, baseFilaments.length + keep);
+    }
+    reserve = null;
+  }
+
+  async function packPaint() {
+    if (!paint?.length) return null;
+    const { packLayer, packTrees } = await import('../lib/painter.js');
+    return Promise.all(
+      paint.map(async (p) => {
+        const out = { key: p.key, n: p.n };
+        for (const l of ['color', 'supports', 'seam']) {
+          if (p[l]) out[l] = await packLayer(p[l]);
+          if (p.trees?.[l]?.size) out[`${l}_tree`] = await packTrees(p.trees[l]);
+        }
+        return out;
+      }),
+    );
+  }
+
+  // Teile in weiteren Filamenten: Filamente bis zur Nummer anlegen (Werkzeuge des Druckers der Reihe nach)
+  function growFor(n) {
+    while (filaments.length < Math.min(n, 16)) {
+      const tl = tools[filaments.length] ?? tools[tools.length - 1];
+      extraFilaments = [...extraFilaments, { color: tl?.color ?? null, type: tl?.type ?? null }];
+      mapping = [...mapping, tl?.index ?? 0];
+    }
+  }
+
+  // höchste Filament-Nummer, die eine Mischfarbe braucht
+  function mixNeed() {
+    return Math.max(0, ...mixes.flatMap((m) => [m.a, m.b]));
+  }
+  // nur Mischungen aus vorhandenen Filamenten schicken
+  const validMixes = $derived(mixes.filter((m) => m.a !== m.b && m.a <= filaments.length && m.b <= filaments.length));
+  // Farben, die die gewählten Platten wirklich nutzen. 3MF-Projekte listen oft alle Filamente des Projekts bzw. AMS,
+  // auch wenn das Objekt einfarbig ist. Unbekannt (bemalt, keine Angabe) oder selbst gemalt: alle zeigen.
+  const shownIdx = $derived.by(() => {
+    const all = filaments.map((_, i) => i);
+    if (paint) return all;
+    const set = new Set();
+    for (const idx of [plate, ...morePlates]) {
+      const pl = plates.find((x) => x.index === idx);
+      if (!pl?.filaments) return all;
+      for (const i of pl.filaments) set.add(i);
+    }
+    for (let i = baseFilaments.length; i < filaments.length; i++) set.add(i);
+    if (partsKey) for (let i = 0; i < partsMax; i++) set.add(i);
+    for (const m of mixes) {
+      set.add(m.a - 1);
+      set.add(m.b - 1);
+    }
+    const out = all.filter((i) => set.has(i));
+    return out.length ? out : all;
+  });
+  // ausgeblendete Filamente laufen mit dem ersten sichtbaren (Orca braucht für jedes ein Profil);
+  // wird eines sichtbar (Mischfarbe, Teil), bekommt es ein eigenes Werkzeug, möglichst ein noch freies
+  let prevShown = null;
+  $effect(() => {
+    const s = shownIdx;
+    if (mapping.length !== filaments.length) return;
+    let m = mapping;
+    if (prevShown && s.length > prevShown.length) {
+      const taken = new Set(prevShown.map((i) => m[i]));
+      m = [...m];
+      for (const i of s) {
+        if (prevShown.includes(i)) continue;
+        const free = usableTools(printer).filter((x) => !taken.has(x.index) && x.index !== 254);
+        const pick = free.length ? autoMapping([filaments[i]], { state: { tools: free } }, true)[0] : m[i];
+        m[i] = pick;
+        taken.add(pick);
+      }
+    }
+    prevShown = s;
+    if (s.length < filaments.length) {
+      const v = m[s[0]];
+      if (m.some((x, i) => !s.includes(i) && x !== v)) m = m.map((x, i) => (s.includes(i) ? x : v));
+    }
+    if (m !== mapping) mapping = m;
+  });
+
+  const mixColor = (n) => toolFor(n - 1)?.color || filaments[n - 1]?.color || null;
+
+  function onEdit(e) {
+    if ('parts' in e) {
+      partsKey = e.parts;
+      const before = partsMax;
+      partsMax = e.partsMax || 0;
+      growFor(partsMax);
+      // weniger Filamente in Teilen und nichts gemalt: überzählige wieder entfernen
+      if (partsMax < before && !paint) {
+        const keep = Math.max(0, Math.max(partsMax, mixNeed()) - baseFilaments.length);
+        if (extraFilaments.length > keep) {
+          extraFilaments = extraFilaments.slice(0, keep);
+          mapping = mapping.slice(0, baseFilaments.length + keep);
+        }
+      }
+    }
+    if ('edit' in e) edit = e.edit;
+    if ('extra' in e) extraEdits = e.extra;
+    if (!edit) extraEdits = [];
+    if ('outside' in e) editOutside = e.outside;
+    if (e.info) editInfo = e.info;
+  }
+
+  // andere Platte: Bearbeitung gilt nicht mehr
+  let editPlate = 1;
+  $effect(() => {
+    if (plate !== editPlate) {
+      editPlate = plate;
+      edit = null;
+      extraEdits = [];
+      editing = false;
+      editOutside = false;
+      canEdit = false;
+      paint = null;
+      painting = false;
+      canPaint = false;
+      extraFilaments = [];
+      partsKey = '';
+      partsMax = 0;
+    }
+  });
+
+  // Neu slicen, sobald sich etwas ändert (kurz entprellt)
+  let timer;
+  let sentKey = '';
+  $effect(() => {
+    const key = JSON.stringify({ printerId, useCreator, plates: [plate, ...morePlates].sort((a, b) => a - b), mapping, basic, plateType, advanced: advancedOn ? advanced : {}, processProfile, filProfileIds, edit, extraEdits, paintVersion: paint ? paintVersion : 0, partsKey, mixes: validMixes, baseFil });
+    if (!file || !printerId || !mapping.length || editing || painting || prefill) return;
+    if (snapshotWanted() && !viewerSettled) return;
+    if (key === sentKey) return; // z. B. nur eine andere der gewählten Platten angesehen
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      sentKey = key;
+      startSlice();
+    }, 450);
+    return () => clearTimeout(timer);
+  });
+
+  async function startSlice() {
+    sliceErr = null;
+    try {
+      localStorage.setItem('plateful-basic', JSON.stringify(basic));
+    } catch {
+      /* egal */
+    }
+    try {
+      const paintData = await packPaint();
+      const partsData = partsKey ? await viewer?.act('partsPayload') : null;
+      const base = baseFil && Number(baseFil.slice(1)) <= validMixes.length ? baseFil : null;
+      const s = await post('/slices', {
+        file_id: fileId,
+        printer_id: printerId,
+        plate,
+        use_creator: creatorPossible && useCreator,
+        basic,
+        advanced: advancedOn ? advanced : {},
+        process_profile: processProfile,
+        filament_profiles: filProfileIds,
+        plate_type: plateType,
+        mapping,
+        thumbnail: snapshotWanted() ? viewer?.snapshot(300) : null,
+        // gemalt, aber nicht verschoben: aktuelle Lage mitschicken (Plateful schreibt dann selbst die 3MF)
+        edit: edit ?? (paintData || partsData || base ? viewer?.currentEdit() : null),
+        paint: paintData,
+        parts: partsData,
+        mixes: validMixes,
+        base_filament: base,
+        extra_plates: edit || paintData || partsData || base ? [] : morePlates,
+        extra_edits: edit ? extraEdits : [],
+        device: onDevice,
+      });
+      if (!store.slices[s.id] || store.slices[s.id].status === 'queued') store.slices[s.id] = s;
+      for (const g of s.group ?? []) {
+        if (!store.slices[g.id]) store.slices[g.id] = { id: g.id, status: 'queued', params: { plate: g.plate } };
+      }
+      group = s.group ?? [];
+      sliceId = s.id;
+      // falls die Live-Meldung vor der Antwort kam
+      if (s.status !== 'done') {
+        setTimeout(() => refreshSlice(s.id), 1500);
+        for (const g of group.slice(1)) setTimeout(() => refreshSlice(g.id, true), 2500);
+      }
+    } catch (e) {
+      sliceErr = e;
+    }
+  }
+
+  async function refreshSlice(id, extra = false) {
+    if (extra ? !group.some((g) => g.id === id) : id !== sliceId) return;
+    const cur = store.slices[id];
+    if (cur && ['done', 'failed', 'cancelled'].includes(cur.status)) return;
+    try {
+      store.slices[id] = await get(`/slices/${id}`);
+    } catch {
+      /* egal */
+    }
+    const now = store.slices[id];
+    if (now && !['done', 'failed', 'cancelled'].includes(now.status)) setTimeout(() => refreshSlice(id, extra), 4000);
+  }
+
+  function sliceErrorText() {
+    if (sliceErr) return errorText(sliceErr);
+    if (slice?.status === 'failed') {
+      let e = null;
+      try {
+        e = JSON.parse(slice.error);
+      } catch {
+        /* egal */
+      }
+      return errorText({ code: e?.code || 'slice_failed' });
+    }
+    return '';
+  }
+
+  // Schneiden: im Browser teilen, als neue 3MF in die Bibliothek, dann mit der neuen Datei weiter
+  let cutting = $state(false);
+  async function doCut({ z, keep }) {
+    if (cutting || !viewer) return;
+    cutting = true;
+    try {
+      const r = await viewer.cut(z);
+      if (!r || !r.rings) throw new ApiError(400, 'cut_nothing', null);
+      const { flipX, layout, write3mf } = await import('../lib/cut.js');
+      const stem = (file?.name || 'Modell').replace(/\.(stl|3mf|obj)$/i, '');
+      const parts = [];
+      if (keep !== 'upper' && r.lower.length) parts.push({ name: t('cut.lower_name', { name: stem }), pos: r.lower });
+      if (keep !== 'lower' && r.upper.length) parts.push({ name: t('cut.upper_name', { name: stem }), pos: flipX(r.upper) });
+      const data = write3mf(layout(parts, bed));
+      const f = await uploadFile(new File([data], `${stem} ${t('cut.suffix')}.3mf`, { type: 'model/3mf' }));
+      toast(r.open ? t('cut.open_warn', { n: r.open }) : t('cut.done'), { ms: r.open ? 5000 : 2500 });
+      editing = false;
+      go(`/print/${f.id}`);
+    } catch (e) {
+      toast(errorText(e), { kind: 'error', ms: 4000 });
+    } finally {
+      cutting = false;
+    }
+  }
+
+  function toolFor(i) {
+    return (printer?.state?.tools ?? []).find((x) => x.index === mapping[i]);
+  }
+
+  function setTool(i, idx) {
+    mapping[i] = idx;
+    picking = null;
+  }
+
+  function setFilProfile(i, id) {
+    const next = [...filProfiles];
+    next[i] = id;
+    filProfiles = next;
+    picking = null;
+  }
+
+  function profileName(id) {
+    return ownProfiles.find((x) => x.id === id)?.name ?? '';
+  }
+
+  async function send(action, plateConfirmed = false) {
+    if (!result) return;
+    if (action === 'print' && printer?.state?.status === 'finished' && !printer.plate_clear && !plateConfirmed) {
+      plateAsk = action;
+      return;
+    }
+    plateAsk = null;
+    sending = action;
+    try {
+      const opts = isBambu ? options : { bed_level: options.bed_level, timelapse: options.timelapse };
+      const job = await post('/jobs', { slice_id: sliceId, action, plate_confirmed: plateConfirmed, options: opts });
+      upsertJob(job);
+      // weitere Platten: nacheinander über die Warteschlange
+      const rest = groupDone ? group.slice(1) : []; // bei vielen Kopien kann derselbe Slice mehrfach vorkommen
+      for (const g of rest) {
+        upsertJob(await post('/jobs', { slice_id: g.id, action: action === 'upload' ? 'upload' : 'queue', options: opts }));
+      }
+      const key = { print: 'print.started', queue: 'print.queued', upload: 'print.uploaded' }[action];
+      toast(rest.length ? t('print.plates_sent', { n: rest.length + 1, name: printer.name }) : t(key, { name: printer.name }));
+      go('/');
+    } catch (e) {
+      if (e.code === 'plate_not_clear') plateAsk = action;
+      else toast(errorText(e), { kind: 'error', ms: 4500 });
+    } finally {
+      sending = '';
+    }
+  }
+
+  const qualityOpts = $derived(['fast', 'standard', 'fine'].map((v) => ({ value: v, label: t(`print.q.${v}`) })));
+  const supportOpts = $derived(['off', 'auto', 'everywhere'].map((v) => ({ value: v, label: t(`print.s.${v}`) })));
+  const adhesionOpts = $derived(['auto', 'on', 'off'].map((v) => ({ value: v, label: t(`print.a.${v}`) })));
+  const strengthOpts = $derived(['light', 'normal', 'strong'].map((v) => ({ value: v, label: t(`print.st.${v}`) })));
+  const creatorOpts = $derived([
+    { value: true, label: t('print.creator_yes') },
+    { value: false, label: t('print.creator_no') },
+  ]);
+  const printerBusy = $derived(['printing', 'paused', 'preparing'].includes(printer?.state?.status));
+  const printerOffline = $derived(printer?.state?.status === 'offline');
+  const finishedJob = $derived(
+    (printer?.state?.job_name || printer?.state?.job_file || '').replace(/\.(gcode\.3mf|gcode|3mf)$/i, '').replace(/_\d+$/, ''),
+  );
+</script>
+
+<Page title={file?.name?.replace(/\.(stl|3mf|obj)$/i, '') ?? t('print.title')} backTo="/print" backLabel={t('print.title')} wide>
+  {#if loadError}
+    <EmptyState icon="cube" title={errorText(loadError)} />
+  {:else if !file}
+    <div class="loading"><span class="spin"></span></div>
+  {:else}
+    <div class="layout">
+      <div class="left" class:editing={editing || painting}>
+        <div class="viewbar">
+          {#if painting}
+            <span class="editing">{t('paint.title')}</span>
+            <button type="button" class="done" onclick={stopPainting}>{t('edit.done')}</button>
+          {:else if editing}
+            <span class="editing">{t('edit.title')}</span>
+            <button type="button" class="done" onclick={() => (editing = false)} disabled={editOutside}>{t('edit.done')}</button>
+          {:else}
+            {#if result && sliceId}
+              <div class="viewswitch">
+                <Segmented
+                  options={[{ value: 'model', label: t('layers.model') }, { value: 'layers', label: t('layers.title') }]}
+                  bind:value={view}
+                  label={t('layers.view')}
+                />
+              </div>
+            {/if}
+            {#if canPaint && view === 'model' && !morePlates.length}
+              <button type="button" class="editbtn" class:mod={!!paint} onclick={() => { view = 'model'; painting = true; }}>
+                <Icon name="paintbrush" size={16} stroke={2} />{paint ? t('paint.painted') : t('paint.start')}
+              </button>
+            {/if}
+            {#if canEdit && view === 'model' && !morePlates.length}
+              <button type="button" class="editbtn" class:mod={!!edit || !!partsKey} onclick={() => (editing = true)}>
+                <Icon name="cube" size={16} stroke={2} />{edit || partsKey ? t('edit.edited') : t('edit.start')}
+              </button>
+            {/if}
+          {/if}
+        </div>
+        {#if view === 'layers' && result && sliceId && !editing && !painting}
+          {#key sliceId}
+            <LayerView {sliceId} {bed} />
+          {/key}
+        {/if}
+        <div class="modelwrap" class:hidden={view === 'layers' && result && sliceId && !editing && !painting}>
+        {#key `${plate}:${bed}`}
+        <ModelView
+          bind:this={viewer}
+          sceneUrl={`/api/files/${fileId}/scene?plate=${plate}`}
+          {editing}
+          {edit}
+          onedit={onEdit}
+          {painting}
+          {paint}
+          onpaint={onPaint}
+          url={`/api/files/${fileId}/model`}
+          ext={file.ext}
+          {bed}
+          colors={filaments.map((f, i) => toolFor(i)?.color || f.color)}
+          fallback={thumbUrl}
+          onready={() => {
+            canEdit = !!viewer?.canEdit();
+            canPaint = !!viewer?.canPaint();
+            setTimeout(() => (viewerSettled = true), 50);
+          }}
+          onfail={() => (viewerSettled = true)}
+        />
+        {/key}
+        </div>
+        {#if painting}
+          <PaintPanel {viewer} {tools} baseTool={mapping[0] ?? null} {colorOf} canUndo={paintUndo} />
+        {/if}
+        {#if editing}
+          <EditPanel {viewer} info={editInfo} outside={editOutside} changed={!!edit} plates={edit ? extraEdits.length + 1 : 1}
+                     project={file.ext === '.3mf'} oncut={doCut} {cutting}
+                     filaments={Math.min(16, Math.max(filaments.length, tools.length))} mixes={validMixes.length} />
+        {/if}
+
+        <section class="summary" aria-live="polite">
+          {#if sliceErrorText()}
+            <p class="err"><Icon name="warning" size={18} stroke={2} />{sliceErrorText()}</p>
+          {:else if !result}
+            <p class="working"><span class="spin small"></span>{slice?.status === 'queued' ? t('print.slice_queued') : slice?.status === 'device' ? t('print.slicing_device') : t('print.slicing')}</p>
+          {:else}
+            <div class="stats">
+              <div class="stat">
+                <Icon name="clock" size={20} />
+                <span class="v">{duration(result.seconds)}</span>
+                <span class="k">{end ? (end.days > 0 ? t('printers.done_at_tomorrow', { time: end.time }) : t('printers.done_at', { time: end.time })) : t('print.time')}</span>
+              </div>
+              <div class="stat">
+                <Icon name="scale" size={20} />
+                <span class="v">{grams(result.grams_total)}</span>
+                <span class="k">{t('print.weight')}</span>
+              </div>
+              <div class="stat">
+                <Icon name="layers" size={20} />
+                <span class="v">{result.height ? `${String(Math.round(result.height * 10) / 10).replace('.', ',')} mm` : '–'}</span>
+                <span class="k">{t('print.layers', { n: result.layers ?? '–' })}</span>
+              </div>
+            </div>
+            {#if cost?.cost}
+              <p class="cost">{t('print.cost', { cost: money(cost.cost, cost.currency) })}</p>
+            {/if}
+            {#if slice?.params?.device}
+              <p class="cost">{t('print.sliced_device')}</p>
+            {/if}
+            {#each short as f (f.spool_id)}
+              <p class="err short"><Icon name="warning" size={18} stroke={2} />{t('print.spool_short', { need: grams(f.need), left: grams(f.left) })}</p>
+            {/each}
+            {#if (result.grams?.filter((g) => g > 0).length ?? 0) > 1}
+              <div class="per-color">
+                {#each result.grams as g, i}
+                  {#if g > 0}
+                    <span><i style:background={toolFor(i)?.color || filaments[i]?.color || 'var(--fill)'}></i>{grams(g)}</span>
+                  {/if}
+                {/each}
+              </div>
+            {/if}
+          {/if}
+          {#if groupSlices.length}
+            <div class="group">
+              {#each groupSlices as g, i (i)}
+                <div class="gline" class:cur={extraEdits.length ? i === 0 : g.plate === plate}>
+                  <span>{t('print.plate_n', { n: g.plate })}</span>
+                  {#if g.s?.status === 'done'}
+                    <span>{duration(g.s.result.seconds)} · {grams(g.s.result.grams_total)}</span>
+                  {:else if g.s?.status === 'failed'}
+                    <span class="bad">{t('print.slice_failed_short')}</span>
+                  {:else}
+                    <span class="spin small"></span>
+                  {/if}
+                </div>
+              {/each}
+              {#if groupTotal}
+                <div class="gline total"><span>{t('print.plates_total', { n: groupSlices.length })}</span><span>{duration(groupTotal.seconds)} · {grams(groupTotal.grams)}</span></div>
+              {/if}
+            </div>
+          {/if}
+        </section>
+      </div>
+
+      <div class="right">
+        {#if creatorPossible}
+          <List header={t('print.creator_title')} footer={t(creatorForeign ? 'print.creator_foreign' : 'print.creator_text', { name: analysis.process_name || analysis.creator_printer || '3MF', printer: analysis.creator_printer || '' })}>
+            <div class="pad"><Segmented options={creatorOpts} bind:value={useCreator} label={t('print.creator_title')} /></div>
+          </List>
+        {/if}
+
+        {#if plates.length > 1}
+          <List header={t('print.plate')} footer={t('print.plates_hint')}>
+            <div class="plates">
+              {#each plates as p (p.index)}
+                {@const on = p.index === plate || morePlates.includes(p.index)}
+                <div class="platewrap">
+                  <button type="button" class="plate" class:sel={p.index === plate} class:also={on && p.index !== plate} onclick={() => showPlate(p.index)}>
+                    {#if p.thumbnail}<img src={`/api/files/${fileId}/plates/${p.index}.png`} alt="" />{/if}
+                    <span>{p.name || t('print.plate_n', { n: p.index })}</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="pcheck"
+                    class:on
+                    role="checkbox"
+                    aria-checked={on}
+                    aria-label={t('print.plate_include', { n: p.index })}
+                    onclick={() => togglePlate(p.index)}
+                  >{#if on}<Icon name="check" size={13} stroke={3} />{/if}</button>
+                </div>
+              {/each}
+            </div>
+          </List>
+        {/if}
+
+        <List header={t('print.printer')}>
+          {#if !store.printers.length}
+            <Row title={t('print.no_printers')} />
+          {/if}
+          {#each store.printers as p (p.id)}
+            <Row onclick={() => choosePrinter(p.id)}>
+              <span class="prow">
+                <span class="pname">{p.name}</span>
+                <span class="psub">{modelLabel(p.model)} · {t(`printers.status.${p.state?.status ?? 'offline'}`)}</span>
+              </span>
+              {#snippet trailing()}
+                {#if p.id === printerId}<Icon name="check" size={20} stroke={2.4} class="tick" />{/if}
+              {/snippet}
+            </Row>
+          {/each}
+        </List>
+
+        {#if printer}
+          <List header={t('print.colors')} footer={shownIdx.length > 1 ? t('print.colors_hint') : ''}>
+            {#each shownIdx as i (i)}
+              {@const f = filaments[i]}
+              {@const tl = toolFor(i)}
+              <Row onclick={() => (picking = i)} disabled={!tools.length && !ownFilaments.length} chevron>
+                <span class="maprow" class:unused={used && !used.includes(i)}>
+                  {#if shownIdx.length > 1}
+                    <span class="sw" style:background={f.color || 'var(--fill)'}></span>
+                    <Icon name="chevron-right" size={14} stroke={2.4} class="arrow" />
+                  {/if}
+                  <span class="sw tool" style:background={tl?.color || 'var(--fill)'} style:color={onColor(tl?.color)}>{tl ? (tl.label === 'ext' ? 'E' : tl.label) : '?'}</span>
+                  <span class="mtext">
+                    <span>{tl ? `${tl.type || '?'}${tl.sub_type ? ` ${tl.sub_type}` : ''}` : '–'}</span>
+                    <small>{shownIdx.length > 1 ? t('print.color_n', { n: i + 1 }) : ''}{used && !used.includes(i) ? ` · ${t('print.unused')}` : ''}{tl?.loaded === false ? ` · ${t('printers.not_loaded')}` : ''}{filProfiles[i] ? `${shownIdx.length > 1 ? ' · ' : ''}${profileName(filProfiles[i])}` : ''}</small>
+                  </span>
+                </span>
+              </Row>
+            {/each}
+          </List>
+
+          <MixPanel bind:mixes bind:base={baseFil} count={filaments.length} colorOf={mixColor} onneed={growFor} />
+
+          {#if !(creatorPossible && useCreator)}
+            <List header={t('print.settings')}>
+              <div class="pad stack">
+                {#if ownProcesses.length}
+                  <label>{t('profiles.process_profile')}
+                    <select class="select" bind:value={processProfile} aria-label={t('profiles.process_profile')}>
+                      <option value={null}>{t('profiles.process_none')}</option>
+                      {#each ownProcesses as op (op.id)}<option value={op.id}>{op.name}</option>{/each}
+                    </select>
+                  </label>
+                {/if}
+                {#if !processProfile}
+                  <label>{t('print.quality')}<Segmented options={qualityOpts} bind:value={basic.quality} label={t('print.quality')} /></label>
+                {/if}
+                <label>{t('print.supports')}<Segmented options={supportOpts} bind:value={basic.supports} label={t('print.supports')} /></label>
+                <label>{t('print.adhesion')}<Segmented options={adhesionOpts} bind:value={basic.adhesion} label={t('print.adhesion')} /></label>
+                <label>{t('print.strength')}<Segmented options={strengthOpts} bind:value={basic.strength} label={t('print.strength')} /></label>
+              </div>
+            </List>
+
+            <List footer={advancedOn ? t('adv.hint') : ''}>
+              <Row title={t('adv.title')} subtitle={advancedOn && Object.keys(advanced).length ? t('adv.changed', { n: Object.keys(advanced).length }) : ''}>
+                {#snippet trailing()}<Switch bind:checked={advancedOn} onchange={toggleAdvanced} label={t('adv.title')} />{/snippet}
+              </Row>
+            </List>
+            {#if advancedOn}
+              <AdvancedSettings {printerId} {basic} {plateType} tool={mapping[0] ?? 0} {processProfile} filamentProfile={filProfileIds[0]} bind:values={advanced} />
+            {/if}
+          {/if}
+
+          <List header={t('print.bed')}>
+            <div class="pad">
+              <select class="select" bind:value={plateType} aria-label={t('print.bed')}>
+                {#each model?.plates ?? [] as pl (pl)}
+                  <option value={pl}>{t(`print.plates.${pl}`)}</option>
+                {/each}
+              </select>
+            </div>
+          </List>
+
+          <List>
+            <Row title={t('print.options')} onclick={() => (showOptions = !showOptions)} chevron={!showOptions} />
+            {#if showOptions}
+              <Row title={t('print.bed_level')}>{#snippet trailing()}<Switch bind:checked={options.bed_level} label={t('print.bed_level')} />{/snippet}</Row>
+              {#if isBambu}
+                <Row title={t('print.flow_cali')}>{#snippet trailing()}<Switch bind:checked={options.flow_cali} label={t('print.flow_cali')} />{/snippet}</Row>
+              {/if}
+              <Row title={t('print.timelapse')}>{#snippet trailing()}<Switch bind:checked={options.timelapse} label={t('print.timelapse')} />{/snippet}</Row>
+            {/if}
+          </List>
+        {/if}
+      </div>
+    </div>
+
+    <div class="go" class:hidden={editing || painting}>
+      <Button size="lg" full disabled={!ready || printerBusy || printerOffline} busy={sending === 'print'} onclick={() => send('print')}>
+        <Icon name="play" size={18} stroke={2.2} />{t('print.go')}
+      </Button>
+      <div class="go-row">
+        <Button kind="secondary" full disabled={!ready} busy={sending === 'queue'} onclick={() => send('queue')}>{t('print.queue')}</Button>
+        <Button kind="secondary" full disabled={!ready || printerOffline} busy={sending === 'upload'} onclick={() => send('upload')}>{t('print.upload')}</Button>
+      </div>
+    </div>
+  {/if}
+</Page>
+
+<Sheet open={picking != null} title={tools.length ? t('print.pick_tool') : t('profiles.filament_profile')} onclose={() => (picking = null)}>
+  {#if tools.length}
+    <List>
+      {#each tools as tl (tl.index)}
+        <Row onclick={() => setTool(picking, tl.index)}>
+          <span class="maprow">
+            <span class="sw tool" style:background={tl.color || 'var(--fill)'} style:color={onColor(tl.color)}>{tl.label === 'ext' ? 'E' : tl.label}</span>
+            <span class="mtext">
+              <span>{tl.type || '?'}{tl.sub_type ? ` ${tl.sub_type}` : ''}</span>
+              <small>{tl.label === 'ext' ? t('printers.external') : tl.label}{tl.vendor ? ` · ${tl.vendor}` : ''}{tl.loaded === false ? ` · ${t('printers.not_loaded')}` : ''}</small>
+            </span>
+          </span>
+          {#snippet trailing()}
+            {#if picking != null && mapping[picking] === tl.index}<Icon name="check" size={20} stroke={2.4} class="tick" />{/if}
+          {/snippet}
+        </Row>
+      {/each}
+    </List>
+  {/if}
+  {#if ownFilaments.length && picking != null}
+    <List header={t('profiles.filament_profile')}>
+      <Row onclick={() => setFilProfile(picking, null)}>
+        <span class="mtext"><span>{t('profiles.auto')}</span></span>
+        {#snippet trailing()}
+          {#if !filProfiles[picking]}<Icon name="check" size={20} stroke={2.4} class="tick" />{/if}
+        {/snippet}
+      </Row>
+      {#each ownFilaments as fp (fp.id)}
+        <Row onclick={() => setFilProfile(picking, fp.id)}>
+          <span class="mtext">
+            <span>{fp.name}</span>
+            <small>{[fp.material, fp.owner].filter(Boolean).join(' · ')}</small>
+          </span>
+          {#snippet trailing()}
+            {#if filProfiles[picking] === fp.id}<Icon name="check" size={20} stroke={2.4} class="tick" />{/if}
+          {/snippet}
+        </Row>
+      {/each}
+    </List>
+  {/if}
+</Sheet>
+
+<Sheet open={!!plateAsk} title={t('print.plate_title')} onclose={() => (plateAsk = null)}>
+  <p class="sheet-text">{t('print.plate_text', { name: printer?.name ?? '', job: finishedJob || '…' })}</p>
+  {#snippet actions()}
+    <Button size="lg" full busy={!!sending} onclick={() => send(plateAsk, true)}>{t('print.plate_yes')}</Button>
+  {/snippet}
+</Sheet>
+
+<style>
+  .layout {
+    display: grid;
+    gap: 24px;
+  }
+  @media (min-width: 900px) {
+    .layout {
+      grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+      align-items: start;
+    }
+  }
+  /* breite Fenster: Modell groß, Einstellungen rechts in fester Breite */
+  @media (min-width: 1300px) {
+    .layout {
+      grid-template-columns: minmax(0, 1fr) minmax(380px, 460px);
+      gap: 32px;
+    }
+    .left :global(.view) {
+      max-height: 72dvh;
+    }
+  }
+  /* Ultrawide: Einstellungen in zwei bzw. drei Spalten nebeneinander statt einer langen Liste */
+  @media (min-width: 1900px) {
+    .layout {
+      grid-template-columns: minmax(0, 1fr) minmax(780px, 940px);
+    }
+    .right {
+      columns: 2;
+      column-gap: 24px;
+    }
+    .right > :global(*) {
+      break-inside: avoid;
+    }
+    .left :global(.view) {
+      max-height: 80dvh;
+    }
+    /* Druckknöpfe unter den Einstellungen statt über die ganze Breite */
+    .go {
+      max-width: 940px;
+      margin-left: auto;
+    }
+  }
+  @media (min-width: 2800px) {
+    .layout {
+      grid-template-columns: minmax(0, 1fr) minmax(1180px, 1420px);
+    }
+    .right {
+      columns: 3;
+    }
+    .go {
+      max-width: 1420px;
+    }
+  }
+  @media (min-width: 900px) {
+    .left {
+      position: sticky;
+      top: 64px;
+    }
+    /* beim Bearbeiten ist das Panel höher als der Bildschirm */
+    .left.editing {
+      position: static;
+    }
+  }
+  .viewbar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 34px;
+    margin-bottom: 10px;
+  }
+  .viewswitch {
+    flex: 1;
+    max-width: 240px;
+  }
+  .editbtn,
+  .done {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: 0;
+    border-radius: 10px;
+    padding: 7px 12px;
+    background: var(--fill);
+    font-size: 14px;
+    white-space: nowrap;
+  }
+  .editbtn.mod {
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .editing {
+    flex: 1;
+    font-weight: 600;
+  }
+  .done {
+    background: var(--accent);
+    color: #fff;
+    font-weight: 600;
+  }
+  .done:disabled {
+    opacity: 0.45;
+  }
+  /* bleibt eingehängt: snapshot() braucht das Modell für das Vorschaubild */
+  .modelwrap.hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .summary {
+    margin-top: 16px;
+    padding: 16px;
+    border-radius: var(--r-lg);
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
+    min-height: 92px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+  .stat {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 2px;
+    color: var(--text-2);
+  }
+  .stat .v {
+    font-size: 20px;
+    font-weight: 700;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+  }
+  .stat .k {
+    font-size: 12px;
+  }
+  .per-color {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px 14px;
+    margin-top: 12px;
+    font-size: 13px;
+    color: var(--text-2);
+  }
+  .per-color span {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .per-color i {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 15%, transparent);
+  }
+  .cost {
+    margin: 10px 0 0;
+    text-align: center;
+    font-size: 13px;
+    color: var(--text-2);
+  }
+  .err.short {
+    margin: 8px 0 0;
+    font-size: 13px;
+    color: var(--warning, #ff9500);
+  }
+  .working,
+  .err {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    color: var(--text-2);
+  }
+  .err {
+    color: var(--danger);
+  }
+  .pad {
+    padding: 12px 16px;
+  }
+  .stack {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .stack label {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 13px;
+    color: var(--text-2);
+  }
+  .prow,
+  .mtext {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .pname {
+    font-size: 17px;
+  }
+  .psub,
+  .mtext small {
+    font-size: 13px;
+    color: var(--text-2);
+  }
+  .maprow {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .maprow.unused {
+    opacity: 0.5;
+  }
+  .sw {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    flex: none;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 15%, transparent);
+  }
+  .sw.tool {
+    width: 32px;
+    height: 32px;
+    display: grid;
+    place-items: center;
+    font-size: 11px;
+    font-weight: 700;
+  }
+  .maprow :global(.arrow) {
+    color: var(--text-3);
+    margin: 0 -4px;
+  }
+  :global(.tick) {
+    color: var(--accent);
+  }
+  .plates {
+    display: flex;
+    gap: 10px;
+    overflow-x: auto;
+    padding: 12px;
+  }
+  .plate {
+    flex: none;
+    width: 96px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 6px;
+    border-radius: var(--r);
+    border: 2px solid transparent;
+    background: var(--fill);
+    color: inherit;
+    font-size: 12px;
+  }
+  .platewrap {
+    position: relative;
+    flex: none;
+  }
+  .pcheck {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 22px;
+    height: 22px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border-radius: 50%;
+    border: 1.5px solid var(--text-3, #8e8e93);
+    background: var(--surface);
+    color: #fff;
+  }
+  .pcheck.on {
+    border-color: var(--accent);
+    background: var(--accent);
+  }
+  .plate.also {
+    border-color: var(--accent-soft);
+  }
+  .group {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 0.5px solid var(--separator);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 14px;
+  }
+  .gline {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .gline.cur {
+    color: var(--text);
+  }
+  .gline.total {
+    color: var(--text);
+    font-weight: 600;
+  }
+  .gline .bad {
+    color: var(--red, #e5484d);
+  }
+  .plate.sel {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .plate img {
+    width: 80px;
+    height: 80px;
+    object-fit: contain;
+  }
+  .select {
+    width: 100%;
+    height: 44px;
+    padding: 0 12px;
+    border-radius: 10px;
+    border: 0;
+    background: var(--fill);
+    font-size: 16px;
+  }
+  .go.hidden {
+    display: none;
+  }
+  .go {
+    position: sticky;
+    bottom: calc(var(--tabbar-h) + var(--safe-bottom) + 8px);
+    z-index: 5;
+    margin-top: 8px;
+    padding: 12px;
+    border-radius: var(--r-lg);
+    background: var(--bar);
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    backdrop-filter: saturate(180%) blur(20px);
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  @media (min-width: 768px) {
+    .go {
+      bottom: 16px;
+    }
+  }
+  .go-row {
+    display: flex;
+    gap: 8px;
+  }
+  .loading {
+    display: grid;
+    place-items: center;
+    padding: 64px;
+  }
+  .spin {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    border: 3px solid var(--accent);
+    border-right-color: transparent;
+    animation: spin 0.8s linear infinite;
+  }
+  .spin.small {
+    width: 18px;
+    height: 18px;
+    border-width: 2px;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  .sheet-text {
+    font-size: 16px;
+    color: var(--text-2);
+  }
+</style>

@@ -1,0 +1,148 @@
+<script>
+  // Drucker umbenennen, Adresse/Zugangscode ändern, entfernen (nur Admins).
+  import Sheet from './Sheet.svelte';
+  import Button from './Button.svelte';
+  import Field from './Field.svelte';
+  import { api, get, put } from '../lib/api.js';
+  import Segmented from './Segmented.svelte';
+  import { t, errorText } from '../lib/i18n.svelte.js';
+  import { toast } from '../lib/ui.svelte.js';
+  import { store, upsertPrinter, modelLabel } from '../lib/printers.svelte.js';
+
+  let { printer = $bindable(null) } = $props();
+
+  let open = $state(false);
+  let name = $state('');
+  let host = $state('');
+  let code = $state('');
+  let saving = $state(false);
+  let confirmDelete = $state(false);
+  let error = $state('');
+  let cams = $state([]);
+
+  $effect(() => {
+    if (printer) {
+      name = printer.name;
+      host = printer.host;
+      code = '';
+      error = '';
+      confirmDelete = false;
+      cams = [];
+      get(`/printers/${printer.id}/cameras`).then((r) => (cams = r.cameras)).catch(() => {});
+      open = true;
+    }
+  });
+
+  function close() {
+    open = false;
+    printer = null;
+  }
+
+  async function save(e) {
+    e?.preventDefault();
+    saving = true;
+    error = '';
+    try {
+      const body = {};
+      if (name.trim() && name.trim() !== printer.name) body.name = name.trim();
+      if (host.trim() && host.trim() !== printer.host) body.host = host.trim();
+      if (code.trim()) body.access_code = code.trim();
+      if (Object.keys(body).length) upsertPrinter(await api(`/printers/${printer.id}`, { method: 'PATCH', body }));
+      const clean = cams.filter((c) => c.url.trim()).map((c) => ({ name: c.name.trim(), url: c.url.trim(), kind: c.kind }));
+      upsertPrinter(await put(`/printers/${printer.id}/cameras`, { cameras: clean }));
+      toast(t('common.saved'));
+      close();
+    } catch (err) {
+      error = errorText(err);
+    } finally {
+      saving = false;
+    }
+  }
+
+  async function remove() {
+    saving = true;
+    try {
+      await api(`/printers/${printer.id}`, { method: 'DELETE' });
+      store.printers = store.printers.filter((p) => p.id !== printer.id);
+      close();
+    } catch (err) {
+      error = errorText(err);
+    } finally {
+      saving = false;
+    }
+  }
+</script>
+
+<Sheet bind:open title={printer?.name ?? ''} onclose={close}>
+  {#if printer}
+    {#if !confirmDelete}
+      <form onsubmit={save}>
+        <p class="model">{modelLabel(printer.model)}{printer.serial ? ` · ${printer.serial}` : ''}</p>
+        <Field label={t('printers.name')} bind:value={name} required />
+        <Field label={t('printers.host')} bind:value={host} required />
+        {#if printer.protocol === 'bambu'}
+          <Field label={t('printers.access_code')} hint={t('printers.access_code_keep')} bind:value={code} type="password" />
+        {/if}
+        <p class="lbl">{t('detail.extra_cams')}</p>
+        {#each cams as c, i}
+          <div class="cam">
+            <Field label={t('detail.cam_name')} bind:value={c.name} placeholder={t('detail.cam_n', { n: i + 2 })} />
+            <Field label={t('detail.cam_url')} bind:value={c.url} placeholder="http://…/stream" />
+            <Segmented options={[{ value: 'mjpeg', label: 'MJPEG' }, { value: 'snapshot', label: t('detail.cam_snapshot') }]} bind:value={c.kind} />
+            <Button kind="plain" size="sm" onclick={() => cams.splice(i, 1)}>{t('common.delete')}</Button>
+          </div>
+        {/each}
+        {#if cams.length < 6}
+          <Button kind="secondary" size="sm" onclick={() => cams.push({ name: '', url: '', kind: 'mjpeg' })}>{t('detail.add_cam')}</Button>
+        {/if}
+        <p class="note">{t('detail.cam_hint')}</p>
+        {#if error}<p class="error">{error}</p>{/if}
+        <Button type="submit" size="lg" full busy={saving}>{t('common.save')}</Button>
+        <div class="del"><Button kind="danger" full onclick={() => (confirmDelete = true)}>{t('printers.delete')}</Button></div>
+      </form>
+    {:else}
+      <p class="text">{t('printers.delete_confirm', { name: printer.name })}</p>
+      {#if error}<p class="error">{error}</p>{/if}
+      <Button kind="danger" size="lg" full busy={saving} onclick={remove}>{t('printers.delete')}</Button>
+      <Button kind="plain" full onclick={() => (confirmDelete = false)}>{t('common.cancel')}</Button>
+    {/if}
+  {/if}
+</Sheet>
+
+<style>
+  .model {
+    color: var(--text-2);
+    font-size: 14px;
+    margin: 0 4px 16px;
+  }
+  .error {
+    color: var(--danger);
+    font-size: 14px;
+    margin: 0 4px 12px;
+  }
+  .lbl {
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--text-2);
+    margin: 8px 4px 8px;
+  }
+  .cam {
+    padding: 12px;
+    border-radius: var(--r);
+    background: var(--fill);
+    margin-bottom: 10px;
+  }
+  .note {
+    font-size: 13px;
+    color: var(--text-2);
+    margin: 8px 4px 20px;
+  }
+  .del {
+    margin-top: 24px;
+  }
+  .text {
+    font-size: 16px;
+    color: var(--text-2);
+    margin-bottom: 20px;
+  }
+</style>

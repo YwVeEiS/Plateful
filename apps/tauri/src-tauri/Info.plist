@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- Sprachen der App: macOS zeigt seine eigenen Menüeinträge (Diktat, Emoji, Alle schließen …) dann auf Deutsch -->
+  <key>CFBundleLocalizations</key>
+  <array>
+    <string>de</string>
+    <string>en</string>
+  </array>
+  <key>CFBundleAllowMixedLocalizations</key>
+  <true/>
+  <!-- Plateful läuft im Heimnetz, oft über http://IP:8320: Web-Inhalte ohne TLS und lokale Adressen erlauben -->
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSAllowsArbitraryLoadsInWebContent</key>
+    <true/>
+    <key>NSAllowsLocalNetworking</key>
+    <true/>
+  </dict>
+  <!-- Knöpfe „In Bambu Studio / PrusaSlicer / OrcaSlicer öffnen“ auf MakerWorld und Printables.
+       Welche App sie öffnen, legt macOS fest; Plateful stellt das im Menü Server ein. -->
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key>
+      <string>Slicer-Links</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>bambustudioopen</string>
+        <string>prusaslicer</string>
+        <string>orcaslicer</string>
+      </array>
+    </dict>
+  </array>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Plateful verbindet sich mit deinem Plateful-Server im Heimnetz.</string>
+</dict>
+</plist>

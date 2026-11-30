@@ -1,0 +1,630 @@
+"""Bambu Lab im LAN-Modus (Developer Mode): MQTT über TLS (8883) für Zustand und Befehle,
+FTPS (990, implizites TLS) für den Upload auf die microSD.
+
+Erkenntnisse aus M0 (PLAN): Der P1 schickt nur Änderungen, deshalb wird zusammengeführt und alle
+5 Minuten `pushall` angefordert. `mc_percent` zählt die Vorbereitung mit, Plateful rechnet den
+Fortschritt ab der ersten Schicht. Der FTPS-Datenkanal muss die TLS-Sitzung wiederverwenden, und das
+TLS-Ende darf nicht abgewartet werden.
+"""
+from __future__ import annotations
+
+import asyncio
+import ftplib
+import hashlib
+import json
+from urllib.parse import quote
+import logging
+import re
+import ssl
+import threading
+import time
+import zipfile
+from pathlib import Path
+
+import paho.mqtt.client as mqtt
+
+from .base import SPEED_LEVELS, Adapter, PrinterError, empty_state
+
+log = logging.getLogger("plateful.bambu")
+
+STATUS = {"IDLE": "idle", "PREPARE": "preparing", "SLICING": "preparing", "RUNNING": "printing",
+          "PAUSE": "paused", "FINISH": "finished", "FAILED": "error", "INIT": "idle", "OFFLINE": "offline"}
+# Schritt vor/zwischen dem Druck (stg_cur) → Schlüssel für die WebApp
+STAGES = {1: "leveling", 2: "heating_bed", 3: "vibration", 4: "changing_filament", 6: "runout",
+          7: "heating_nozzle", 8: "calibrating", 9: "scanning", 10: "inspecting", 11: "identifying_plate",
+          13: "homing", 14: "cleaning", 16: "paused_user", 17: "paused_cover", 19: "calibrating",
+          20: "paused_nozzle_temp", 21: "paused_bed_temp", 22: "unloading", 24: "loading", 26: "paused_ams",
+          29: "cooling_chamber", 30: "paused_gcode", 34: "paused_first_layer", 35: "paused_clog"}
+PUSHALL_EVERY = 300
+EXTERNAL_SPOOL = 254
+
+
+def _tls() -> ssl.SSLContext:
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE  # selbst signiertes Zertifikat des Druckers
+    return ctx
+
+
+def _merge(dst: dict, src: dict) -> None:
+    for k, v in src.items():
+        if isinstance(v, dict) and isinstance(dst.get(k), dict):
+            _merge(dst[k], v)
+        else:
+            dst[k] = v
+
+
+def _chamber(p: dict) -> dict | None:
+    """Bauraumtemperatur. Neuere Firmware meldet sie nur noch unter device.ctc.info.temp,
+    dort gepackt: untere 16 Bit aktuell, obere 16 Bit Soll (0 = keins). Ältere unter chamber_temper."""
+    ctc = ((p.get("device") or {}).get("ctc") or {}).get("info") or {}
+    v = ctc.get("temp")
+    if isinstance(v, (int, float)) and v > 0:
+        v = int(v)
+        cur, target = v & 0xFFFF, v >> 16
+        return {"cur": cur, "target": target or None}
+    if p.get("chamber_temper"):
+        return {"cur": round(p["chamber_temper"]), "target": None}
+    return None
+
+
+class BambuAdapter(Adapter):
+    protocol = "bambu"
+
+    def __init__(self, printer, on_change):
+        super().__init__(printer, on_change)
+        self.raw: dict = {}
+        self.client: mqtt.Client | None = None
+        self.loop: asyncio.AbstractEventLoop | None = None
+        self.connected = False
+        self._last_push = 0.0
+        self._seq = 100
+        self._lock = threading.Lock()
+        self._task: asyncio.Task | None = None
+        self._dirty = asyncio.Event()
+
+    # --- Verbindung --------------------------------------------------------------
+    async def start(self) -> None:
+        self.loop = asyncio.get_running_loop()
+        if not self.printer.get("serial") or not self.printer.get("access_code"):
+            await self._changed({**empty_state(), "error": "missing_access"})
+            return
+        c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"plateful-{self.id}-{int(time.time())}")
+        c.username_pw_set("bblp", self.printer["access_code"])
+        c.tls_set_context(_tls())
+        c.reconnect_delay_set(2, 60)
+        c.on_connect = self._on_connect
+        c.on_disconnect = self._on_disconnect
+        c.on_message = self._on_message
+        self.client = c
+        try:
+            c.connect_async(self.printer["host"], 8883, keepalive=30)
+            c.loop_start()
+        except Exception as e:  # noqa: BLE001
+            log.warning("Bambu %s: %s", self.printer["host"], e)
+        self._task = asyncio.create_task(self._pump(), name=f"bambu-{self.id}")
+
+    async def stop(self) -> None:
+        if self._task:
+            self._task.cancel()
+        if self.client:
+            try:
+                self.client.disconnect()
+                self.client.loop_stop()
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _topic(self, kind: str) -> str:
+        return f"device/{self.printer['serial']}/{kind}"
+
+    def _on_connect(self, c, userdata, flags, rc, props=None):
+        if getattr(rc, "is_failure", False) or (isinstance(rc, int) and rc != 0):
+            log.warning("Bambu %s: Anmeldung abgelehnt (%s)", self.printer["host"], rc)
+            self.connected = False
+            self._wake()
+            return
+        self.connected = True
+        c.subscribe(self._topic("report"))
+        self._publish({"pushing": {"sequence_id": "0", "command": "pushall"}})
+        self._last_push = time.time()
+        self._wake()
+
+    def _on_disconnect(self, c, userdata, flags, rc, props=None):
+        self.connected = False
+        self._wake()
+
+    def _on_message(self, c, userdata, msg):
+        try:
+            data = json.loads(msg.payload)
+        except ValueError:
+            return
+        with self._lock:
+            _merge(self.raw, data)
+        self._wake()
+
+    def _wake(self) -> None:
+        if self.loop:
+            self.loop.call_soon_threadsafe(self._dirty.set)
+
+    def _publish(self, payload: dict) -> None:
+        if self.client:
+            self.client.publish(self._topic("request"), json.dumps(payload))
+
+    async def _pump(self) -> None:
+        """Änderungen aus dem MQTT-Thread höchstens zweimal pro Sekunde weitergeben."""
+        while True:
+            try:
+                await asyncio.wait_for(self._dirty.wait(), timeout=30)
+            except asyncio.TimeoutError:
+                pass
+            self._dirty.clear()
+            if self.connected and time.time() - self._last_push > PUSHALL_EVERY:
+                self._publish({"pushing": {"sequence_id": "0", "command": "pushall"}})
+                self._last_push = time.time()
+            with self._lock:
+                raw = json.loads(json.dumps(self.raw.get("print", {})))
+            await self._changed(self._normalize(raw) if self.connected else
+                                {**empty_state(), "error": None})
+            await asyncio.sleep(0.5)
+
+    # --- Zustand -----------------------------------------------------------------
+    def _normalize(self, p: dict) -> dict:
+        st = empty_state()
+        gs = p.get("gcode_state") or "IDLE"
+        status = STATUS.get(gs, "idle")
+        layer, layers = p.get("layer_num"), p.get("total_layer_num")
+        stg = p.get("stg_cur")
+        if status == "printing" and (not layer) and stg not in (None, 0, 255, -1):
+            status = "preparing"
+        st["status"] = status
+        if stg not in (None, 0, 255, -1):
+            st["stage"] = STAGES.get(stg, "working")
+        st["layer"], st["layers"] = layer, layers
+        name = p.get("subtask_name") or None
+        st["job_name"] = name
+        st["job_file"] = p.get("gcode_file") or name
+        if status in ("printing", "paused", "preparing", "finished"):
+            if layers and layer:
+                st["progress"] = round(min(1.0, layer / layers), 4)
+            elif status == "finished":
+                st["progress"] = 1.0
+            else:
+                st["progress"] = 0.0 if status == "preparing" else (p.get("mc_percent") or 0) / 100
+            rem = p.get("mc_remaining_time")
+            st["remaining"] = rem * 60 if isinstance(rem, (int, float)) and status != "finished" else None
+        err = p.get("print_error") or 0
+        if status == "error" or (err and status in ("paused", "error")):
+            st["error"] = f"bambu_{err:08X}" if err else "print_failed"
+        hms = p.get("hms") or []
+        if hms:
+            st["message"] = ";".join(f"{h.get('attr', 0):08X}_{h.get('code', 0):08X}" for h in hms[:3])
+
+        st["temps"] = {
+            "nozzle": [{"cur": round(p.get("nozzle_temper") or 0), "target": round(p.get("nozzle_target_temper") or 0)}],
+            "bed": {"cur": round(p.get("bed_temper") or 0), "target": round(p.get("bed_target_temper") or 0)},
+            # P1 hat keinen Bauraumsensor und meldet trotzdem einen festen Wert
+            "chamber": _chamber(p) if self.printer.get("model") == "bambu_x1c" else None,
+        }
+        tools = []
+        ams = (p.get("ams") or {}).get("ams") or []
+        for unit in ams:
+            uid = int(unit.get("id", 0))
+            for tray in unit.get("tray") or []:
+                tid = int(tray.get("id", 0))
+                index = uid * 4 + tid
+                ttype = tray.get("tray_type") or None
+                tools.append(self._tool(index, f"{'ABCD'[uid] if uid < 4 else uid}{tid + 1}", tray, ttype))
+        vt = p.get("vt_tray")
+        if vt:
+            tools.append(self._tool(EXTERNAL_SPOOL, "ext", vt, vt.get("tray_type") or None))
+        st["tools"] = tools
+        try:
+            now = int((p.get("ams") or {}).get("tray_now", 255))
+        except (TypeError, ValueError):
+            now = 255
+        if now != 255 and any(t["index"] == now for t in tools):
+            st["active_tool"] = now
+
+        lights = {x.get("node"): x.get("mode") for x in p.get("lights_report") or []}
+        if "chamber_light" in lights:
+            st["light"] = lights["chamber_light"] == "on"
+        if p.get("spd_lvl") in SPEED_LEVELS:
+            st["speed"] = p["spd_lvl"]
+            st["speed_percent"] = p.get("spd_mag")
+        fans = {}
+        for key, name in (("cooling_fan_speed", "part"), ("big_fan1_speed", "aux"), ("big_fan2_speed", "chamber")):
+            v = p.get(key)
+            if v is not None:
+                try:
+                    fans[name] = round(int(v) / 15, 2)
+                except (TypeError, ValueError):
+                    pass
+        st["fans"] = fans
+        st["homed"] = "xyz"  # Bambu verwaltet das selbst
+        return st
+
+    @staticmethod
+    def _tool(index: int, label: str, tray: dict, ttype: str | None) -> dict:
+        color = tray.get("tray_color")
+        uuid = tray.get("tray_uuid") or ""
+        rfid = bool(uuid.strip("0"))  # Bambu-Spule mit Chip
+        remain = tray.get("remain") if rfid else None
+        return {
+            "index": index,
+            "label": label,
+            "type": ttype,
+            "sub_type": tray.get("tray_sub_brands") or None,
+            "vendor": "Bambu Lab" if rfid else None,
+            "color": f"#{color[:6].upper()}" if ttype and color else None,
+            "empty": not ttype,
+            "detected": bool(ttype),
+            "loaded": None,
+            "remain": remain if isinstance(remain, int) and remain >= 0 else None,
+            "bambu_id": tray.get("tray_info_idx") or None,
+            "uuid": uuid if rfid else None,
+            "weight": _int(tray.get("tray_weight")) if rfid else None,
+        }
+
+    # --- Aktionen ----------------------------------------------------------------
+    # --- Zeitraffer: /timelapse auf der microSD (P1/A1: AVI, X1: MP4), Bilder in /timelapse/thumbnail ---
+    def _ftp_args(self) -> tuple[str, str]:
+        if not self.printer.get("access_code"):
+            raise PrinterError("printer_offline")
+        return self.printer["host"], self.printer["access_code"]
+
+    async def timelapses(self) -> list[dict]:
+        host, code = self._ftp_args()
+        try:
+            return await asyncio.to_thread(ftps_timelapses, host, code)
+        except (OSError, ftplib.Error) as e:
+            raise PrinterError("printer_offline", str(e)) from None
+
+    async def timelapse_fetch(self, name: str, dest) -> None:
+        host, code = self._ftp_args()
+        try:
+            await asyncio.to_thread(ftps_download, host, code, f"/timelapse/{name}", dest)
+        except ftplib.error_perm:
+            raise PrinterError("timelapse_not_found") from None
+        except (OSError, ftplib.Error) as e:
+            raise PrinterError("printer_offline", str(e)) from None
+
+    async def timelapse_thumb(self, thumb: str) -> bytes | None:
+        host, code = self._ftp_args()
+        try:
+            return await asyncio.to_thread(ftps_read, host, code, f"/timelapse/thumbnail/{thumb}")
+        except (OSError, ftplib.Error):
+            return None
+
+    async def timelapse_delete(self, name: str, thumb: str | None) -> None:
+        host, code = self._ftp_args()
+        paths = [f"/timelapse/{name}"] + ([f"/timelapse/thumbnail/{thumb}"] if thumb else [])
+        try:
+            await asyncio.to_thread(ftps_delete, host, code, paths)
+        except (OSError, ftplib.Error) as e:
+            raise PrinterError("timelapse_delete_failed", str(e)) from None
+
+    async def send_job(self, path, remote_name: str, mapping: list[int], start: bool, options: dict) -> str:
+        if not self.connected:
+            raise PrinterError("printer_offline")
+        path = Path(path)
+        try:
+            await asyncio.to_thread(ftps_upload, self.printer["host"], self.printer["access_code"], path, remote_name)
+        except Exception as e:  # noqa: BLE001
+            raise PrinterError("upload_failed", str(e)) from None
+        if start:
+            with zipfile.ZipFile(path) as z:
+                gname = next((n for n in z.namelist() if n.startswith("Metadata/plate_") and n.endswith(".gcode")),
+                             "Metadata/plate_1.gcode")
+                md5 = hashlib.md5(z.read(gname)).hexdigest().upper()
+            use_ams = any(m is not None and 0 <= m < EXTERNAL_SPOOL for m in mapping)
+            ams_mapping = [m if m is not None and m >= 0 else -1 for m in mapping] or [0]
+            self._seq += 1
+            cmd = {"print": {
+                "sequence_id": str(self._seq), "command": "project_file", "param": gname,
+                "project_id": "0", "profile_id": "0", "task_id": "0", "subtask_id": "0",
+                "subtask_name": remote_name.removesuffix(".gcode.3mf"),
+                "url": f"file:///sdcard/{remote_name}", "md5": md5,
+                "timelapse": bool(options.get("timelapse", False)),
+                "bed_type": "auto",
+                "bed_levelling": bool(options.get("bed_level", True)),
+                "flow_cali": bool(options.get("flow_cali", False)),
+                "vibration_cali": False, "layer_inspect": False,
+                "use_ams": use_ams, "ams_mapping": ams_mapping if use_ams else [],
+            }}
+            self._publish(cmd)
+        return remote_name
+
+    def camera(self) -> dict | None:
+        # P1/A1: JPEG-Strom auf Port 6000; X1: Videostrom RTSPS auf 322 (am Drucker „LAN Mode Liveview“ an)
+        code = self.printer.get("access_code") or ""
+        if self.printer.get("model") == "bambu_x1c":
+            return {"kind": "rtsps", "code": code,
+                    "url": f"rtsps://bblp:{quote(code, safe='')}@{self.printer['host']}:322/streaming/live/1"}
+        return {"kind": "bambu", "host": self.printer["host"], "code": code}
+
+    def _gcode_line(self, script: str) -> None:
+        self._seq += 1
+        self._publish({"print": {"sequence_id": str(self._seq), "command": "gcode_line",
+                                 "param": script.strip() + "\n"}})
+
+    async def control(self, kind: str, args: dict) -> None:
+        if not self.connected:
+            raise PrinterError("printer_offline")
+        self._seq += 1
+        seq = str(self._seq)
+        if kind == "light":
+            self._publish({"system": {"sequence_id": seq, "command": "ledctrl", "led_node": "chamber_light",
+                                      "led_mode": "on" if args.get("on") else "off", "led_on_time": 500,
+                                      "led_off_time": 500, "loop_times": 0, "interval_time": 0}})
+        elif kind == "temp":
+            bed = args.get("heater") == "bed"
+            target = _num(args.get("target"), 0, 110 if bed else 300)
+            self._gcode_line(f"M140 S{target:.0f}" if bed else f"M104 S{target:.0f}")
+        elif kind == "speed":
+            level = int(args.get("level") or 2)
+            if level not in SPEED_LEVELS:
+                raise PrinterError("invalid_action")
+            self._publish({"print": {"sequence_id": seq, "command": "print_speed", "param": str(level)}})
+        elif kind == "fan":
+            ports = {"part": 1, "aux": 2, "chamber": 3}
+            name = args.get("name")
+            if name not in ports:
+                raise PrinterError("invalid_action")
+            speed = _num(args.get("speed"), 0, 1)
+            self._gcode_line(f"M106 P{ports[name]} S{round(speed * 255)}")
+        elif kind == "home":
+            self.ensure_idle()
+            self._gcode_line("G28")
+        elif kind == "move":
+            self.ensure_idle()
+            axis = str(args.get("axis", "")).upper()
+            if axis not in ("X", "Y", "Z"):
+                raise PrinterError("invalid_action")
+            dist = _num(args.get("dist"), -100, 100)
+            feed = 600 if axis == "Z" else 3000
+            self._gcode_line(f"G91\nG1 {axis}{dist:.2f} F{feed}\nG90")
+        elif kind == "filament":
+            self.ensure_idle()
+            tool = int(args.get("tool") if args.get("tool") is not None else 0)
+            temp = int(_num(args.get("temp") or 220, 150, 300))
+            target = 255 if args.get("action") == "unload" else tool
+            self._publish({"print": {"sequence_id": seq, "command": "ams_change_filament", "target": target,
+                                     "curr_temp": temp, "tar_temp": temp}})
+        elif kind == "gcode":
+            script = str(args.get("script") or "").strip()
+            if not script or len(script) > 2000:
+                raise PrinterError("invalid_action")
+            self._gcode_line(script)
+        else:
+            raise PrinterError("not_supported")
+
+    async def command(self, action: str) -> None:
+        cmds = {"pause": "pause", "resume": "resume", "cancel": "stop"}
+        if action not in cmds:
+            raise PrinterError("invalid_action")
+        if not self.connected:
+            raise PrinterError("printer_offline")
+        self._seq += 1
+        self._publish({"print": {"sequence_id": str(self._seq), "command": cmds[action], "param": ""}})
+
+
+def _num(v, lo: float, hi: float) -> float:
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        raise PrinterError("invalid_action") from None
+    if not lo <= x <= hi:
+        raise PrinterError("invalid_action")
+    return x
+
+
+# --- FTPS ------------------------------------------------------------------------------
+
+class _ImplicitFTPS(ftplib.FTP_TLS):
+    """Bambu: implizites TLS auf 990, Datenkanal mit derselben TLS-Sitzung, ohne close_notify abzuwarten."""
+
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self._sock = None
+
+    @property
+    def sock(self):
+        return self._sock
+
+    @sock.setter
+    def sock(self, value):
+        if value is not None and not isinstance(value, ssl.SSLSocket):
+            value = self.context.wrap_socket(value)
+        self._sock = value
+
+    def ntransfercmd(self, cmd, rest=None):
+        conn, size = ftplib.FTP.ntransfercmd(self, cmd, rest)
+        if self._prot_p:
+            conn = self.context.wrap_socket(conn, server_hostname=self.host, session=self.sock.session)
+        return conn, size
+
+    def storbinary(self, cmd, fp, blocksize=65536, callback=None, rest=None):
+        self.voidcmd("TYPE I")
+        with self.transfercmd(cmd, rest) as conn:
+            while buf := fp.read(blocksize):
+                conn.sendall(buf)
+        return self.voidresp()
+
+
+def ftps_upload(host: str, code: str, path: Path, remote_name: str) -> None:
+    f = _ImplicitFTPS(context=_tls(), timeout=60)
+    f.connect(host, 990)
+    try:
+        f.login("bblp", code)
+        f.prot_p()
+        with open(path, "rb") as fh:
+            f.storbinary(f"STOR {remote_name}", fh)
+    finally:
+        try:
+            f.quit()
+        except Exception:  # noqa: BLE001
+            f.close()
+
+
+def _ftps(host: str, code: str) -> _ImplicitFTPS:
+    f = _ImplicitFTPS(context=_tls(), timeout=60)
+    f.connect(host, 990)
+    f.login("bblp", code)
+    f.prot_p()
+    return f
+
+
+def _quit(f) -> None:
+    try:
+        f.quit()
+    except Exception:  # noqa: BLE001
+        f.close()
+
+
+_MONTHS = {m: i for i, m in enumerate(("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov",
+                                       "Dec"), 1)}
+
+
+def parse_list(lines: list[str]) -> list[dict]:
+    """Unix-LIST-Zeilen des Bambu-FTP: [{"name", "size", "dir", "modified"}]."""
+    import datetime as dt
+    out = []
+    now = dt.datetime.now()
+    for ln in lines:
+        parts = ln.split(None, 8)
+        if len(parts) < 9:
+            continue
+        mode, size, mon, day, tm, name = parts[0], parts[4], parts[5], parts[6], parts[7], parts[8]
+        modified = None
+        try:
+            if ":" in tm:
+                d = dt.datetime(now.year, _MONTHS[mon], int(day), *map(int, tm.split(":")))
+                if d > now + dt.timedelta(days=1):
+                    d = d.replace(year=now.year - 1)
+            else:
+                d = dt.datetime(int(tm), _MONTHS[mon], int(day))
+            modified = d.timestamp()
+        except (KeyError, ValueError):
+            pass
+        out.append({"name": name, "size": int(size) if size.isdigit() else None, "dir": mode.startswith("d"),
+                    "modified": modified})
+    return out
+
+
+def _video_time(name: str) -> float | None:
+    """video_2026-11-28_16-47-00.avi → Unix-Zeit."""
+    import datetime as dt
+    m = re.search(r"(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})-(\d{2})", name)
+    if not m:
+        return None
+    try:
+        return dt.datetime(*map(int, m.groups())).timestamp()
+    except ValueError:
+        return None
+
+
+def ftps_timelapses(host: str, code: str) -> list[dict]:
+    f = _ftps(host, code)
+    try:
+        lines: list[str] = []
+        try:
+            f.retrlines("LIST /timelapse", lines.append)
+        except ftplib.error_perm:
+            return []
+        thumbs: list[str] = []
+        try:
+            f.retrlines("LIST /timelapse/thumbnail", thumbs.append)
+        except ftplib.error_perm:
+            pass
+    finally:
+        _quit(f)
+    tnames = {x["name"] for x in parse_list(thumbs)}
+    out = []
+    for x in parse_list(lines):
+        if x["dir"] or not x["name"].lower().endswith((".avi", ".mp4")):
+            continue
+        jpg = x["name"].rsplit(".", 1)[0] + ".jpg"
+        out.append({"name": x["name"], "size": x["size"], "modified": _video_time(x["name"]) or x["modified"],
+                    "thumb": jpg if jpg in tnames else None})
+    return out
+
+
+def ftps_download(host: str, code: str, remote: str, dest: Path) -> None:
+    f = _ftps(host, code)
+    try:
+        with open(dest, "wb") as fh:
+            f.retrbinary(f"RETR {remote}", fh.write, blocksize=1 << 16)
+    finally:
+        _quit(f)
+
+
+def ftps_read(host: str, code: str, remote: str) -> bytes:
+    buf = bytearray()
+    f = _ftps(host, code)
+    try:
+        f.retrbinary(f"RETR {remote}", buf.extend)
+    finally:
+        _quit(f)
+    return bytes(buf)
+
+
+def ftps_delete(host: str, code: str, paths: list[str]) -> None:
+    f = _ftps(host, code)
+    try:
+        for i, p in enumerate(paths):
+            try:
+                f.delete(p)
+            except ftplib.error_perm:
+                if i == 0:
+                    raise
+    finally:
+        _quit(f)
+
+
+async def probe(host: str, serial: str, code: str, timeout: float = 8) -> dict:
+    """Zugang prüfen: MQTT-Anmeldung und eine Antwort auf pushall. Wirft PrinterError."""
+    done = threading.Event()
+    result: dict = {}
+
+    def on_connect(c, u, f, rc, p=None):
+        if getattr(rc, "is_failure", False):
+            result["error"] = "access_denied"
+            done.set()
+            return
+        c.subscribe(f"device/{serial}/report")
+        c.publish(f"device/{serial}/request", json.dumps({"pushing": {"sequence_id": "0", "command": "pushall"}}))
+
+    def on_message(c, u, m):
+        try:
+            result["print"] = json.loads(m.payload).get("print", {})
+        except ValueError:
+            pass
+        done.set()
+
+    c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"plateful-probe-{int(time.time())}")
+    c.username_pw_set("bblp", code)
+    c.tls_set_context(_tls())
+    c.on_connect, c.on_message = on_connect, on_message
+    try:
+        await asyncio.to_thread(c.connect, host, 8883, 20)
+    except Exception as e:  # noqa: BLE001
+        raise PrinterError("printer_unreachable", str(e)) from None
+    c.loop_start()
+    try:
+        ok = await asyncio.to_thread(done.wait, timeout)
+    finally:
+        c.disconnect()
+        c.loop_stop()
+    if result.get("error"):
+        raise PrinterError(result["error"])
+    if not ok:
+        raise PrinterError("no_answer")
+    return result.get("print", {})
+
+
+def _int(v) -> int | None:
+    try:
+        n = int(float(v))
+    except (TypeError, ValueError):
+        return None
+    return n if n > 0 else None

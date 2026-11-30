@@ -1,0 +1,26 @@
+[package]
+name = "plateful"
+version = "0.1.0"
+description = "Plateful – 3D-Druck einfach gemacht"
+authors = ["Plateful"]
+license = "AGPL-3.0-only"
+edition = "2021"
+
+[lib]
+name = "plateful_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+base64 = "0.23"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true
