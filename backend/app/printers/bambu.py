@@ -29,6 +29,7 @@ log = logging.getLogger("plateful.bambu")
 
 STATUS = {"IDLE": "idle", "PREPARE": "preparing", "SLICING": "preparing", "RUNNING": "printing",
           "PAUSE": "paused", "FINISH": "finished", "FAILED": "error", "INIT": "idle", "OFFLINE": "offline"}
+PRINT_CANCELLED = 0x0300400C  # print_error after a cancelled print ("The task was canceled")
 # Schritt vor/zwischen dem Druck (stg_cur) → Schlüssel für die WebApp
 STAGES = {1: "leveling", 2: "heating_bed", 3: "vibration", 4: "changing_filament", 6: "runout",
           7: "heating_nozzle", 8: "calibrating", 9: "scanning", 10: "inspecting", 11: "identifying_plate",
@@ -70,6 +71,14 @@ def _chamber(p: dict) -> dict | None:
 
 class BambuAdapter(Adapter):
     protocol = "bambu"
+
+    def check_ready(self, mapping: list[int]) -> None:
+        """A Bambu takes a new print after a failed one (Bambu Studio allows it too); a fault that really
+        blocks it is refused by the printer itself."""
+        if self.state["status"] == "error":
+            self.ensure_idle()
+            return
+        super().check_ready(mapping)
 
     def __init__(self, printer, on_change):
         super().__init__(printer, on_change)
@@ -172,6 +181,11 @@ class BambuAdapter(Adapter):
         st = empty_state()
         gs = p.get("gcode_state") or "IDLE"
         status = STATUS.get(gs, "idle")
+        err = p.get("print_error") or 0
+        if gs == "FAILED" and err in (0, PRINT_CANCELLED):
+            # A cancelled print stays FAILED until the next start (the X1 also clears print_error);
+            # like Klipper's "cancelled", that's idle
+            status, err = "idle", 0
         layer, layers = p.get("layer_num"), p.get("total_layer_num")
         stg = p.get("stg_cur")
         if status == "printing" and (not layer) and stg not in (None, 0, 255, -1):
@@ -192,7 +206,6 @@ class BambuAdapter(Adapter):
                 st["progress"] = 0.0 if status == "preparing" else (p.get("mc_percent") or 0) / 100
             rem = p.get("mc_remaining_time")
             st["remaining"] = rem * 60 if isinstance(rem, (int, float)) and status != "finished" else None
-        err = p.get("print_error") or 0
         if status == "error" or (err and status in ("paused", "error")):
             st["error"] = f"bambu_{err:08X}" if err else "print_failed"
         hms = p.get("hms") or []
