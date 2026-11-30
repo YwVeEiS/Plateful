@@ -18,6 +18,27 @@ shows all your printers with live cameras, plus the queue, your filament spools 
 
 You can use the web app in any browser (it can be installed as a PWA), the **Mac app** or the **Android app**.
 
+<p align="center">
+  <img src="docs/screenshots/layers.png" alt="Layer preview of a sliced multi-color model, colored by filament">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/mobile.png" alt="Plateful on a phone: printers, printer page with live camera, library and layer preview">
+</p>
+
+<details>
+<summary>More screenshots</summary>
+
+| Print flow | Painting |
+|---|---|
+| ![Print flow with printer, color mapping and estimated time](docs/screenshots/print.png) | ![Painting colors directly on the model](docs/screenshots/paint.png) |
+
+</details>
+
+> [!WARNING]
+> Plateful controls real machines: it heats nozzles and beds, moves axes and starts prints. Use it at your own risk
+> and keep an eye on your printers. See the [disclaimer](#disclaimer).
+
 ## Highlights
 
 ### 📱 Real slicing on Android, fully on the device
@@ -75,6 +96,7 @@ are in [apps/android/README.md](apps/android/README.md).
 - [Architecture](#architecture)
 - [Development](#development)
 - [MCP server](#mcp-server)
+- [Disclaimer](#disclaimer)
 - [License](#license)
 
 The full user guide is in the [wiki](https://github.com/YwVeEiS/Plateful/wiki).
@@ -396,6 +418,22 @@ an access key for it (More → Access keys):
 ```bash
 claude mcp add plateful -e PLATEFUL_URL=https://plateful.example.com -e PLATEFUL_TOKEN=plf_… -- python3 /path/to/Plateful/mcp/plateful_mcp.py
 ```
+
+## Disclaimer
+
+Plateful is a hobby project and is provided **"as is", without warranty of any kind**, as stated in sections 15 and 16
+of the [AGPL-3.0](LICENSE).
+
+Plateful sends commands to real hardware. It heats nozzles, beds and chambers, moves axes, loads filament, starts,
+pauses and cancels prints, and runs G-code and macros. Sliced files, profiles, automatic actions (queue, failure
+detection) and bugs can lead to failed prints or damage. **You use Plateful entirely at your own risk.** To the extent
+permitted by law, the authors and contributors are not liable for any damage to printers, other devices, property or
+people, for lost material or time, or for any other loss resulting from using Plateful.
+
+- Never leave a running printer unattended unless it is safe to do so.
+- Check sliced files and settings before printing, especially with profiles from other printers.
+- Third-party firmware, printer modes (such as Bambu LAN/developer mode) and their consequences, including warranty,
+  are your responsibility.
 
 ## License
 
