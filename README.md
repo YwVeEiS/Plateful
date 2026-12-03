@@ -178,6 +178,12 @@ add it; there is one entry per nozzle size. When you swap the nozzle, change the
 your printer isn't listed or you have tuned it, export the printer profile from Orca and import it under More →
 Profiles; it then shows up as a model. Connection details and API keys in the file are not kept.
 
+Plateful reads the nozzle from the printer where it can: Bambu printers report size and type, Klipper printers the
+size from their config. If the reported size doesn't match the model, the printer settings offer the matching model.
+The nozzle type (brass, stainless, hardened) is set in the printer settings; Auto uses what the printer reports, else
+the profile. Plateful passes it to the slicer and warns before printing a carbon or glass fibre filament through a
+nozzle that isn't hardened. High Flow nozzles can't be set yet (the bundled Orca version has no setting for them).
+
 **Other Klipper printers** get the live view, temperatures, camera, jog controls, console and macros like the U1.
 Plateful uploads the G-code and starts it with Moonraker's normal print start, so your `PRINT_START` macro runs as
 usual. Filament n goes to extruder n; tool mapping, RFID filament and the bed levelling and timelapse switches are

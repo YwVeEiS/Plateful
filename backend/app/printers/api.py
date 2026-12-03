@@ -14,8 +14,8 @@ from .. import config, push
 from ..auth import admin_user, current_user
 from ..cameras import CameraError, mjpeg_response_iter, relay
 from ..db import get_db, row, transaction
-from ..engine import catalog, machines, slicer
-from ..engine.profiles import ProfileError
+from ..engine import catalog, machines, nozzle, slicer
+from ..engine.profiles import ProfileError, first_value
 from . import bambu, discovery, moonraker
 from .base import PrinterError
 from .manager import load_row, manager
@@ -146,6 +146,7 @@ class PrinterPatch(BaseModel):
     access_code: str | None = Field(default=None, max_length=40)
     plate: str | None = None
     model: str | None = Field(default=None, max_length=300)   # e.g. another nozzle size
+    nozzle_type: str | None = None   # brass / stainless_steel / hardened_steel, "" = as reported / profile
 
 
 @router.patch("/printers/{printer_id}")
@@ -170,6 +171,15 @@ async def patch_printer(printer_id: int, body: PrinterPatch, user: dict = Depend
         plates = catalog.model(model_id)["plates"]
         if settings.get("plate") not in plates:
             settings["plate"] = catalog.model(model_id)["default_plate"]
+    if body.nozzle_type is not None and body.nozzle_type != settings.get("nozzle_type", ""):
+        if user["role"] != "admin":
+            raise HTTPException(403, {"code": "admin_only"})
+        if body.nozzle_type and body.nozzle_type not in nozzle.TYPES:
+            raise HTTPException(400, {"code": "nozzle_unknown"})
+        if body.nozzle_type:
+            settings["nozzle_type"] = body.nozzle_type
+        else:
+            settings.pop("nozzle_type", None)
     if body.plate is not None:
         if body.plate not in catalog.model(model_id)["plates"]:
             raise HTTPException(400, {"code": "plate_unknown"})
@@ -186,6 +196,33 @@ async def patch_printer(printer_id: int, body: PrinterPatch, user: dict = Depend
             manager.rows[printer_id]["name"] = body.name
         await manager._send(printer_id)
     return manager.public(printer_id)
+
+
+@router.get("/printers/{printer_id}/nozzle")
+def printer_nozzle(printer_id: int, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
+    """Nozzle as profile, printer and setting see it, plus the model for the reported size if it differs."""
+    prow = load_row(conn, printer_id)
+    if not prow:
+        raise HTTPException(404, {"code": "printer_not_found"})
+    a = manager.adapters.get(printer_id)
+    reported = (a.state.get("nozzle") if a else None) or None
+    lib = slicer.library()
+    try:
+        m = catalog.model(prow["model"])
+        flat = m.get("machine_flat") or lib.flat("machine", m["machine"], m["vendor"])
+    except (KeyError, ProfileError):
+        flat = {}
+    profile_type = str(first_value(flat.get("nozzle_type")) or "") or None
+    suggest = nozzle.variant(lib, prow["model"], (reported or {}).get("diameter"))
+    return {
+        "profile": {"diameter": str(first_value(flat.get("nozzle_diameter")) or "") or None,
+                    "type": profile_type if profile_type in nozzle.TYPES else None},
+        "reported": reported,
+        "setting": prow["settings"].get("nozzle_type"),
+        "effective": nozzle.effective_type(prow["settings"], a.state if a else None) or
+                     (profile_type if profile_type in nozzle.TYPES else None),
+        "suggest": ({"model": suggest, "label": catalog.model(suggest)["label"]} if suggest else None),
+    }
 
 
 @router.delete("/printers/{printer_id}")

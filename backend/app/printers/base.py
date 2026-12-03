@@ -35,7 +35,8 @@ def empty_state() -> dict:
     return {"status": "offline", "stage": None, "progress": None, "remaining": None, "elapsed": None,
             "layer": None, "layers": None, "job_file": None, "job_name": None,
             "temps": {}, "tools": [], "error": None, "message": None, "updated": None,
-            "light": None, "speed": None, "fans": {}, "active_tool": None}
+            "light": None, "speed": None, "fans": {}, "active_tool": None,
+            "nozzle": None}  # what the printer reports: {"diameter": "0.4", "type": "hardened_steel" | None}
 
 
 # Geschwindigkeitsstufen wie bei Bambu (Prozent der normalen Geschwindigkeit)
