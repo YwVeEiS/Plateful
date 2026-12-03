@@ -29,6 +29,7 @@ export default {
     hide: 'Hide',
   },
   errors: {
+    sample_not_found: 'This test model is not available here.',
     start_failed: 'The printer did not start the print.',
     nozzle_unknown: 'Unknown nozzle type.',
     model_protocol: 'This model needs a different connection. Add the printer again instead.',
@@ -635,6 +636,21 @@ export default {
     preview_failed: 'Preview not available',
     cost: 'Filament approx. {cost}',
     spool_short: 'The spool may run out: {need} needed, {left} left.',
+  },
+  samples: {
+    button: 'Print a test model',
+    title: 'Test models',
+    hint: 'These models come with the slicer. Tap one and carry on as with your own file.',
+    unknown_license: 'License not stated',
+    desc: {
+      benchy: 'The classic: overhangs, bridges, small details',
+      'orca-cube': 'Dimensional accuracy, corners and text',
+      'voron-cube': 'Calibration cube from the Voron project',
+      tolerance: 'How much clearance do fitted parts need?',
+      stringhell: 'Check stringing and retraction',
+      fdmtest: 'Many tests at once: overhangs, bridges, spikes',
+      bunny: 'Organic shape with fine curves',
+    },
   },
   link: {
     title: 'Open link',

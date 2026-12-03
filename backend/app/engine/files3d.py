@@ -342,8 +342,21 @@ def prepare_project(src: Path, dst: Path, overrides: dict | None = None,
                 data = zin.read(item.filename)
                 if item.filename == PROJECT_CFG and cfg is not None:
                     data = json.dumps(cfg, indent=4).encode()
+                elif item.filename == ROOT_MODEL and cfg is None:
+                    data = _drop_bambu_app(data)
                 zout.writestr(item, data)
     return max(n, 1)
+
+
+# Bambu Studio file without project settings (e.g. Orca's own test models): Orca 2.4.1 crashes while slicing
+# (segfault) as long as the model names Bambu Studio as the application
+_BAMBU_APP = re.compile(rb'\s*<metadata name="Application">BambuStudio[^<]*</metadata>')
+
+
+def _drop_bambu_app(data: bytes) -> bytes:
+    head = data[:8192]
+    new = _BAMBU_APP.sub(b"", head, count=1)
+    return data if new == head else new + data[8192:]
 
 
 # When loading, Orca reports "Param values in 3mf/config error:", then per value "key: -1 not in range [0,2]"

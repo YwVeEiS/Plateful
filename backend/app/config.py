@@ -44,6 +44,8 @@ ORCA_BIN = os.environ.get("ORCA_BIN", "/opt/orca/AppRun")
 # glibc-Loader: ["…/libold.so", "--library-path", "…/o"] (apps/android/README.md)
 ORCA_PREFIX = _prefix(os.environ.get("ORCA_PREFIX", ""))
 ORCA_PROFILES = os.environ.get("ORCA_PROFILES", "/opt/orca/resources/profiles")
+# Orca's test models (3DBenchy …), in every Orca installation next to the profiles
+ORCA_MODELS = os.environ.get("ORCA_MODELS") or str(Path(ORCA_PROFILES).parent / "handy_models")
 ORCA_VERSION = os.environ.get("ORCA_VERSION", "")
 SLICE_PARALLEL = int(os.environ.get("SLICE_PARALLEL", "2"))
 SLICE_TIMEOUT = int(os.environ.get("SLICE_TIMEOUT", "900"))

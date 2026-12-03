@@ -54,6 +54,7 @@ def zipdir(src: pathlib.Path, name: str, native: str | None = None) -> None:
 
 zipdir(W / "py", "py.zip", native="py")
 zipdir(W / "profiles", "profiles.zip")
+zipdir(W / "handy_models", "handy_models.zip")
 zipdir(W / "zoneinfo", "zoneinfo.zip")
 (ASSETS / "libmap.txt").write_text("\n".join(mapping) + "\n")
 shutil.copy2(W / "runtime.txt", OUT / "runtime.txt")

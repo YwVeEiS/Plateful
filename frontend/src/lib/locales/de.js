@@ -29,6 +29,7 @@ export default {
     hide: 'Verbergen',
   },
   errors: {
+    sample_not_found: 'Dieses Testmodell gibt es hier nicht.',
     start_failed: 'Der Drucker hat den Druck nicht gestartet.',
     nozzle_unknown: 'Unbekannter Düsentyp.',
     model_protocol: 'Dieses Modell braucht eine andere Verbindung. Lege den Drucker stattdessen neu an.',
@@ -635,6 +636,21 @@ export default {
     preview_failed: 'Vorschau nicht verfügbar',
     cost: 'Filament ca. {cost}',
     spool_short: 'Die Spule reicht vielleicht nicht: {need} nötig, noch {left} drauf.',
+  },
+  samples: {
+    button: 'Testmodell drucken',
+    title: 'Testmodelle',
+    hint: 'Diese Modelle bringt der Slicer mit. Antippen, dann geht es weiter wie mit einer eigenen Datei.',
+    unknown_license: 'Lizenz nicht angegeben',
+    desc: {
+      benchy: 'Der Klassiker: Überhänge, Brücken, kleine Details',
+      'orca-cube': 'Maßhaltigkeit, Ecken und Schrift',
+      'voron-cube': 'Kalibrierwürfel aus dem Voron-Projekt',
+      tolerance: 'Wie viel Spiel brauchen Steckteile?',
+      stringhell: 'Fädenziehen und Rückzug prüfen',
+      fdmtest: 'Viele Tests auf einmal: Überhänge, Brücken, Spitzen',
+      bunny: 'Organische Form mit feinen Rundungen',
+    },
   },
   link: {
     title: 'Link öffnen',
