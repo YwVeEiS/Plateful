@@ -23,6 +23,7 @@ from pathlib import Path
 
 import paho.mqtt.client as mqtt
 
+from ..engine import catalog
 from .base import SPEED_LEVELS, Adapter, PrinterError, empty_state
 
 log = logging.getLogger("plateful.bambu")
@@ -216,7 +217,7 @@ class BambuAdapter(Adapter):
             "nozzle": [{"cur": round(p.get("nozzle_temper") or 0), "target": round(p.get("nozzle_target_temper") or 0)}],
             "bed": {"cur": round(p.get("bed_temper") or 0), "target": round(p.get("bed_target_temper") or 0)},
             # P1 hat keinen Bauraumsensor und meldet trotzdem einen festen Wert
-            "chamber": _chamber(p) if self.printer.get("model") == "bambu_x1c" else None,
+            "chamber": _chamber(p) if self._x1_like() else None,
         }
         tools = []
         ams = (p.get("ams") or {}).get("ams") or []
@@ -347,10 +348,21 @@ class BambuAdapter(Adapter):
             self._publish(cmd)
         return remote_name
 
+    def _x1_like(self) -> bool:
+        """X1 family (and newer models with a chamber sensor and an RTSPS camera) vs. P1/A1."""
+        mid = self.printer.get("model") or ""
+        if mid == "bambu_x1c":
+            return True
+        try:
+            name = catalog.model(mid)["machine"]
+        except KeyError:
+            return False
+        return any(k in name for k in ("X1", "H2", "P2S"))
+
     def camera(self) -> dict | None:
         # P1/A1: JPEG-Strom auf Port 6000; X1: Videostrom RTSPS auf 322 (am Drucker „LAN Mode Liveview“ an)
         code = self.printer.get("access_code") or ""
-        if self.printer.get("model") == "bambu_x1c":
+        if self._x1_like():
             return {"kind": "rtsps", "code": code,
                     "url": f"rtsps://bblp:{quote(code, safe='')}@{self.printer['host']}:322/streaming/live/1"}
         return {"kind": "bambu", "host": self.printer["host"], "code": code}

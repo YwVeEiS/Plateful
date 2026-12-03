@@ -1,4 +1,5 @@
-"""Klipper-Drucker über Moonraker (HTTP), zugeschnitten auf den Snapmaker U1.
+"""Klipper-Drucker über Moonraker (HTTP). Der Snapmaker U1 bekommt Werkzeugzuordnung und RFID-Filament,
+jeder andere Klipper-Drucker startet mit Moonrakers normalem Druckstart (`/printer/print/start`).
 
 Zustand: Abfrage alle 2 s (beim Drucken) bzw. 5 s. Werkzeuge und eingelegtes Filament kommen aus
 `print_task_config` (U1, RFID), der Ladezustand aus `filament_feed left|right`.
@@ -54,6 +55,7 @@ class MoonrakerAdapter(Adapter):
         self._extruders: list[str] = []
         self._wake = asyncio.Event()
         self._camera: dict | None = None
+        self._u1 = False  # Snapmaker U1: print_task_config, MAP_TABLE
 
     async def start(self) -> None:
         self.client = httpx.AsyncClient(base_url=self.base, timeout=httpx.Timeout(8, connect=4))
@@ -75,6 +77,7 @@ class MoonrakerAdapter(Adapter):
         r.raise_for_status()
         objs = r.json()["result"]["objects"]
         self._objects = objs
+        self._u1 = "print_task_config" in objs
         self._extruders = sorted(o for o in objs if re.fullmatch(r"extruder\d*", o))
         self._leds = [o for o in objs if o.split(" ")[0] in ("led", "neopixel", "dotstar")]
         self._fans = {}
@@ -115,7 +118,7 @@ class MoonrakerAdapter(Adapter):
             except Exception as e:  # noqa: BLE001 – Drucker aus, Netz weg
                 self._fails += 1
                 if self._fails >= 2 and self.state["status"] != "offline":
-                    log.info("U1 %s nicht erreichbar: %s", self.printer.get("host"), e)
+                    log.info("Klipper %s nicht erreichbar: %s", self.printer.get("host"), e)
                     await self._changed(empty_state())
                     self._objects = None  # nach dem Neustart neu erkunden
             busy = self.state["status"] in ("printing", "paused", "preparing")
@@ -188,16 +191,22 @@ class MoonrakerAdapter(Adapter):
             temps["chamber"] = {"cur": round(cav["temperature"]), "target": None}
         st["temps"] = temps
 
+        if not self._u1:
+            # any other Klipper printer: one tool per extruder, filament unknown
+            st["tools"] = [{"index": i, "label": str(i + 1), "type": None, "sub_type": None, "vendor": None,
+                            "color": None, "empty": False, "detected": False, "loaded": None, "remain": None,
+                            "spool_id": None, "card_uid": None, "weight": None}
+                           for i in range(max(1, len(self._extruders)))]
         ptc = s.get("print_task_config") or {}
         feed = {}
         for side in ("left", "right"):
             for k, v in (s.get(f"filament_feed {side}") or {}).items():
                 if k.startswith("extruder"):
                     feed[int(k[8:] or 0)] = v
-        tools = []
-        types = ptc.get("filament_type") or []
+        tools = st["tools"] if not self._u1 else []
+        types = ptc.get("filament_type") or [] if self._u1 else []
         cards = ((s.get("filament_detect") or {}).get("info")) or []
-        for i in range(len(types) or 4):
+        for i in range((len(types) or 4) if self._u1 else 0):
             t = (types[i] if i < len(types) else "NONE") or "NONE"
             empty = t.upper() == "NONE"
             fd = feed.get(i, {})
@@ -312,7 +321,14 @@ class MoonrakerAdapter(Adapter):
                 raise PrinterError("upload_failed", r.text[:200])
         except httpx.HTTPError as e:
             raise PrinterError("upload_failed", str(e)) from None
-        if start:
+        if start and not self._u1:
+            try:
+                r = await self.client.post("/printer/print/start", params={"filename": remote}, timeout=120)
+            except httpx.HTTPError as e:
+                raise PrinterError("printer_offline", str(e)) from None
+            if r.status_code >= 300:
+                raise PrinterError("start_failed", r.text[:200])
+        elif start:
             pairs = [f"[{i},{t}]" for i, t in enumerate(mapping) if t is not None and t >= 0]
             cmd = f"SDCARD_PRINT_FILE_WITH_PARAMETERS FILENAME={remote}"
             if pairs:

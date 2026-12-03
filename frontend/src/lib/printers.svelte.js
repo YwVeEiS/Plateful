@@ -61,7 +61,24 @@ export function printerById(id) {
 }
 
 export function modelLabel(model) {
-  return store.catalog?.models?.[model]?.label ?? model;
+  return store.catalog?.models?.[model]?.label ?? String(model ?? '').replace(/^orca:/, '');
+}
+
+/** Catalog again (after a printer was added or got another model, or a printer profile was imported). */
+export async function refreshCatalog() {
+  try {
+    store.catalog = await get('/catalog');
+  } catch {
+    /* keep the old one */
+  }
+  machines = null;
+}
+
+// every printer model the slicer knows, for the model picker (loaded on first use)
+let machines = null;
+export function loadMachines() {
+  if (!machines) machines = get('/catalog/machines').then((r) => r.machines).catch((e) => { machines = null; throw e; });
+  return machines;
 }
 
 /** Wurden die Einstellungen einer 3MF (printer_model aus der Datei) für dieses Druckermodell gemacht?

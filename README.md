@@ -58,8 +58,9 @@ are in [apps/android/README.md](apps/android/README.md).
 
 ### Everything else
 
-- **Printers:** Snapmaker U1 (Moonraker/Klipper) and Bambu Lab P1S / X1C in LAN mode. Plateful finds them on your
-  network. You get the live camera, temperatures, fans, speed, filament load/unload, jog controls, console, macros
+- **Printers:** Klipper printers with Moonraker and Bambu Lab printers in LAN mode, tested with a Snapmaker U1,
+  Bambu Lab P1S and X1C. Every printer the slicer has a profile for can be picked as the model, one entry per nozzle
+  size, and you can import your own printer profiles from Orca. Plateful finds printers on your network. You get the live camera, temperatures, fans, speed, filament load/unload, jog controls, console, macros
   and timelapses.
 - **Queue and multiple plates:** each printer has its own queue. Multi-plate 3MF projects are sliced in one go and
   printed one after another. Before the next print starts, Plateful asks "Is the plate clear?".
@@ -158,6 +159,7 @@ web app.
 | Printer | Connection | What you need |
 |---|---|---|
 | Snapmaker U1 | Moonraker, port 7125 | nothing, it is found automatically |
+| Other Klipper printers | Moonraker, port 7125 | pick the model (and nozzle size) when you add it |
 | Bambu Lab P1S | MQTT 8883 + FTPS 990 (TLS) | **LAN mode with developer mode** enabled, serial number and access code |
 | Bambu Lab X1C | like the P1S, camera via RTSPS 322 | additionally turn on "LAN Mode Liveview" on the printer |
 
@@ -171,8 +173,15 @@ For Bambu Lab printers:
 Bambu printers accept only a few MQTT connections at a time. If a printer shows as unreachable, close Bambu Studio,
 the Bambu Handy app and any other tool connected to it.
 
-Other Klipper/Moonraker printers and other Bambu LAN printers (P1P, A1) may work but are not tested. Pull requests
-are welcome.
+**Printer model and nozzle.** The model decides which slicer profile Plateful uses. Search for your printer when you
+add it; there is one entry per nozzle size. When you swap the nozzle, change the model in the printer settings. If
+your printer isn't listed or you have tuned it, export the printer profile from Orca and import it under More →
+Profiles; it then shows up as a model. Connection details and API keys in the file are not kept.
+
+**Other Klipper printers** get the live view, temperatures, camera, jog controls, console and macros like the U1.
+Plateful uploads the G-code and starts it with Moonraker's normal print start, so your `PRINT_START` macro runs as
+usual. Filament n goes to extruder n; tool mapping, RFID filament and the bed levelling and timelapse switches are
+U1 features. Only the U1, P1S and X1C are tested so far; reports for other printers are very welcome.
 
 ## HTTPS and remote access
 

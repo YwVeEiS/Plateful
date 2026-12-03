@@ -9,7 +9,6 @@ ORCA_SHA256=ec11c4b59ae59783b20b79e0d9ea1c9b373644764e6d99fa4d56535891f0f204
 # Nur für die Oberfläche nötig (beim Slicen nie aufgerufen), werden durch Stummel ersetzt (stub_libs.py)
 STUBS=libwebkit2gtk-4.1.so.0,libjavascriptcoregtk-4.1.so.0,libgstreamer-1.0.so.0,libgstbase-1.0.so.0,libicuuc.so.77,libglycin-2.so.0,libsystemd.so.0
 # Profile: nur die Hersteller, die Plateful nutzt (backend/app/engine/catalog.py), plus Orcas Filamentbibliothek
-VENDORS="Snapmaker BBL OrcaFilamentLibrary"
 W=/build
 step() { printf '\n==> %s\n' "$*"; }
 
@@ -41,9 +40,8 @@ while read -r n; do [ -n "$n" ] && cp $W/orca/all/"$n" $W/orca/lib/; done < $W/s
 find $W/stubs -name '*.so*' -exec cp {} $W/orca/lib/ \;
 rm -rf $W/orca/all
 mkdir -p $W/profiles
-for v in $VENDORS; do
-  cp -a "$A/share/Snapmaker_Orca/profiles/$v" "$A/share/Snapmaker_Orca/profiles/$v.json" $W/profiles/
-done
+# profiles of every vendor, JSON only (no cover images): about 13 MB, so any printer works on the device
+(cd "$A/share/Snapmaker_Orca/profiles" && find . -name '*.json' -exec cp --parents {} $W/profiles/ \;)
 
 step "Python mit den Paketen des Backends"
 python3 -m venv /venv

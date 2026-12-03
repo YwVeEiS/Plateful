@@ -190,6 +190,24 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX user_profiles_kind ON user_profiles(kind, name);
     """,
+    # printer profiles (kind 'machine') next to filament and process
+    """
+    CREATE TABLE user_profiles_new (
+        id          INTEGER PRIMARY KEY,
+        user_id     INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        kind        TEXT NOT NULL CHECK (kind IN ('filament', 'process', 'machine')),
+        name        TEXT NOT NULL,
+        inherits    TEXT NOT NULL DEFAULT '',
+        data        TEXT NOT NULL DEFAULT '{}',
+        created_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    INSERT INTO user_profiles_new SELECT id, user_id, kind, name, inherits, data, created_at, updated_at
+        FROM user_profiles;
+    DROP TABLE user_profiles;
+    ALTER TABLE user_profiles_new RENAME TO user_profiles;
+    CREATE INDEX user_profiles_kind ON user_profiles(kind, name);
+    """,
 ]
 
 
