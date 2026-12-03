@@ -82,11 +82,11 @@ def test_args_checked():
     assert device._args_ok(ok)
     assert device._args_ok(["--slice", "2", "--outputdir", "{W}", "--orient", "1", "--arrange", "1", "{W}/Teil (2).stl"])
     for bad in (
-        ok[:3] + ["/tmp"] + ok[4:],                       # Ausgabe woanders
+        ok[:3] + ["/tmp"] + ok[4:],                       # output elsewhere
         ok[:-1] + ["{W}/../x.3mf"],                       # out of the folder
         ok[:-1] + ["/etc/passwd"],
         ok[:8] + ["/Users/x/a.json"] + ok[9:],            # profile from outside
-        ok[:-1] + ["--datadir", "{W}", "{W}/input.3mf"],  # unbekannter Schalter
+        ok[:-1] + ["--datadir", "{W}", "{W}/input.3mf"],  # unknown switch
         ["--slice", "0"],
     ):
         assert not device._args_ok(bad), bad

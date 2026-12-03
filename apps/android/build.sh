@@ -8,7 +8,7 @@
 #   PLATEFUL_APP_ID      app id (applicationId). Set your own before building, e.g.
 #                        org.example.plateful; the default is the placeholder com.example.plateful
 #   PLATEFUL_VERSION_CODE   versionCode (default: number of Git commits); must grow with every update
-#   ANDROID_HOME, JAVA_HOME   Standard: Homebrew (android-commandlinetools, openjdk@21)
+#   ANDROID_HOME, JAVA_HOME   default: Homebrew (android-commandlinetools, openjdk@21)
 # Result: apps/android/build/Plateful.apk
 #
 # The runtime (Orca + Python, runtime/build.sh, needs Docker) is only built when it is missing or
@@ -29,13 +29,13 @@ APP_ID="${PLATEFUL_APP_ID:-com.example.plateful}"
 step() { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
 
 for f in "$BT/aapt2" "$BT/d8" "$JAR" "$JAVA_HOME/bin/javac"; do
-  [ -e "$f" ] || { echo "Fehlt: $f (README: Android-App bauen)" >&2; exit 1; }
+  [ -e "$f" ] || { echo "Missing: $f (README: building the Android app)" >&2; exit 1; }
 done
 
 RT="$B/runtime"
 REQ=$(shasum -a 256 "$ROOT/backend/requirements.txt" | cut -d' ' -f1)
 if ! grep -qs "requirements_sha256=$REQ" "$RT/runtime.txt"; then
-  step "Laufzeit bauen (Orca + Python, Docker)"
+  step "Build the runtime (Orca + Python, Docker)"
   "$HERE/runtime/build.sh"
 fi
 ORCA_VERSION=$(sed -n 's/^orca=//p' "$RT/runtime.txt")
@@ -59,7 +59,7 @@ step "Build the web app"
 step "Backend and start page"
 (cd "$ROOT/backend" && zip -qr -9 "$B/apk/assets/backend.zip" app local_main.py -x '*/__pycache__/*' '*.pyc')
 cp "$ROOT/apps/tauri/src/connect.js" "$ROOT/apps/tauri/src/icon.png" "$HERE/start/android.js" "$B/apk/assets/start/"
-# android.js vor connect.js: ersetzt die Tauri-Aufrufe
+# android.js before connect.js: replaces the Tauri calls
 perl -pe 's#<script src="connect.js"></script>#<script src="android.js"></script><script src="connect.js"></script>#' \
   "$ROOT/apps/tauri/src/index.html" > "$B/apk/assets/start/index.html"
 grep -q 'android.js' "$B/apk/assets/start/index.html"
@@ -105,9 +105,9 @@ if [ ! -f "$KS" ]; then
   echo "New signing key: $KS (password in $KS.pass) – please back it up."
 fi
 "$BT/apksigner" sign --ks "$KS" --ks-pass "file:$KS.pass" --ks-key-alias plateful --out "$B/Plateful.apk" "$B/apk/aligned.apk"
-ls -lh "$B/Plateful.apk" | awk '{print "Fertig: '"$B"'/Plateful.apk (" $5 ")"}'
+ls -lh "$B/Plateful.apk" | awk '{print "Done: '"$B"'/Plateful.apk (" $5 ")"}'
 
 if [ "${1:-}" = "--install" ]; then
-  step "Installieren"
+  step "Install"
   adb ${2:+-s "$2"} install -r "$B/Plateful.apk"
 fi

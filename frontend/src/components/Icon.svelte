@@ -1,5 +1,5 @@
 <script>
-  // Schlanke Linien-Icons (24er-Raster, runde Enden), angelehnt an SF Symbols.
+  // Slim line icons (24 grid, round caps), modelled on SF Symbols.
   let { name, size = 22, stroke = 1.8, class: cls = '' } = $props();
 
   const P = {

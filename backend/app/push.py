@@ -119,7 +119,7 @@ async def test(user: dict = Depends(current_user)):
     return {"sent": n}
 
 
-# --- Senden ---------------------------------------------------------------------------
+# --- Sending ---------------------------------------------------------------------------
 
 def _send_one(sub: dict, payload: str) -> int:
     from pywebpush import WebPushException, webpush

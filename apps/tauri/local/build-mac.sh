@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Builds the Mac app with local mode: backend (PyInstaller) and web app go into the app (about 50 MB).
 # The app downloads Snapmaker Orca itself the first time local mode starts (src-tauri/src/orca.rs).
-# Aufruf: apps/tauri/local/build-mac.sh
-#   ORCA_BUNDLE=1   Orca fest einbauen (offline nutzbar, App ca. 530 MB)
+# Usage: apps/tauri/local/build-mac.sh
+#   ORCA_BUNDLE=1   bundle Orca (usable offline, app about 530 MB)
 #   ORCA_APP=/path/to/Snapmaker\ Orca.app   (for ORCA_BUNDLE, default: /Applications/Snapmaker Orca.app, version 2.4.1)
-#   PLATEFUL_APP_ID=org.example.plateful   eigene Bundle-Kennung (Standard: identifier in tauri.conf.json)
+#   PLATEFUL_APP_ID=org.example.plateful   own bundle id (default: identifier in tauri.conf.json)
 # Result: apps/tauri/src-tauri/target/release/bundle/macos/Plateful.app
 # Only the slim app without local mode: cd apps/tauri && npx tauri build --bundles app
 set -euo pipefail

@@ -160,7 +160,7 @@ def admin_user(user: dict = Depends(current_user)) -> dict:
     return user
 
 
-# --- Schutz gegen Passwort-Raten -----------------------------------------------
+# --- Protection against password guessing -----------------------------------------------
 _fail_lock = threading.Lock()
 _failures: dict[str, list[float]] = {}
 FAIL_WINDOW = 600

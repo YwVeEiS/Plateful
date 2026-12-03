@@ -13,7 +13,7 @@ from .db import get_app_settings, get_db, row, rows, set_app_settings, shown_app
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
-# Ohne leicht verwechselbare Zeichen (0/O, 1/l/I)
+# without easily confused characters (0/O, 1/l/I)
 _ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 

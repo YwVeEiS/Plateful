@@ -11,7 +11,7 @@
 
   function add() {
     if (mixes.length >= 8) return;
-    if (count < 2) onneed?.(2); // zweites Filament anlegen
+    if (count < 2) onneed?.(2); // add a second filament
     mixes = [...mixes, { a: 1, b: 2, ratio: 50 }];
     if (!base) base = `m${mixes.length}`;
   }

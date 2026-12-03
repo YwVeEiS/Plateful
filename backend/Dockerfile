@@ -1,4 +1,4 @@
-# Plateful-Backend: Python-Laufzeit plus Slicer-Engine (Snapmaker Orca, headless).
+# Plateful backend: Python runtime plus slicer engine (Snapmaker Orca, headless).
 # Optionally your own code can be mounted under /code (see start.sh), otherwise the built-in version runs.
 # Based on Ubuntu 24.04 because the Orca AppImage is built for it.
 

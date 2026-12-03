@@ -1,5 +1,5 @@
 <script>
-  // Navigation: Handy = Leiste unten, Desktop/Tablet = Leiste links.
+  // Navigation: phone = bar at the bottom, desktop/tablet = bar on the left.
   import Icon from './Icon.svelte';
   import { route } from '../lib/router.svelte.js';
   import { session, appVersion } from '../lib/session.svelte.js';
@@ -50,7 +50,7 @@
 </aside>
 
 <style>
-  /* Handy: Leiste unten */
+  /* phone: bar at the bottom */
   .tabbar {
     position: fixed;
     left: 0;

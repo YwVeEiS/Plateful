@@ -4,7 +4,7 @@
 // in the web app itself "More → About Plateful → Change server".
 //
 // macOS: the app registers for the slicer buttons of MakerWorld and Printables (bambustudioopen://,
-// prusaslicer://, orcaslicer://, siehe Info.plist). Ein solcher Link geht an die Startseite (?open=…),
+// prusaslicer://, orcaslicer://, see Info.plist). Such a link goes to the start page (?open=…),
 // which passes it on to "Open from link" in the web app. Whether the buttons open Plateful or the installed
 // slicer is set by the menu item "Plateful → Slicer Buttons Open Plateful".
 
@@ -215,7 +215,7 @@ mod mac {
         String::from_utf8(bytes).ok()
     }
 
-    /// Bundle-Kennung dieser App (identifier in tauri.conf.json)
+    /// Bundle id of this app (identifier in tauri.conf.json)
     fn me() -> String {
         let id = unsafe { CFBundleGetIdentifier(CFBundleGetMainBundle()) };
         string(id).unwrap_or_default()

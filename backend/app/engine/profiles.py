@@ -91,7 +91,7 @@ class Library:
         if key not in self._flat:
             def resolve(n: str, chain: list[str]) -> dict:
                 if n in chain:
-                    raise ProfileError(f"Ringverweis in Profilen: {' → '.join(chain + [n])}")
+                    raise ProfileError(f"Circular reference in profiles: {' → '.join(chain + [n])}")
                 hit = self.raw(kind, n, vendor)
                 if hit is None:
                     raise ProfileError(f"Profile missing: {kind}/{n}")
