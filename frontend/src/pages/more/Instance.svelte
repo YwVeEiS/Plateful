@@ -1,5 +1,5 @@
 <script>
-  // Admin: Name, Standardsprache und Akzentfarbe der Installation.
+  // Admin: name, default language and accent colour of the installation.
   import Page from '../../components/Page.svelte';
   import List from '../../components/List.svelte';
   import Field from '../../components/Field.svelte';

@@ -1,15 +1,15 @@
-// Malen auf dem Modell (M5): Farben, Stützen erzwingen/verbieten, Naht erzwingen/verbieten.
-// Gemalt wird auf die Dreiecke des Netzes aus der Datei, so wie Orca es als paint_color / paint_supports / paint_seam speichert.
-// Zustand: Farbe 0 = Filament des Objekts (ungemalt), n = Filament n; Stützen und Naht 0 = nichts, 1 = erzwingen, 2 = verbieten.
-// Am Pinselrand teilt der Pinsel Dreiecke wie Orca in Viertel (lib/paintTree.js), bis sie klein genug sind; ein Dreieck hat
-// dann je Ebene einen Unterteilungsbaum statt eines einzelnen Zustands.
-// Ein Eintrag je Netz der Datei (Schlüssel: STL/OBJ „mesh“, 3MF „Pfad#Objekt-ID“). Alle Kopien und alle Objekte, die dasselbe
-// Netz nutzen, teilen sich die Malerei. Vorhandene Malerei aus einer 3MF wird übernommen (geometry.userData.paint);
-// an das Backend geht nur, was hier geändert wurde (255 = Dreieck unverändert lassen, 254 = Baum).
+// Painting on the model (M5): colours, enforce/block supports, enforce/block seam.
+// Painting goes onto the triangles of the mesh from the file, the way Orca stores it as paint_color / paint_supports / paint_seam.
+// State: colour 0 = the object's filament (unpainted), n = filament n; supports and seam 0 = nothing, 1 = enforce, 2 = block.
+// At the brush edge the brush splits triangles into quarters like Orca (lib/paintTree.js) until they are small enough; a triangle then has
+// a subdivision tree per layer instead of a single state.
+// One entry per mesh of the file (key: STL/OBJ "mesh", 3MF "path#object-id"). All copies and all objects that use the same
+// mesh share the painting. Existing painting from a 3MF is taken over (geometry.userData.paint);
+// only what was changed here goes to the backend (255 = leave the triangle unchanged, 254 = tree).
 //
-// Anzeige: Die Geometrie bekommt eigene Puffer. Platz 0…n-1 sind die Dreiecke der Datei, dahinter die Blätter geteilter
-// Dreiecke (das geteilte Dreieck selbst wird dafür auf einen Punkt zusammengezogen). Treffer auf Platz f gehören zu Dreieck
-// slotRoot[f]. Für Pinsel und Füllen zählen immer die Original-Ecken (view.base).
+// Display: the geometry gets its own buffers. Slots 0…n-1 are the file's triangles, after them the leaves of split
+// triangles (the split triangle itself is collapsed to a point for that). Hits on slot f belong to triangle
+// slotRoot[f]. Brush and fill always use the original vertices (view.base).
 
 import { TREE, decodeTree, splitVerts, collapse, forLeaves, leafCount, dominant, mapStates, maxState, isLeaf } from './paintTree.js';
 
@@ -22,19 +22,19 @@ const MARKS = {
   supports: ['#30d158', '#ff453a'], // erzwingen, verbieten
   seam: ['#0a84ff', '#ff9f0a'],
 };
-const FILL_ANGLE = 30; // Grad: Füllen geht über Kanten, die flacher sind
+const FILL_ANGLE = 30; // degrees: fill crosses edges that are flatter
 const UNDO_MAX = 30;
-const MIN_EDGE = 0.05; // mm: kleinste Kante beim Teilen
-const MAX_DEPTH = 10; // höchstens so oft teilen (4^10 Blätter je Dreieck)
+const MIN_EDGE = 0.05; // mm: smallest edge when splitting
+const MAX_DEPTH = 10; // split at most this often (4^10 leaves per triangle)
 
 export function createPainter(THREE, { sources, objects, camera, dom, controls, root, palette = [], accent, onchange }) {
-  const entries = new Map(); // Schlüssel → {key, n, views, layers, dirty, trees}
+  const entries = new Map(); // key → {key, n, views, layers, dirty, trees}
   const byGeo = new Map(); // Geometrie → {entry, view}
 
   const meshes = [];
   for (const s of sources) s.object.traverse((o) => o.isMesh && o.geometry?.attributes?.position && meshes.push(o));
-  // indizierte Netze (z. B. vom Three.js-3MF-Loader) passen nicht zur Dreiecksreihenfolge der Datei: dann gar nicht malen,
-  // sonst würden Netze mit gemeinsamem Material ohne Farbwerte schwarz
+  // indexed meshes (e.g. from the Three.js 3MF loader) don't match the file's triangle order: then don't paint at all,
+  // otherwise meshes sharing a material without colour values would turn black
   if (!meshes.some((o) => o.geometry.index)) {
     for (const o of meshes) {
       const geo = o.geometry;
@@ -49,7 +49,7 @@ export function createPainter(THREE, { sources, objects, camera, dom, controls, 
         if (e.n && e.n !== n) continue;
         e.n = n;
       } else {
-        // STL/OBJ: mehrere Netze hintereinander wie in der Datei
+        // STL/OBJ: several meshes one after another as in the file
         offset = e.n;
         e.n += n;
       }
@@ -75,11 +75,11 @@ export function createPainter(THREE, { sources, objects, camera, dom, controls, 
               const node = mapStates(decodeTree(code), (s) => Math.min(s, TOP[l]));
               if (!isLeaf(node)) e.trees[l].set(v.offset + t, node);
             } catch {
-              // kaputter Code: der häufigste Zustand aus dem Leser bleibt
+              // broken code: the most common state from the reader stays
             }
           }
         }
-        if (e.key !== 'mesh') break; // 3MF: alle Netze eines Schlüssels sind gleich
+        if (e.key !== 'mesh') break; // 3MF: all meshes of a key are the same
       }
     }
   }
@@ -87,7 +87,7 @@ export function createPainter(THREE, { sources, objects, camera, dom, controls, 
   let enabled = false;
   let layer = 'color';
   let tool = 'brush'; // brush | fill | erase
-  let state = 1; // Farbe: Filament-Nummer (1 = Grundfarbe); Stützen/Naht: 1 erzwingen, 2 verbieten
+  let state = 1; // colour: filament number (1 = base colour); supports/seam: 1 enforce, 2 block
   let radius = 3; // mm
   let colors = palette.map((c) => new THREE.Color(c || '#c9ccd1'));
   const undo = [];
@@ -126,14 +126,14 @@ export function createPainter(THREE, { sources, objects, camera, dom, controls, 
     }
   }
 
-  // angezeigte Ebene: beim Malen von Stützen/Naht deren Markierungen, sonst die Farben
+  // displayed layer: when painting supports/seam their markers, otherwise the colours
   const shown = () => (enabled && layer !== 'color' ? layer : 'color');
 
   function baseColor(s) {
     return colors[s > 0 ? s - 1 : 0] ?? colors[0] ?? grey;
   }
 
-  // Farbe eines Blatts: Farbzustand c, beim Malen von Stützen/Naht dazu deren Zustand m
+  // colour of a leaf: colour state c, when painting supports/seam plus their state m
   function shadeLeaf(view, c, m, out) {
     out.copy(baseColor(c || view.extruder));
     if (shown() === 'color') return out;
@@ -142,12 +142,12 @@ export function createPainter(THREE, { sources, objects, camera, dom, controls, 
     return out;
   }
 
-  // Farbe eines Blatts mit Zustand s der angezeigten Ebene auf Dreieck gi
+  // colour of a leaf with state s of the displayed layer on triangle gi
   function shade(entry, view, gi, s, out) {
     return shown() === 'color' ? shadeLeaf(view, s, 0, out) : shadeLeaf(view, entry.layers.color[gi], s, out);
   }
 
-  // Baum, nach dem Dreieck gi gezeichnet wird: der angezeigten Ebene, sonst (bei Stützen/Naht) der Farbbaum
+  // tree used to draw triangle gi: the displayed layer's, otherwise (for supports/seam) the colour tree
   function drawTree(entry, gi) {
     const L = shown();
     const node = entry.trees[L].get(gi);
@@ -171,7 +171,7 @@ export function createPainter(THREE, { sources, objects, camera, dom, controls, 
     for (let k = 3; k < 9; k++) p[o + k] = p[o + (k % 3)];
   }
 
-  // Dreieck t (im Netz der Ansicht) neu zeichnen: ungeteilt auf seinem Platz, geteilt als Blätter hinten
+  // redraw triangle t (in the view's mesh): unsplit in its slot, split as leaves at the back
   function drawRoot(view, t) {
     const entry = view.entry;
     const L = shown();
@@ -197,7 +197,7 @@ export function createPainter(THREE, { sources, objects, camera, dom, controls, 
         view.garbage += old[1];
       }
       if (view.used + cnt > view.cap) {
-        view.stale = true; // kein Platz mehr: beim nächsten Abschluss neu aufbauen
+        view.stale = true; // no room left: rebuild at the next finish
         return;
       }
       start = view.used;
@@ -220,7 +220,7 @@ export function createPainter(THREE, { sources, objects, camera, dom, controls, 
     });
   }
 
-  // eigene Puffer für eine Ansicht anlegen (mit Platz für weitere Blätter) und alles zeichnen
+  // create own buffers for a view (with room for more leaves) and draw everything
   function rebuild(view) {
     const entry = view.entry;
     const own = [];
@@ -268,7 +268,7 @@ export function createPainter(THREE, { sources, objects, camera, dom, controls, 
     if (!view.pos) rebuild(view);
   }
 
-  // geänderte Ansichten hochladen (oder neu aufbauen, wenn der Platz nicht reichte)
+  // upload changed views (or rebuild them if the room wasn't enough)
   function upload(view) {
     if (view.stale) {
       rebuild(view);
@@ -294,12 +294,12 @@ export function createPainter(THREE, { sources, objects, camera, dom, controls, 
     return false;
   }
 
-  // nur einfärben, wenn es etwas zu zeigen gibt (sonst bleibt das normale Material)
+  // only colour when there is something to show (otherwise the normal material stays)
   function show() {
     if (enabled || painted()) refreshAll();
   }
 
-  // neuer Inhalt für Dreieck gi der aktuellen Ebene (Zahl oder Baum)
+  // new content for triangle gi of the current layer (number or tree)
   function apply(entry, gi, node, touched) {
     const L = layer;
     if (isLeaf(node)) {
@@ -309,7 +309,7 @@ export function createPainter(THREE, { sources, objects, camera, dom, controls, 
       entry.trees[L].set(gi, node);
       entry.layers[L][gi] = dominant(node);
     }
-    entry.dirty[L][gi] = 1; // auch bei gleichem Wert: ersetzt feine Malerei aus der Datei
+    entry.dirty[L][gi] = 1; // even with the same value: replaces fine painting from the file
     touched.dirty = true;
     for (const view of entry.views) {
       const t = gi - view.offset;
@@ -329,7 +329,7 @@ export function createPainter(THREE, { sources, objects, camera, dom, controls, 
     return touched.size > 0 || !!touched.dirty;
   }
 
-  // --- Geometrie je Teil (erst bei Bedarf, aus den Original-Ecken) ------------------------------------
+  // --- Geometry per part (only when needed, from the original vertices) ------------------------------------
   function geom(view) {
     if (view.cache) return view.cache;
     const pos = view.base;
@@ -370,7 +370,7 @@ export function createPainter(THREE, { sources, objects, camera, dom, controls, 
     return view.cache;
   }
 
-  // Nachbarn über gemeinsame Kanten (Ecken nach Lage zusammengefasst)
+  // neighbours across shared edges (vertices merged by position)
   function adjacency(view) {
     const g = geom(view);
     if (g.adj) return g.adj;
@@ -454,7 +454,7 @@ export function createPainter(THREE, { sources, objects, camera, dom, controls, 
 
   const d2 = (p) => (p[0] - P.x) ** 2 + (p[1] - P.y) ** 2 + (p[2] - P.z) ** 2;
 
-  // Knoten mit Ecken a, b, c unter der Pinselkugel bemalen; gibt denselben Knoten zurück, wenn sich nichts ändert
+  // paint a node with vertices a, b, c under the brush sphere; returns the same node if nothing changes
   function paintNode(node, a, b, c, depth) {
     const { r2, lim2, v } = brushState;
     if (d2(a) <= r2 && d2(b) <= r2 && d2(c) <= r2) return v; // ganz drin
@@ -462,7 +462,7 @@ export function createPainter(THREE, { sources, objects, camera, dom, controls, 
     tri.b.fromArray(b);
     tri.c.fromArray(c);
     tri.closestPointToPoint(P, closest);
-    if (closest.distanceToSquared(P) > r2) return node; // ganz draußen
+    if (closest.distanceToSquared(P) > r2) return node; // completely outside
     if (node === v) return node;
     const e2 = Math.max(
       (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2,
@@ -470,7 +470,7 @@ export function createPainter(THREE, { sources, objects, camera, dom, controls, 
       (c[0] - a[0]) ** 2 + (c[1] - a[1]) ** 2 + (c[2] - a[2]) ** 2,
     );
     if (isLeaf(node) && (e2 <= lim2 || depth >= MAX_DEPTH)) {
-      // klein genug: nach dem Schwerpunkt entscheiden
+      // small enough: decide by the centroid
       const m = [(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3];
       return d2(m) <= r2 ? v : node;
     }
@@ -569,7 +569,7 @@ export function createPainter(THREE, { sources, objects, camera, dom, controls, 
     try {
       dom.setPointerCapture?.(e.pointerId);
     } catch {
-      // Zeiger schon weg
+      // pointer already gone
     }
     for (const v of found.entry.views) prepare(v);
     snapshot();
@@ -594,7 +594,7 @@ export function createPainter(THREE, { sources, objects, camera, dom, controls, 
     const changed = stroke.changed;
     stroke = null;
     controls.enabled = true;
-    // viele verworfene Blätter: Puffer aufräumen
+    // many discarded leaves: clean up the buffers
     for (const e of entries.values()) for (const v of e.views) if (v.pos && v.garbage > Math.max(4096, v.used / 2)) rebuild(v);
     if (changed) emit();
     else undo.pop();
@@ -617,8 +617,8 @@ export function createPainter(THREE, { sources, objects, camera, dom, controls, 
   dom.addEventListener('pointerleave', onLeave);
 
   // --- Daten ----------------------------------------------------------------------------------------
-  // [{key, n, color?, supports?, seam?, trees?: {Ebene: Map(Dreieck → Knoten)}}]: je Ebene ein Wert je Dreieck,
-  // KEEP (255) = so lassen wie in der Datei, TREE (254) = Baum aus trees
+  // [{key, n, color?, supports?, seam?, trees?: {layer: Map(triangle → node)}}]: per layer one value per triangle,
+  // KEEP (255) = leave as in the file, TREE (254) = tree from trees
   function data() {
     const out = [];
     for (const e of entries.values()) {
@@ -647,7 +647,7 @@ export function createPainter(THREE, { sources, objects, camera, dom, controls, 
     return out;
   }
 
-  // höchste benutzte Farbe (Filament-Nummer), mindestens 1
+  // highest used colour (filament number), at least 1
   function usedColors() {
     let m = 1;
     for (const e of entries.values()) {
@@ -699,7 +699,7 @@ export function createPainter(THREE, { sources, objects, camera, dom, controls, 
       refreshAll();
       emit();
     },
-    // eine Ebene ganz leeren (z. B. alle Stützen-Markierungen)
+    // clear a whole layer (e.g. all support markers)
     clear(l = layer) {
       snapshot();
       for (const e of entries.values()) {
@@ -710,7 +710,7 @@ export function createPainter(THREE, { sources, objects, camera, dom, controls, 
       refreshAll();
       emit();
     },
-    // Filament-Nummern umbenennen, z. B. nach dem Entfernen einer Farbe: map[alt] = neu
+    // rename filament numbers, e.g. after removing a colour: map[old] = new
     remapColors(map) {
       for (const e of entries.values()) {
         const a = e.layers.color;
@@ -778,7 +778,7 @@ export function createPainter(THREE, { sources, objects, camera, dom, controls, 
   };
 }
 
-// Für den Slice-Auftrag: Zustände je Dreieck gzip-komprimiert als Base64 (fast alles ist 0)
+// for the slice job: states per triangle gzip-compressed as Base64 (almost everything is 0)
 export async function packLayer(arr) {
   const stream = new Blob([arr]).stream().pipeThrough(new CompressionStream('gzip'));
   const buf = new Uint8Array(await new Response(stream).arrayBuffer());
@@ -787,7 +787,7 @@ export async function packLayer(arr) {
   return btoa(s);
 }
 
-// Bäume einer Ebene für den Slice-Auftrag: Zeilen „Dreieck Orca-Code“, gzip+Base64
+// trees of a layer for the slice job: lines "triangle Orca-code", gzip+Base64
 export async function packTrees(map) {
   const { encodeTree } = await import('./paintTree.js');
   let text = '';

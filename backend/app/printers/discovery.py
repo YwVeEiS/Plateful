@@ -1,10 +1,10 @@
-"""Drucker im Heimnetz finden.
+"""Find printers in the home network.
 
-- Bambu: Die Drucker melden sich alle paar Sekunden per SSDP-NOTIFY auf UDP 2021 (Broadcast).
-  Plateful hört ein paar Sekunden zu und schickt zusätzlich eine M-SEARCH-Anfrage.
-- Klipper/Moonraker: kurzer Test auf Port 7125 im eigenen /24-Netz.
-- Prusa (PrusaLink): kurzer Test auf Port 80 im eigenen /24-Netz, nur Treffer mit eindeutigem PrusaLink-Hinweis.
-Funktioniert nur mit Host-Netzwerk (im Docker-Bridge-Netz kommen keine Broadcasts an).
+- Bambu: the printers announce themselves every few seconds via SSDP NOTIFY on UDP 2021 (broadcast).
+  Plateful listens for a few seconds and also sends an M-SEARCH request.
+- Klipper/Moonraker: quick test on port 7125 in the own /24 network.
+- Prusa (PrusaLink): quick test on port 80 in the own /24 network, only hits with a clear PrusaLink sign.
+Only works with host networking (no broadcasts arrive in the Docker bridge network).
 """
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ MSEARCH = ("M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1990\r\nMAN: \"ssdp:dis
 def local_ip() -> str | None:
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-            s.connect(("192.0.2.1", 9))  # kein Paket wird gesendet, nur die Route bestimmt
+            s.connect(("192.0.2.1", 9))  # no packet is sent, only the route is determined
             return s.getsockname()[0]
     except OSError:
         return None

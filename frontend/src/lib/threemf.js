@@ -1,9 +1,9 @@
-// Kleiner 3MF-Leser für Bambu-/Orca-Projekte, an denen der Three.js-Loader scheitert:
-// Dort liegen die Netze in 3D/Objects/*.model, und Objekt-IDs wiederholen sich je Datei.
-// Ergebnis wie beim Three.js-Loader: eine Gruppe mit einem Kind je Build-Item (in Dateireihenfolge).
-// Für das Malen: Netze sind nicht indiziert, Dreiecke in Dateireihenfolge; geometry.userData.key = „Pfad#ID“
-// und geometry.userData.paint = {color, supports, seam} (vorhandene Malerei je Dreieck, bei geteilten Dreiecken
-// der häufigste Zustand) mit paint.codes = {Ebene: Map(Dreieck → Orca-Code)} für die geteilten.
+// Small 3MF reader for Bambu/Orca projects the Three.js loader fails on:
+// there the meshes are in 3D/Objects/*.model, and object ids repeat per file.
+// Result as with the Three.js loader: a group with one child per build item (in file order).
+// For painting: meshes are not indexed, triangles in file order; geometry.userData.key = "path#id"
+// and geometry.userData.paint = {color, supports, seam} (existing painting per triangle, for split triangles
+// the most common state) with paint.codes = {layer: Map(triangle → Orca code)} for the split ones.
 import { unzipSync, strFromU8 } from 'three/examples/jsm/libs/fflate.module.js';
 
 const MAIN = '3D/3dmodel.model';
@@ -15,7 +15,7 @@ function matrix(THREE, attr) {
 }
 
 function extruders(files) {
-  // Filament je Objekt aus Metadata/model_settings.config (1-basiert)
+  // filament per object from Metadata/model_settings.config (1-based)
   const out = new Map();
   const raw = files['Metadata/model_settings.config'];
   if (!raw) return out;
@@ -30,7 +30,7 @@ function extruders(files) {
 const PAINT_ATTRS = { color: 'paint_color', supports: 'paint_supports', seam: 'paint_seam' };
 const LEGACY = { color: 'slic3rpe:mmu_segmentation', supports: 'slic3rpe:custom_supports', seam: 'slic3rpe:custom_seam' };
 
-// Orca-Unterteilungsbaum (Hex, umgekehrte Reihenfolge) → häufigster Zustand nach Fläche (ungefähr)
+// Orca subdivision tree (hex, reversed order) → most common state by area (roughly)
 export function decodePaint(code) {
   if (!code) return 0;
   const nib = [];
@@ -86,7 +86,7 @@ export function parse3mf(THREE, buf, material) {
     return null;
   }
 
-  // je Netz und Filament eine Geometrie: Farbwerte hängen an der Geometrie, ungemalte Dreiecke zeigen das Filament des Objekts
+  // one geometry per mesh and filament: colour values hang on the geometry, unpainted triangles show the object's filament
   function geometry(node, key, extruder) {
     const ck = `${key}|${extruder}`;
     if (geoCache.has(ck)) return geoCache.get(ck);
@@ -111,7 +111,7 @@ export function parse3mf(THREE, buf, material) {
     }
     const ts = mesh.getElementsByTagName('triangle');
     const n = ts.length;
-    // nicht indiziert: Dreieck t liegt bei 9t…9t+8 (für das Malen)
+    // not indexed: triangle t lies at 9t…9t+8 (for painting)
     const flat = new Float32Array(n * 9);
     const paint = { color: new Uint8Array(n), supports: new Uint8Array(n), seam: new Uint8Array(n), codes: {} };
     let painted = false;
@@ -129,7 +129,7 @@ export function parse3mf(THREE, buf, material) {
           const st = decodePaint(code);
           paint[layer][i] = layer === 'color' ? Math.min(st, 16) : Math.min(st, 2);
           if (st) painted = true;
-          // geteiltes Dreieck: Code für den Maler aufheben (Blätter haben unten 2 Bit 0)
+          // split triangle: keep the code for the painter (leaves have the low 2 bits 0)
           if (parseInt(code[code.length - 1], 16) & 3) (paint.codes[layer] ??= new Map()).set(i, code);
         }
       }
@@ -143,7 +143,7 @@ export function parse3mf(THREE, buf, material) {
     return g;
   }
 
-  // Objekt (mit Bauteilen) als Gruppe; mat = Material des obersten Objekts, extruder = sein Filament
+  // object (with components) as a group; mat = material of the top object, extruder = its filament
   function build(path, id, mat, extruder, depth = 0) {
     const node = objectNode(path, id);
     const group = new THREE.Group();
@@ -156,7 +156,7 @@ export function parse3mf(THREE, buf, material) {
     }
     const comps = node.getElementsByTagName('component');
     for (const c of comps) {
-      if (c.parentNode?.parentNode !== node) continue; // nur direkte Bauteile
+      if (c.parentNode?.parentNode !== node) continue; // only direct components
       const p = c.getAttribute('p:path') || c.getAttributeNS?.('http://schemas.microsoft.com/3dmanufacturing/production/2015/06', 'path') || path;
       const child = build(p, c.getAttribute('objectid'), mat, extruder, depth + 1);
       child.applyMatrix4(matrix(THREE, c.getAttribute('transform')));
@@ -166,7 +166,7 @@ export function parse3mf(THREE, buf, material) {
   }
 
   const main = doc(MAIN);
-  if (!main) throw new Error('3mf ohne Modell');
+  if (!main) throw new Error('3mf without a model');
   const ext = extruders(files);
   const root = new THREE.Group();
   for (const item of main.getElementsByTagName('item')) {

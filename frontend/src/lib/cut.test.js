@@ -18,7 +18,7 @@ function volume(pos) {
   return v;
 }
 
-test('Würfel: Volumen bleibt, beide Teile geschlossen', () => {
+test('Cube: volume stays, both parts closed', () => {
   const g = new THREE.BoxGeometry(20, 20, 20);
   g.translate(0, 0, 10);
   const pos = flat(g);
@@ -29,7 +29,7 @@ test('Würfel: Volumen bleibt, beide Teile geschlossen', () => {
   assert.ok(Math.abs(volume(r.upper) - 20 * 20 * 13) < 1e-2, `oben ${volume(r.upper)}`);
 });
 
-test('Rohr mit Loch: Deckel hat ein Loch', () => {
+test('Tube with hole: the cap has a hole', () => {
   const shape = new THREE.Shape().absarc(0, 0, 10, 0, Math.PI * 2, false);
   shape.holes.push(new THREE.Path().absarc(0, 0, 6, 0, Math.PI * 2, true));
   const g = new THREE.ExtrudeGeometry(shape, { depth: 30, bevelEnabled: false, curveSegments: 32 });
@@ -41,12 +41,12 @@ test('Rohr mit Loch: Deckel hat ein Loch', () => {
   assert.ok(Math.abs(volume(r.lower) - (full * 12) / 30) < 1);
 });
 
-test('Umdrehen, Anordnen und 3MF schreiben', () => {
+test('Flip, arrange and write 3MF', () => {
   const g = new THREE.BoxGeometry(10, 10, 10);
   g.translate(50, 50, 5);
   const r = cutMesh(THREE, flat(g), 4);
   const parts = layout([{ name: 'Unten', pos: r.lower }, { name: 'Oben', pos: flipX(r.upper) }], 256);
-  assert.ok(volume(parts[1].pos) > 0, 'umgedreht bleibt das Netz außen-positiv');
+  assert.ok(volume(parts[1].pos) > 0, 'flipped, the mesh stays outward-positive');
   assert.ok(parts[0].m[9] < parts[1].m[9]);
   const zip = unzipSync(write3mf(parts));
   const xml = strFromU8(zip['3D/3dmodel.model']);

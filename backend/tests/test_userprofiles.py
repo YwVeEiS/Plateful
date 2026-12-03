@@ -1,4 +1,4 @@
-"""Eigene Profile: Einlesen, Auflösen für einen Drucker (mit Ersatzprofil), API."""
+"""Own profiles: reading, resolving for a printer (with fallback profile), API."""
 import io
 import json
 import zipfile
@@ -68,16 +68,16 @@ def test_parse_bundle():
 @needs_profiles
 def test_resolve_bambu_filament_on_u1(lib):
     data = userprofiles.clean_data(BAMBU_PLA)
-    # „Generic PLA“ gibt es auch bei Snapmaker für den U1: das nehmen, den Bambu-G-Code aber nicht
+    # "Generic PLA" also exists at Snapmaker for the U1: take that one, but not the Bambu G-code
     base, fallback, foreign = userprofiles._base(lib, "snapmaker_u1", "filament", "Generic PLA", data)
     assert not fallback and foreign and base["compatible_printers"] == ["Snapmaker U1 (0.4 nozzle)"]
     flat = userprofiles.apply_data(base, data, "filament", foreign)
     assert flat["nozzle_temperature"] == ["215"] and flat["pressure_advance"] == ["0.03"]
     assert "M106 P3" not in json.dumps(flat.get("filament_start_gcode"))
-    # unbekanntes Grundprofil: passendes Filament des Druckers
+    # unknown base profile: the printer's matching filament
     base, fallback, foreign = userprofiles._base(lib, "snapmaker_u1", "filament", "Gibt es nicht", data)
     assert fallback and foreign and "Snapmaker U1 (0.4 nozzle)" in base["compatible_printers"]
-    # auf dem P1S passt das Grundprofil: G-Code bleibt
+    # on the P1S the base profile fits: the G-code stays
     base, fallback, foreign = userprofiles._base(lib, "bambu_p1s", "filament", "Generic PLA", data)
     assert not fallback and not foreign
     flat = userprofiles.apply_data(base, data, "filament", foreign)
@@ -91,7 +91,7 @@ def test_resolve_orca_u1_process_name(lib):
     assert not fallback and not foreign and base["name"] == "0.20mm Standard @Snapmaker U1 (0.4 nozzle)"
     flat = userprofiles.apply_data(base, data, "process", foreign)
     assert flat["wall_loops"] == "4" and flat["sparse_infill_density"] == "25%"
-    # auf dem P1S: Ersatz mit passender Schichthöhe
+    # on the P1S: fallback with a matching layer height
     base, fallback, _ = userprofiles._base(lib, "bambu_p1s", "process", ORCA_PROCESS["inherits"], data)
     assert fallback and "Bambu Lab P1S 0.4 nozzle" in base["compatible_printers"]
 
@@ -101,7 +101,7 @@ def test_api_import_edit_delete(client, admin):
                     files={"file": ("Material4Print PLA.json", json.dumps(BAMBU_PLA).encode(), "application/json")})
     assert r.status_code == 200, r.text
     assert len(r.json()["imported"]) == 1
-    # gleiche Datei noch einmal: aktualisiert statt doppelt
+    # the same file again: updated instead of duplicated
     r = client.post("/api/profiles/import",
                     files={"file": ("Material4Print PLA.json", json.dumps(BAMBU_PLA).encode(), "application/json")})
     assert len(r.json()["updated"]) == 1

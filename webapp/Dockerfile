@@ -1,5 +1,5 @@
-# WebApp-Image: baut das Frontend und liefert es mit nginx aus.
-# Bauen aus dem Hauptordner des Repos:  docker build -f webapp/Dockerfile -t plateful-webapp .
+# Web app image: builds the frontend and serves it with nginx.
+# Build from the repo's main folder:  docker build -f webapp/Dockerfile -t plateful-webapp .
 FROM node:22-alpine AS build
 ARG VERSION=dev
 ARG SOURCE_URL=https://github.com/YwVeEiS/Plateful

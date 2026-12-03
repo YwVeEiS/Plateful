@@ -1,5 +1,5 @@
 <script>
-  // Drucker umbenennen, Modell (z. B. andere Düse), Adresse/Zugangscode ändern, entfernen (nur Admins).
+  // Rename a printer, change model (e.g. another nozzle), address/access code, remove it (admins only).
   import Sheet from './Sheet.svelte';
   import Button from './Button.svelte';
   import Field from './Field.svelte';

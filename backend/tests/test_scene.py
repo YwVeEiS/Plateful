@@ -48,7 +48,7 @@ def project(tmp_path):
 
 
 def test_plate_scene(project):
-    # Drei Platten → zwei Spalten; Abstand 1,2 × Bett
+    # three plates → two columns; spacing 1.2 × bed
     s2 = scene.plate_scene(project, 2)
     assert s2["origin"] == [pytest.approx(307.2), 0]
     assert [(i["index"], i["name"]) for i in s2["items"]] == [(2, "Clip vorne")]
@@ -78,13 +78,13 @@ def test_edit_project(project, tmp_path):
     assert 'transform="1 0 0 0 1 0 0 0 1 60 60 12.4"' in items[0]
     uuids = [re.search(r'p:UUID="([^"]*)"', i).group(1) for i in items]
     assert uuids[0] == "00000006-aaaa" and uuids[1] != uuids[0]
-    # eine Platte ohne feste Zuordnung, Montageansicht leer
+    # one plate without fixed assignment, assembly view empty
     assert cfg.count("<plate>") == 1 and "model_instance" not in cfg and "assemble_item" not in cfg
     assert '<object id="4">' in cfg
 
 
 def test_write_mesh_3mf(tmp_path):
-    # Tetraeder als binäre STL
+    # tetrahedron as a binary STL
     v = [(0, 0, 0), (10, 0, 0), (0, 10, 0), (0, 0, 10)]
     faces = [(0, 2, 1), (0, 1, 3), (0, 3, 2), (1, 2, 3)]
     data = b"\0" * 80 + struct.pack("<I", 4)
@@ -118,28 +118,28 @@ def _pack(arr: bytes) -> str:
 
 
 def test_encode_leaf():
-    # wie Orca/Farbwerk: 0 = leer, 1 → „4“, 2 → „8“, ab 3 zwei Nibbles
+    # like Orca/Farbwerk: 0 = empty, 1 → "4", 2 → "8", from 3 on two nibbles
     assert [scene.encode_leaf(s) for s in (0, 1, 2, 3, 4, 16)] == ["", "4", "8", "0C", "1C", "DC"]
 
 
 def test_clean_paint():
     K = scene.KEEP
     p = scene.clean_paint([{"key": "mesh", "n": 4, "color": _pack(bytes([0, 2, K, 3])), "seam": _pack(bytes([K] * 4))}])
-    assert p == {"mesh": {"n": 4, "color": bytes([0, 2, K, 3])}}  # Ebenen nur aus „unverändert“ fallen weg
+    assert p == {"mesh": {"n": 4, "color": bytes([0, 2, K, 3])}}  # layers of only "unchanged" are dropped
     assert scene.paint_colors(p) == 3
     assert scene.paint_layers(p) == ["color"]
-    # 3MF: 0 heißt „Malerei entfernen“ und bleibt erhalten
+    # 3MF: 0 means "remove painting" and is kept
     p = scene.clean_paint([{"key": "3D/Objects/object_1.model#1", "n": 2, "supports": _pack(bytes([0, 1]))}])
     assert p["3D/Objects/object_1.model#1"]["supports"] == bytes([0, 1])
     assert scene.paint_enforces_supports(p)
     assert scene.clean_paint([]) is None
     for bad in (
-        [{"key": "../x.model#1", "n": 4, "color": _pack(bytes(4))}],   # kein gültiger Schlüssel
+        [{"key": "../x.model#1", "n": 4, "color": _pack(bytes(4))}],   # not a valid key
         [{"key": 0, "n": 4, "color": _pack(bytes(4))}],
-        [{"key": "mesh", "n": 5, "color": _pack(bytes(4))}],             # Länge passt nicht
-        [{"key": "mesh", "n": 4, "supports": _pack(bytes([3, 0, 0, 0]))}],  # Stützen nur 0..2
+        [{"key": "mesh", "n": 5, "color": _pack(bytes(4))}],             # length doesn't fit
+        [{"key": "mesh", "n": 4, "supports": _pack(bytes([3, 0, 0, 0]))}],  # supports only 0..2
         [{"key": "mesh", "n": 4, "color": "kein base64!"}],
-        [{"key": "mesh", "n": 4, "color": _pack(bytes(10_000))}],        # entpackt zu groß
+        [{"key": "mesh", "n": 4, "color": _pack(bytes(10_000))}],        # too large unpacked
     ):
         with pytest.raises(scene.EditError):
             scene.clean_paint(bad)
@@ -163,19 +163,19 @@ def test_paint_project(tmp_path):
     scene.paint_project(src, out, paint)
     with zipfile.ZipFile(out) as z:
         tris = re.findall(r"<triangle [^>]*/>", z.read("3D/Objects/object_1.model").decode())
-    assert 'paint_color="0C"' in tris[0]                       # unverändert
+    assert 'paint_color="0C"' in tris[0]                       # unchanged
     assert 'paint_color="1C"' in tris[1] and "mmu_segmentation" not in tris[1] and 'paint_supports="8"' in tris[1]
     assert "paint_color" not in tris[2] and "paint_supports" not in tris[2]  # entfernt
-    assert tris[3] == '<triangle v1="0" v2="1" v3="2"/>'      # anderes Objekt bleibt
-    for bad in ({"3D/Objects/object_1.model#1": {"n": 4, "color": bytes([1] * 4)}},  # Zahl der Dreiecke
-                {"3D/Objects/object_9.model#1": {"n": 1, "color": bytes([1])}},      # Datei fehlt
-                {"3D/Objects/object_1.model#7": {"n": 1, "color": bytes([1])}}):     # Objekt fehlt
+    assert tris[3] == '<triangle v1="0" v2="1" v3="2"/>'      # other object stays
+    for bad in ({"3D/Objects/object_1.model#1": {"n": 4, "color": bytes([1] * 4)}},  # number of triangles
+                {"3D/Objects/object_9.model#1": {"n": 1, "color": bytes([1])}},      # file missing
+                {"3D/Objects/object_1.model#7": {"n": 1, "color": bytes([1])}}):     # object missing
         with pytest.raises(scene.EditError):
             scene.paint_project(src, out, bad)
 
 
 def test_write_mesh_3mf_paint(tmp_path):
-    # Tetraeder mit einem entarteten Dreieck an Stelle 1: Malerei zählt nach Dreiecken der Datei
+    # tetrahedron with a degenerate triangle at position 1: painting counts by the file's triangles
     v = [(0, 0, 0), (10, 0, 0), (0, 10, 0), (0, 0, 10)]
     faces = [(0, 2, 1), (0, 0, 1), (0, 1, 3), (0, 3, 2), (1, 2, 3)]
     data = b"\0" * 80 + struct.pack("<I", len(faces))
@@ -211,18 +211,18 @@ def test_grow_filaments():
     assert cfg["filament_self_index"] == ["1", "1", "2", "2", "3", "3"]
     assert cfg["flush_volumes_matrix"] == ["0", "100", "200", "200", "0", "200", "200", "200", "0"]
     assert cfg["printable_area"] == ["0x0", "1x1"]           # Maschine
-    assert cfg["inner_wall_speed"] == ["300", "400", "500", "600"]  # Prozess je Düse, kein Filamentwert
+    assert cfg["inner_wall_speed"] == ["300", "400", "500", "600"]  # process per nozzle, not a filament value
     assert cfg["wipe_tower_x"] == ["165"]
 
 
 def test_tree_states():
     assert scene.tree_states("4801C3", 16) == {0, 1, 2, 4}      # 4 Kinder: 1, 2, 0, 4
     assert scene.tree_states("0C", 16) == {3}
-    for bad in ("", "3", "4801C", "4801C33", "G", "08", "48013"):  # zu kurz, zu lang, kein Hex, Zustand zu hoch …
+    for bad in ("", "3", "4801C", "4801C33", "G", "08", "48013"):  # too short, too long, not hex, state too high …
         with pytest.raises(scene.EditError):
             scene.tree_states(bad, 2 if bad == "08" else 16)
     with pytest.raises(scene.EditError):
-        scene.tree_states("4801C3", 2)                            # Zustand 4 bei Stützen
+        scene.tree_states("4801C3", 2)                            # state 4 for supports
 
 
 def test_clean_paint_trees(tmp_path):
@@ -232,14 +232,14 @@ def test_clean_paint_trees(tmp_path):
     assert p["mesh"]["color_tree"] == {0: "4801C3"}
     assert scene.paint_colors(p) == 4
     for bad in (
-        {**item, "color_tree": _pack(b"1 4801C3\n")},              # Dreieck 1 ist kein Baum
+        {**item, "color_tree": _pack(b"1 4801C3\n")},              # triangle 1 is not a tree
         {**item, "color_tree": _pack(b"0 4801C\n")},               # kaputter Code
-        {key: v for key, v in item.items() if key != "color_tree"},  # Baum fehlt
+        {key: v for key, v in item.items() if key != "color_tree"},  # tree missing
         {**item, "color_tree": _pack(b"0 4801C3\n0 4\n")},         # doppelt
     ):
         with pytest.raises(scene.EditError):
             scene.clean_paint([bad])
-    # Schreiben: Baum-Code landet unverändert im Dreieck
+    # writing: the tree code ends up unchanged in the triangle
     v = [(0, 0, 0), (10, 0, 0), (0, 10, 0), (0, 0, 10)]
     faces = [(0, 2, 1), (0, 1, 3), (0, 3, 2)]
     data = b"\0" * 80 + struct.pack("<I", len(faces))
@@ -254,10 +254,10 @@ def test_clean_paint_trees(tmp_path):
     assert 'paint_color="4801C3"' in tris[0] and "paint_color" not in tris[1] and 'paint_color="8"' in tris[2]
 
 
-# --- Teile und Höhenbereiche (M7) ---
+# --- Parts and height ranges (M7) ---
 
 def _box_tris(cx, cy, cz, s):
-    """Würfel als Dreiecke (Float32, außen-positiv)."""
+    """Cube as triangles (Float32, outward-positive)."""
     h = s / 2
     c = [(cx + x * h, cy + y * h, cz + z * h) for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)]
     q = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
@@ -317,7 +317,7 @@ def test_write_mesh_3mf_parts(tmp_path):
 
 
 def test_parts_project_inline(project, tmp_path):
-    # Objekt 4 bekommt ein Netz direkt im Objekt, dazu ein Teil (Quelle 1 = Objekt 4)
+    # object 4 gets a mesh directly in the object, plus a part (source 1 = object 4)
     src = tmp_path / "m.3mf"
     with zipfile.ZipFile(project) as zin, zipfile.ZipFile(src, "w") as z:
         for i in zin.infolist():
@@ -337,11 +337,11 @@ def test_parts_project_inline(project, tmp_path):
     assert obj4.count("<component ") == 3 and "<mesh>" not in obj4
     block = re.search(r'<object id="4">.*?</object>', cfg, re.S).group(0)
     assert block.count("<part ") == 2 and 'id="2" subtype="negative_part"' in block
-    assert '<object id="2">' in rng  # Objekt 4 ist das zweite im Build
+    assert '<object id="2">' in rng  # object 4 is the second one in the build
 
 
 def test_parts_project_components(tmp_path):
-    # Bambu-Aufbau: Objekt aus Komponenten mit p:path
+    # Bambu layout: object made of components with p:path
     model = MODEL.replace('<object id="2" type="model"/>',
                           '<object id="2" type="model"><components><component p:path="/3D/Objects/o.model" '
                           'objectid="1" transform="1 0 0 0 1 0 0 0 1 0 0 0"/></components></object>')
@@ -396,7 +396,7 @@ def test_set_object_extruder(project, tmp_path):
     with zipfile.ZipFile(out) as z:
         cfg = z.read("Metadata/model_settings.config").decode()
     assert cfg.count('key="extruder" value="5"') == 3
-    # ohne Einstellungen: wird angelegt
+    # without settings: gets created
     plain = tmp_path / "plain.3mf"
     with zipfile.ZipFile(project) as zin, zipfile.ZipFile(plain, "w") as z:
         z.writestr("3D/3dmodel.model", zin.read("3D/3dmodel.model"))

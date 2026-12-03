@@ -1,5 +1,5 @@
 <script>
-  // Gruppierte Liste wie in den iOS-Einstellungen: Überschrift, Karte mit Zeilen, Fußnote.
+  // Grouped list like in the iOS settings: header, card with rows, footer.
   let { header = '', footer = '', children } = $props();
 </script>
 

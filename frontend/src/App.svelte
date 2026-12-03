@@ -32,13 +32,13 @@
 
   loadSession();
 
-  // Live-Kanal nur für angemeldete Konten
+  // live channel only for signed-in accounts
   $effect(() => {
     if (session.user) connectLive();
     else disconnectLive();
   });
 
-  // Banner erst nach ein paar Sekunden ohne Verbindung (kurze Neuladepausen fallen nicht auf)
+  // banner only after a few seconds without a connection (short reload pauses go unnoticed)
   let now = $state(Date.now());
   $effect(() => {
     const id = setInterval(() => (now = Date.now()), 1000);
@@ -49,14 +49,14 @@
   const top = $derived(route.parts[0] ?? '');
   const sub = $derived(route.parts[1] ?? '');
 
-  // Admin-Seiten nur für Admins
+  // admin pages only for admins
   $effect(() => {
     if (session.user && top === 'more' && (sub === 'users' || sub === 'instance') && !session.user.is_admin) {
       go('/more', { replace: true });
     }
   });
 
-  // Seite wechseln: nach oben scrollen
+  // page change: scroll to the top
   $effect(() => {
     route.path;
     window.scrollTo(0, 0);

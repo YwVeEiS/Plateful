@@ -1,5 +1,5 @@
-"""Zugangsschlüssel je Konto, z. B. für eine Hausautomation oder den MCP-Server.
-Der Schlüssel wird nur beim Anlegen einmal gezeigt, gespeichert ist nur sein Hash."""
+"""Access tokens per account, e.g. for home automation or the MCP server.
+The token is shown only once when created; only its hash is stored."""
 from __future__ import annotations
 
 import secrets

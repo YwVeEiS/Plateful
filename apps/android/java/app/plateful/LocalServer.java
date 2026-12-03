@@ -19,14 +19,14 @@ import java.util.Map;
 import java.util.TimeZone;
 
 /**
- * Lokaler Modus: das Plateful-Backend (Python) im eigenen Prozess starten, nur auf 127.0.0.1, wie die
- * Desktop-App (apps/tauri/src-tauri/src/local.rs). Python und Orca laufen mit einer mitgebrachten glibc über ihren
- * Loader (libpld.so bzw. libold.so), siehe apps/android/README.md. Solange es läuft, hält LocalService die App
- * mit einer Benachrichtigung im Vordergrund, damit Android den Prozess nicht beendet.
+ * Local mode: start the Plateful backend (Python) in its own process, on 127.0.0.1 only, like the
+ * desktop app (apps/tauri/src-tauri/src/local.rs). Python and Orca run with a bundled glibc through their
+ * loader (libpld.so or libold.so), see apps/android/README.md. While it runs, LocalService keeps the app
+ * in the foreground with a notification so Android doesn't kill the process.
  */
 final class LocalServer {
     static final String TAG = "Plateful";
-    /** Fester Port, damit Einstellungen der WebApp (localStorage je Adresse) erhalten bleiben; belegt → freier Port */
+    /** Fixed port so the web app's settings (localStorage per address) are kept; taken → free port */
     static final int PORT = 38321;
 
     static final class Started {
@@ -61,8 +61,8 @@ final class LocalServer {
         Map<String, String> e = pb.environment();
         e.put("HOME", data.getPath());
         e.put("TMPDIR", c.getCacheDir().getPath());
-        // nicht C.UTF-8: die mitgebrachte glibc hat keine Locale-Dateien, Orca bricht dann sofort ab
-        // („locale::facet::_S_create_c_locale name not valid“). Python bleibt über PYTHONUTF8 bei UTF-8.
+        // not C.UTF-8: the bundled glibc has no locale files, Orca then aborts right away
+        // ("locale::facet::_S_create_c_locale name not valid"). Python stays on UTF-8 through PYTHONUTF8.
         e.put("LANG", "C");
         e.put("PYTHONUTF8", "1");
         e.put("PYTHONHOME", r + "/py");
@@ -103,7 +103,7 @@ final class LocalServer {
         }
         process = p;
         running = new Started(port, key);
-        Log.i(TAG, "Backend läuft auf Port " + port);
+        Log.i(TAG, "Backend running on port " + port);
         return running;
     }
 
@@ -128,9 +128,9 @@ final class LocalServer {
         return new File(c.getFilesDir(), "resolv.conf");
     }
 
-    /** DNS-Server des aktuellen Netzes für das Backend (backend/app/android_dns.py) */
+    /** DNS servers of the current network for the backend (backend/app/android_dns.py) */
     static void writeResolv(Context c) {
-        StringBuilder sb = new StringBuilder("# von der App geschrieben (LocalServer.writeResolv)\n");
+        StringBuilder sb = new StringBuilder("# written by the app (LocalServer.writeResolv)\n");
         ConnectivityManager cm = c.getSystemService(ConnectivityManager.class);
         Network n = cm == null ? null : cm.getActiveNetwork();
         LinkProperties lp = n == null ? null : cm.getLinkProperties(n);

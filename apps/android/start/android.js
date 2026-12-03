@@ -1,6 +1,6 @@
-// Android-App: ersetzt die Tauri-Aufrufe der Startseite (apps/tauri/src/connect.js) durch Nachrichten an die App
-// (MainActivity.java). Die App schickt einen Nachrichtenkanal nur an diese eingebaute Seite
-// (https://appassets.androidplatform.net), eine Seite vom Server bekommt ihn nicht.
+// Android app: replaces the Tauri calls of the start page (apps/tauri/src/connect.js) with messages to the app
+// (MainActivity.java). The app only sends a message channel to this built-in page
+// (https://appassets.androidplatform.net); a page from the server doesn't get it.
 (() => {
   let port = null;
   let ready;

@@ -1,5 +1,5 @@
 <script>
-  // Dialog: am Handy als Blatt von unten, am Desktop mittig. Schließt mit Esc, Klick daneben oder „Schließen“.
+  // Dialog: a sheet from the bottom on phones, centred on desktop. Closes with Esc, a click outside or "Close".
   import { t } from '../lib/i18n.svelte.js';
 
   let { open = $bindable(false), title = '', onclose, children, actions } = $props();

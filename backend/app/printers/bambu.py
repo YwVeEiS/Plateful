@@ -1,10 +1,10 @@
-"""Bambu Lab im LAN-Modus (Developer Mode): MQTT über TLS (8883) für Zustand und Befehle,
-FTPS (990, implizites TLS) für den Upload auf die microSD.
+"""Bambu Lab in LAN mode (Developer Mode): MQTT over TLS (8883) for state and commands,
+FTPS (990, implicit TLS) for the upload to the microSD.
 
-Erkenntnisse aus M0 (PLAN): Der P1 schickt nur Änderungen, deshalb wird zusammengeführt und alle
-5 Minuten `pushall` angefordert. `mc_percent` zählt die Vorbereitung mit, Plateful rechnet den
-Fortschritt ab der ersten Schicht. Der FTPS-Datenkanal muss die TLS-Sitzung wiederverwenden. Beim
-Upload close_notify senden (sonst meldet der X1 „426“), auf die Antwort aber nur kurz warten (der P1 schickt keine).
+Findings from M0 (PLAN): the P1 only sends changes, so they are merged and `pushall` is requested
+every 5 minutes. `mc_percent` includes the preparation; Plateful counts the
+progress from the first layer. The FTPS data channel must reuse the TLS session. On
+upload send close_notify (otherwise the X1 reports "426"), but wait only briefly for the answer (the P1 sends none).
 """
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ STATUS = {"IDLE": "idle", "PREPARE": "preparing", "SLICING": "preparing", "RUNNI
           "PAUSE": "paused", "FINISH": "finished", "FAILED": "error", "INIT": "idle", "OFFLINE": "offline"}
 NOZZLE_TYPES = ("brass", "stainless_steel", "hardened_steel")
 PRINT_CANCELLED = 0x0300400C  # print_error after a cancelled print ("The task was canceled")
-# Schritt vor/zwischen dem Druck (stg_cur) → Schlüssel für die WebApp
+# Step before/between the print (stg_cur) → key for the web app
 STAGES = {1: "leveling", 2: "heating_bed", 3: "vibration", 4: "changing_filament", 6: "runout",
           7: "heating_nozzle", 8: "calibrating", 9: "scanning", 10: "inspecting", 11: "identifying_plate",
           13: "homing", 14: "cleaning", 16: "paused_user", 17: "paused_cover", 19: "calibrating",
@@ -45,7 +45,7 @@ EXTERNAL_SPOOL = 254
 def _tls() -> ssl.SSLContext:
     ctx = ssl.create_default_context()
     ctx.check_hostname = False
-    ctx.verify_mode = ssl.CERT_NONE  # selbst signiertes Zertifikat des Druckers
+    ctx.verify_mode = ssl.CERT_NONE  # the printer's self-signed certificate
     return ctx
 
 
@@ -58,8 +58,8 @@ def _merge(dst: dict, src: dict) -> None:
 
 
 def _chamber(p: dict) -> dict | None:
-    """Bauraumtemperatur. Neuere Firmware meldet sie nur noch unter device.ctc.info.temp,
-    dort gepackt: untere 16 Bit aktuell, obere 16 Bit Soll (0 = keins). Ältere unter chamber_temper."""
+    """Chamber temperature. Newer firmware only reports it under device.ctc.info.temp,
+    packed there: low 16 bits current, high 16 bits target (0 = none). Older ones under chamber_temper."""
     ctc = ((p.get("device") or {}).get("ctc") or {}).get("info") or {}
     v = ctc.get("temp")
     if isinstance(v, (int, float)) and v > 0:
@@ -130,7 +130,7 @@ class BambuAdapter(Adapter):
 
     def _on_connect(self, c, userdata, flags, rc, props=None):
         if getattr(rc, "is_failure", False) or (isinstance(rc, int) and rc != 0):
-            log.warning("Bambu %s: Anmeldung abgelehnt (%s)", self.printer["host"], rc)
+            log.warning("Bambu %s: sign-in refused (%s)", self.printer["host"], rc)
             self.connected = False
             self._wake()
             return
@@ -162,7 +162,7 @@ class BambuAdapter(Adapter):
             self.client.publish(self._topic("request"), json.dumps(payload))
 
     async def _pump(self) -> None:
-        """Änderungen aus dem MQTT-Thread höchstens zweimal pro Sekunde weitergeben."""
+        """Pass on changes from the MQTT thread at most twice per second."""
         while True:
             try:
                 await asyncio.wait_for(self._dirty.wait(), timeout=30)
@@ -178,7 +178,7 @@ class BambuAdapter(Adapter):
                                 {**empty_state(), "error": None})
             await asyncio.sleep(0.5)
 
-    # --- Zustand -----------------------------------------------------------------
+    # --- State -----------------------------------------------------------------
     def _normalize(self, p: dict) -> dict:
         st = empty_state()
         gs = p.get("gcode_state") or "IDLE"
@@ -221,7 +221,7 @@ class BambuAdapter(Adapter):
         st["temps"] = {
             "nozzle": [{"cur": round(p.get("nozzle_temper") or 0), "target": round(p.get("nozzle_target_temper") or 0)}],
             "bed": {"cur": round(p.get("bed_temper") or 0), "target": round(p.get("bed_target_temper") or 0)},
-            # P1 hat keinen Bauraumsensor und meldet trotzdem einen festen Wert
+            # P1 has no chamber sensor and still reports a fixed value
             "chamber": _chamber(p) if self._x1_like() else None,
         }
         tools = []
@@ -266,7 +266,7 @@ class BambuAdapter(Adapter):
     def _tool(index: int, label: str, tray: dict, ttype: str | None) -> dict:
         color = tray.get("tray_color")
         uuid = tray.get("tray_uuid") or ""
-        rfid = bool(uuid.strip("0"))  # Bambu-Spule mit Chip
+        rfid = bool(uuid.strip("0"))  # Bambu spool with a chip
         remain = tray.get("remain") if rfid else None
         return {
             "index": index,
@@ -285,7 +285,7 @@ class BambuAdapter(Adapter):
         }
 
     # --- Aktionen ----------------------------------------------------------------
-    # --- Zeitraffer: /timelapse auf der microSD (P1/A1: AVI, X1: MP4), Bilder in /timelapse/thumbnail ---
+    # --- Timelapse: /timelapse on the microSD (P1/A1: AVI, X1: MP4), images in /timelapse/thumbnail ---
     def _ftp_args(self) -> tuple[str, str]:
         if not self.printer.get("access_code"):
             raise PrinterError("printer_offline")
@@ -365,7 +365,7 @@ class BambuAdapter(Adapter):
         return any(k in name for k in ("X1", "H2", "P2S"))
 
     def camera(self) -> dict | None:
-        # P1/A1: JPEG-Strom auf Port 6000; X1: Videostrom RTSPS auf 322 (am Drucker „LAN Mode Liveview“ an)
+        # P1/A1: JPEG stream on port 6000; X1: RTSPS video stream on 322 ("LAN Mode Liveview" on at the printer)
         code = self.printer.get("access_code") or ""
         if self._x1_like():
             return {"kind": "rtsps", "code": code,
@@ -537,7 +537,7 @@ _MONTHS = {m: i for i, m in enumerate(("Jan", "Feb", "Mar", "Apr", "May", "Jun",
 
 
 def parse_list(lines: list[str]) -> list[dict]:
-    """Unix-LIST-Zeilen des Bambu-FTP: [{"name", "size", "dir", "modified"}]."""
+    """Unix LIST lines of the Bambu FTP: [{"name", "size", "dir", "modified"}]."""
     import datetime as dt
     out = []
     now = dt.datetime.now()
@@ -563,7 +563,7 @@ def parse_list(lines: list[str]) -> list[dict]:
 
 
 def _video_time(name: str) -> float | None:
-    """video_2026-11-28_16-47-00.avi → Unix-Zeit."""
+    """video_2026-11-28_16-47-00.avi → Unix time."""
     import datetime as dt
     m = re.search(r"(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})-(\d{2})", name)
     if not m:
@@ -633,7 +633,7 @@ def ftps_delete(host: str, code: str, paths: list[str]) -> None:
 
 
 async def probe(host: str, serial: str, code: str, timeout: float = 8) -> dict:
-    """Zugang prüfen: MQTT-Anmeldung und eine Antwort auf pushall. Wirft PrinterError."""
+    """Check access: MQTT sign-in and an answer to pushall. Raises PrinterError."""
     done = threading.Event()
     result: dict = {}
 

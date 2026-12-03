@@ -1,19 +1,19 @@
-// Plateful-App: eine schlanke Hülle um die Plateful-WebApp auf dem eigenen Server.
-// Beim ersten Start fragt die Startseite (src/index.html) nach der Server-Adresse, danach öffnet
-// die App direkt den Server. Am Desktop führt „Server wechseln …“ (Mac: Menü Plateful, sonst Menü Server) zurück zur Adresswahl,
-// in der WebApp selbst „Mehr → Über Plateful → Server wechseln“.
+// Plateful app: a thin shell around the Plateful web app on your own server.
+// On first start the start page (src/index.html) asks for the server address, after that
+// the app opens the server directly. On desktop, "Change server …" (Mac: Plateful menu, otherwise Server menu) goes back to the address,
+// in the web app itself "More → About Plateful → Change server".
 //
-// macOS: Die App meldet sich für die Slicer-Knöpfe von MakerWorld und Printables an (bambustudioopen://,
+// macOS: the app registers for the slicer buttons of MakerWorld and Printables (bambustudioopen://,
 // prusaslicer://, orcaslicer://, siehe Info.plist). Ein solcher Link geht an die Startseite (?open=…),
-// die ihn an „Öffnen per Link“ der WebApp weiterreicht. Ob die Knöpfe Plateful oder den installierten
-// Slicer öffnen, stellt der Menüpunkt „Plateful → Slicer-Knöpfe öffnen Plateful“ ein.
+// which passes it on to "Open from link" in the web app. Whether the buttons open Plateful or the installed
+// slicer is set by the menu item "Plateful → Slicer Buttons Open Plateful".
 
 #[cfg(desktop)]
 mod local;
 #[cfg(desktop)]
 mod orca;
 
-/// Adresse der eingebauten Startseite je Plattform
+/// Address of the built-in start page per platform
 #[cfg(desktop)]
 fn start_page(query: &str) -> Option<tauri::Url> {
     let base = if cfg!(windows) { "http://tauri.localhost" } else { "tauri://localhost" };
@@ -44,15 +44,15 @@ fn setup_menu(app: &tauri::App) -> tauri::Result<()> {
         #[cfg(target_os = "macos")]
         if event.id() == "slicer-links" {
             mac::set_default(!mac::is_default());
-            // Häkchen zeigt den tatsächlichen Stand, auch wenn macOS die Änderung ablehnt
+            // the check mark shows the actual state, even if macOS refuses the change
             let _ = links.set_checked(mac::is_default());
         }
     });
     Ok(())
 }
 
-/// Menüleiste am Mac, in der Sprache des Systems (Deutsch oder Englisch). „Server wechseln“ und der Schalter
-/// für die Slicer-Knöpfe stehen im App-Menü „Plateful“.
+/// Menu bar on the Mac, in the system language (German or English). "Change server" and the switch
+/// for the slicer buttons are in the "Plateful" app menu.
 #[cfg(target_os = "macos")]
 fn mac_menu(app: &tauri::App) -> tauri::Result<tauri::menu::CheckMenuItem<tauri::Wry>> {
     use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem as P, Submenu};
@@ -107,14 +107,14 @@ fn mac_menu(app: &tauri::App) -> tauri::Result<tauri::menu::CheckMenuItem<tauri:
     Ok(links)
 }
 
-/// Slicer-Link, der noch an die Startseite muss. Beim Kaltstart kommt der Link, bevor das Fenster seine
-/// erste Seite geladen hat (die würde ihn überschreiben); dann geht er nach dem ersten Laden weiter.
+/// Slicer link that still has to go to the start page. On a cold start the link arrives before the window has
+/// loaded its first page (which would overwrite it); then it goes on after the first load.
 #[cfg(target_os = "macos")]
 static PENDING: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 #[cfg(target_os = "macos")]
 static LOADED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Slicer-Link merken und, wenn das Fenster schon eine Seite geladen hat, gleich weitergeben
+/// Remember the slicer link and pass it on right away if the window has already loaded a page
 #[cfg(target_os = "macos")]
 fn open_slicer_link<R: tauri::Runtime>(app: &tauri::AppHandle<R>, link: &str) {
     use tauri::Manager;
@@ -135,7 +135,7 @@ fn open_slicer_link<R: tauri::Runtime>(app: &tauri::AppHandle<R>, link: &str) {
     }
 }
 
-/// Gemerkten Link an die Startseite geben (?open=…), die ihn an den Server weiterreicht
+/// Pass the remembered link to the start page (?open=…), which hands it on to the server
 #[cfg(target_os = "macos")]
 fn deliver<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
     let link = PENDING.lock().ok().and_then(|mut p| p.take());
@@ -144,7 +144,7 @@ fn deliver<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
     }
 }
 
-/// Prozent-Kodierung für einen Query-Wert
+/// Percent-encoding for a query value
 #[cfg(target_os = "macos")]
 fn encode(s: &str) -> String {
     let mut out = String::with_capacity(s.len() * 3);
@@ -157,7 +157,7 @@ fn encode(s: &str) -> String {
     out
 }
 
-/// macOS: welche App die Slicer-Links öffnet (Launch Services), Sprache des Systems
+/// macOS: which app opens the slicer links (Launch Services), system language
 #[cfg(target_os = "macos")]
 mod mac {
     use std::ffi::{c_char, c_void, CString};
@@ -188,7 +188,7 @@ mod mac {
         fn CFLocaleCopyPreferredLanguages() -> CFTypeRef;
     }
 
-    /// CF-Objekt, das wir besitzen (Create/Copy) und beim Verlassen freigeben
+    /// CF object we own (Create/Copy) and release when it goes out of scope
     struct Owned(CFTypeRef);
     impl Drop for Owned {
         fn drop(&mut self) {
@@ -227,7 +227,7 @@ mod mac {
         string(h.0)
     }
 
-    /// Andere Apps für das Schema (z. B. Bambu Studio), ohne Plateful
+    /// Other apps for the scheme (e.g. Bambu Studio), without Plateful
     fn others(scheme: &str) -> Vec<String> {
         let s = cf(scheme);
         let arr = Owned(unsafe { LSCopyAllHandlersForURLScheme(s.0) });
@@ -240,7 +240,7 @@ mod mac {
             .collect()
     }
 
-    /// Ist Deutsch die bevorzugte Sprache des Systems?
+    /// Is German the preferred system language?
     pub fn prefers_german() -> bool {
         let arr = Owned(unsafe { CFLocaleCopyPreferredLanguages() });
         if arr.0.is_null() || unsafe { CFArrayGetCount(arr.0) } == 0 {
@@ -249,12 +249,12 @@ mod mac {
         string(unsafe { CFArrayGetValueAtIndex(arr.0, 0) }).is_some_and(|l| l.to_ascii_lowercase().starts_with("de"))
     }
 
-    /// Öffnen die Knöpfe von MakerWorld (bambustudioopen://) Plateful?
+    /// Do the MakerWorld buttons (bambustudioopen://) open Plateful?
     pub fn is_default() -> bool {
         handler(SCHEMES[0]).is_some_and(|h| h.eq_ignore_ascii_case(&me()))
     }
 
-    /// Plateful für alle Slicer-Links festlegen oder sie dem installierten Slicer zurückgeben
+    /// Make Plateful the handler for all slicer links or give them back to the installed slicer
     pub fn set_default(mine: bool) {
         for scheme in SCHEMES {
             let target = if mine { Some(me()) } else { others(scheme).into_iter().next() };
@@ -283,7 +283,7 @@ pub fn run() {
             {
                 use tauri::webview::PageLoadEvent;
                 use tauri::Manager;
-                // Schon beim Beginn des Ladens: die Startseite springt sonst sofort zum Server weiter
+                // As soon as loading starts: otherwise the start page jumps straight on to the server
                 if let Some(window) = _webview.app_handle().get_webview_window("main") {
                     deliver(&window);
                 }
@@ -298,7 +298,7 @@ pub fn run() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("Plateful konnte nicht starten");
+        .expect("Plateful could not start");
     app.run(|_handle, _event| {
         #[cfg(desktop)]
         if let tauri::RunEvent::Exit = &_event {

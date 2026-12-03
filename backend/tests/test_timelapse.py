@@ -1,4 +1,4 @@
-"""Zeitraffer: Liste, bereitstellen (laden, AVI umwandeln), Video, Vorschaubild, löschen."""
+"""Timelapse: list, prepare (download, convert AVI), video, preview image, delete."""
 import shutil
 import subprocess
 import time
@@ -56,7 +56,7 @@ def _wait_ready(client, pid, name):
         if r["status"] in ("ready", "failed"):
             return r
         time.sleep(0.05)
-    raise AssertionError("nicht fertig")
+    raise AssertionError("not ready")
 
 
 def test_mp4_list_prepare_video_delete(client, printer):
@@ -82,7 +82,7 @@ def test_unknown_name(client, printer):
     assert client.post(f"/api/printers/{printer}/timelapses/prepare", params={"name": "nope.mp4"}).status_code == 404
 
 
-@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg fehlt")
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg missing")
 def test_avi_is_converted(client, printer, tmp_path):
     avi = tmp_path / "in.avi"
     subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=64x48:rate=5", "-t", "1",

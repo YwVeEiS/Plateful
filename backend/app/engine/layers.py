@@ -1,19 +1,19 @@
-"""Schichtvorschau: G-Code → kompakte Binärdatei mit den gedruckten Strecken je Schicht.
+"""Layer preview: G-code → compact binary file with the printed segments per layer.
 
-Format (little endian), damit die WebApp es ohne Umrechnung in Three.js-Puffer legen kann:
+Format (little endian), so the web app can put it into Three.js buffers without conversion:
 
     4 Byte   "PLL2"
-    uint32   Anzahl Schichten L
-    uint32   Anzahl Strecken N
-    L ×      float32 z, uint32 erste Strecke dieser Schicht
+    uint32   number of layers L
+    uint32   number of segments N
+    L ×      float32 z, uint32 first segment of this layer
     N × 4    int16 x0, y0, x1, y1 in 1/100 mm
     N        uint8 Art (TYPES)
-    N        uint8 Werkzeug (Filament-Index)
-    uint8    Anzahl Farben C, dann C × RGB (aus `filament_colour` im G-Code, Index = Werkzeug)
+    N        uint8 tool (filament index)
+    uint8    number of colours C, then C × RGB (from `filament_colour` in the G-code, index = tool)
 
-Nur Druckbewegungen innerhalb von Schichten (ohne Start- und End-G-Code, ohne Leerfahrten).
-Versteht die Markierungen von Orca (`;LAYER_CHANGE`, `;Z:`, `;TYPE:`) und Bambu
-(`; CHANGE_LAYER`, `; Z_HEIGHT:`, `; FEATURE:`), Bögen G2/G3 werden in kurze Strecken zerlegt.
+Only print moves within layers (without start and end G-code, without travel moves).
+Understands the markers of Orca (`;LAYER_CHANGE`, `;Z:`, `;TYPE:`) and Bambu
+(`; CHANGE_LAYER`, `; Z_HEIGHT:`, `; FEATURE:`); arcs G2/G3 are split into short segments.
 """
 from __future__ import annotations
 
@@ -37,8 +37,8 @@ _WORD = re.compile(r"([A-Z])([-+]?\d*\.?\d+)")
 _ARC_STEP = math.radians(12)
 MAGIC = b"PLL2"
 _LIMIT = 327.0  # int16 in 1/100 mm
-_MIN_SEG = 0.3     # mm: kürzere Stücke werden mit dem nächsten zusammengelegt
-_STRAIGHT = 0.01   # mm Abweichung je mm: gilt als gerade weiter
+_MIN_SEG = 0.3     # mm: shorter pieces are merged with the next one
+_STRAIGHT = 0.01   # mm deviation per mm: counts as straight on
 
 
 def _type_index(name: str) -> int | None:
@@ -76,7 +76,7 @@ def parse(path: Path) -> bytes:
         ln = math.hypot(dx, dy)
         if ln == 0:
             return
-        # Fortsetzung derselben Linie: gerade weiter oder das letzte Stück ist sehr kurz → verlängern
+        # continuation of the same line: straight on, or the last piece is very short → extend
         if (last["end"] == (x0, y0, kind, t, len(layers_start)) and len(kinds) > 0
                 and (last["len"] < _MIN_SEG or abs(last["dir"][0] * dy - last["dir"][1] * dx) < _STRAIGHT)):
             sx, sy = coords[-4] / 100, coords[-3] / 100
@@ -139,7 +139,7 @@ def parse(path: Path) -> bytes:
                         r = math.hypot(x - cx, y - cy)
                         a0 = math.atan2(y - cy, x - cx)
                         a1 = math.atan2(ny - cy, nx - cx)
-                        if cmd == "G2":  # im Uhrzeigersinn
+                        if cmd == "G2":  # clockwise
                             sweep = a0 - a1
                             if sweep <= 1e-9:
                                 sweep += 2 * math.pi
@@ -176,14 +176,14 @@ def parse(path: Path) -> bytes:
                     z = w["Z"]
             elif cmd[0] == "T" and cmd[1:].isdigit():
                 n = int(cmd[1:])
-                if n < 64:  # T1000, T255 … sind bei Bambu keine Werkzeuge
+                if n < 64:  # T1000, T255 … are not tools on Bambu
                     tool = n
             elif cmd == "M620":
                 m = re.match(r"M620\s+S(\d+)A", line)
                 if m and int(m.group(1)) < 64:
                     tool = int(m.group(1))
 
-    # Leere Schichten am Ende (End-G-Code) weglassen
+    # drop empty layers at the end (end G-code)
     while layers_start and layers_start[-1] >= len(kinds):
         layers_start.pop()
         layers_z.pop()

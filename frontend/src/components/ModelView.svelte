@@ -1,13 +1,13 @@
 <script>
-  // 3D-Vorschau eines Modells auf der Druckplatte (Three.js, erst bei Bedarf geladen).
-  // Drehen mit Finger/Maus, zoomen mit zwei Fingern/Rad. snapshot() liefert ein Vorschaubild für den Drucker.
+  // 3D preview of a model on the build plate (Three.js, loaded only when needed).
+  // Rotate with finger/mouse, zoom with two fingers/wheel. snapshot() returns a preview image for the printer.
   import { onMount } from 'svelte';
   import { t } from '../lib/i18n.svelte.js';
   import { bedFront } from '../lib/bedFront.js';
 
-  // sceneUrl: Objekte der Platte (GET /api/files/{id}/scene); editing: Bearbeiten in 3D (lib/editor.js),
-  // edit: Bearbeitung, die beim Laden wiederhergestellt wird; onedit({edit, outside, info}) meldet Änderungen.
-  // painting: Malen (lib/painter.js), paint: Malerei zum Wiederherstellen, onpaint({paint, version, colors, canUndo}).
+  // sceneUrl: objects of the plate (GET /api/files/{id}/scene); editing: edit in 3D (lib/editor.js),
+  // edit: edit restored when loading; onedit({edit, outside, info}) reports changes.
+  // painting: paint (lib/painter.js), paint: painting to restore, onpaint({paint, version, colors, canUndo}).
   let {
     url, ext, bed = 256, colors = [], fallback = '', sceneUrl = '', editing = false, edit = null,
     painting = false, paint = null, onready, onfail, onedit, onpaint,
@@ -22,7 +22,7 @@
     return api?.snapshot(size) ?? null;
   }
 
-  // Befehl an den Editor: rotate(axis, deg), scale(%), moveTo(x, y), arrange(), duplicate(n), remove(), reset(), setMode(m)
+  // command to the editor: rotate(axis, deg), scale(%), moveTo(x, y), arrange(), duplicate(n), remove(), reset(), setMode(m)
   export function act(name, ...args) {
     return api?.editor?.[name]?.(...args);
   }
@@ -31,7 +31,7 @@
     return !!api?.editor;
   }
 
-  // Befehl an den Mal-Kern: setLayer, setTool, setState, setRadius, undo, clear
+  // command to the paint core: setLayer, setTool, setState, setRadius, undo, clear
   export function paintAct(name, ...args) {
     return api?.painter?.[name]?.(...args);
   }
@@ -40,7 +40,7 @@
     return !!api?.painter?.available;
   }
 
-  /** Schneiden: gewähltes Objekt bei Höhe z (mm über seiner Unterseite) teilen → {lower, upper, rings, open} */
+  /** Cut: split the chosen object at height z (mm above its bottom) → {lower, upper, rings, open} */
   export async function cut(z) {
     const obj = api?.editor?.cutObject();
     if (!obj) return null;
@@ -121,17 +121,17 @@
       obj.traverse((m) => m.isMesh && (m.material = material(colors[0])));
       return obj;
     }
-    // Zuerst der eigene Leser: kennt Bambu-/Orca-Projekte (Netze in 3D/Objects, Filament je Objekt)
-    // und liefert die Netze so, dass man darauf malen kann. Sonst der Three.js-Loader (z. B. Farbgruppen).
+    // our own reader first: knows Bambu/Orca projects (meshes in 3D/Objects, filament per object)
+    // and returns the meshes so they can be painted on. Otherwise the Three.js loader (e.g. colour groups).
     try {
       const { parse3mf } = await import('../lib/threemf.js');
       return parse3mf(THREE, buf, (ext) => material(colors[ext - 1] ?? colors[0]));
     } catch (e) {
-      console.info('3MF über den Three.js-Loader', e?.message);
+      console.info('3MF through the Three.js loader', e?.message);
     }
     const { ThreeMFLoader } = await import('three/examples/jsm/loaders/3MFLoader.js');
     const obj = new ThreeMFLoader().parse(buf);
-    // Ohne eigene Farben im 3MF: Farbe 1 des Projekts
+    // without own colours in the 3MF: colour 1 of the project
     let n = 0;
     obj.traverse((m) => {
       if (!m.isMesh) return;
@@ -148,7 +148,7 @@
     return obj;
   }
 
-  // Vorlagen je Quelle (ohne eigene Lage) und Startlage in Bettkoordinaten
+  // templates per source (without own placement) and start placement in bed coordinates
   function sourcesFor(THREE, object, sceneInfo, fromM12) {
     if (ext !== '.3mf') {
       const b = new THREE.Box3().setFromObject(object, true);
@@ -163,7 +163,7 @@
     if (!sceneInfo?.items?.length || kids.length !== sceneInfo.item_count) return null;
     const sources = [];
     const initial = [];
-    // Projekt für ein anderes Bett (X1 auf dem U1): relativ zur Bettmitte gleich legen, wie beim Slicen
+    // project for another bed (X1 on the U1): place it the same relative to the bed centre, as when slicing
     // (engine/scene.py rebase_project)
     const [bw, bd] = sceneInfo.bed_known && sceneInfo.bed ? sceneInfo.bed : [bed, bed];
     const dx = (bed - bw) / 2;
@@ -190,7 +190,7 @@
     box.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    // Druckdateien sind Z-oben, Three.js ist Y-oben; root = Bettkoordinaten (0/0 vorne links)
+    // print files are Z-up, Three.js is Y-up; root = bed coordinates (0/0 front left)
     const root = new THREE.Group();
     root.rotation.x = -Math.PI / 2;
     scene.add(root);
@@ -210,7 +210,7 @@
         onchange: (e) => onedit?.(e),
       });
       if (edit?.length) editor.restore(edit);
-      // Malen: STL/OBJ und 3MF über den eigenen Leser (Netz und Dreiecksreihenfolge wie in der Datei)
+      // painting: STL/OBJ and 3MF through our own reader (mesh and triangle order as in the file)
       {
         painter = createPainter(THREE, {
           sources: placed.sources, objects: () => editor.objects(), camera, dom: renderer.domElement, controls, root,
@@ -223,7 +223,7 @@
         } else if (paint?.length) painter.restore(paint);
       }
     } else {
-      // unbekannte Struktur: nur anzeigen, mittig aufs Bett
+      // unknown structure: only display it, centred on the bed
       root.add(object);
       root.updateMatrixWorld(true);
       const bb0 = new THREE.Box3().setFromObject(root);
@@ -241,7 +241,7 @@
     let radius = Math.max(size.x, size.y, size.z, 20) * 0.75;
     const target = bb.getCenter(new THREE.Vector3());
 
-    // Druckplatte
+    // build plate
     const css = getComputedStyle(box);
     const plateColor = css.getPropertyValue('--plate').trim() || '#3a3d42';
     const lineColor = css.getPropertyValue('--plate-line').trim() || '#565a61';
@@ -334,7 +334,7 @@
         frameAll(on);
       },
       snapshot(px) {
-        // feste Ansicht ohne Platte, transparenter Hintergrund
+        // fixed view without a plate, transparent background
         const keep = { pos: camera.position.clone(), aspect: camera.aspect, w: box.clientWidth, h: box.clientHeight };
         plate.visible = false;
         grid.visible = false;

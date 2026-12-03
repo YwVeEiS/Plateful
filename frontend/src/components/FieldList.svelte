@@ -1,6 +1,6 @@
 <script>
-  // Felder nach Gruppen (Advanced-Einstellungen, Profil-Editor). Zeigt den Wert aus `defaults`, solange er
-  // nicht in `values` geändert ist; `onset(key, value)` meldet jede Änderung (null = zurück auf den Standard).
+  // Fields by group (advanced settings, profile editor). Shows the value from `defaults` as long as it
+  // isn't changed in `values`; `onset(key, value)` reports every change (null = back to the default).
   import List from './List.svelte';
   import Switch from './Switch.svelte';
   import Icon from './Icon.svelte';

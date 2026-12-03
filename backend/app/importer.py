@@ -1,13 +1,13 @@
-"""Öffnen per Link: Modell von Printables, MakerWorld oder einem direkten Link laden und in die Bibliothek legen.
+"""Open from link: load a model from Printables, MakerWorld or a direct link and put it into the library.
 
-Ablauf: `resolve` erkennt die Seite und liefert Titel, Bild und die ladbaren Dateien, `fetch` lädt eine davon.
-ZIP-Pakete mit mehreren Modellen werden kurz aufgehoben (`imports/`), die Auswahl kommt mit einem zweiten `fetch`.
+Flow: `resolve` recognises the site and returns title, image and the downloadable files, `fetch` loads one of them.
+ZIP packages with several models are kept briefly (`imports/`), the choice comes with a second `fetch`.
 
-- Printables: öffentliche GraphQL-API, ohne Anmeldung.
-- MakerWorld: Modelldaten ohne Anmeldung, der Download braucht den Token des eigenen Bambu-Kontos
-  (je Konto in `user_secrets`, wird nie zurückgegeben). Ohne Token: im Browser laden und ablegen.
-- Thingiverse: Seite und API hinter einer Cloudflare-Prüfung, nur Hinweis zum Laden im Browser.
-- Direkte Links auf .stl/.3mf/.obj/.zip. Keine Adressen im Heimnetz oder auf dem Server selbst.
+- Printables: public GraphQL API, no sign-in.
+- MakerWorld: model data without sign-in, the download needs the token of your own Bambu account
+  (per account in `user_secrets`, never returned). Without a token: download in the browser and drop it in.
+- Thingiverse: site and API behind a Cloudflare check, only a hint to download in the browser.
+- Direct links to .stl/.3mf/.obj/.zip. No addresses in the home network or on the server itself.
 """
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ from .printing import store_model
 log = logging.getLogger("plateful.importer")
 router = APIRouter(prefix="/api/import", tags=["import"])
 
-UA = "Plateful (3D-Druck im Heimnetz)"
+UA = "Plateful (home 3D printing)"
 TIMEOUT = httpx.Timeout(30.0, connect=10.0)
 PACK_KEEP = 3600
 MAX_ENTRIES = 200
@@ -68,7 +68,7 @@ def _fail(e: ImportError_) -> HTTPException:
     return HTTPException(e.status, {"code": e.code, **e.extra})
 
 
-# --- Geheimnisse je Konto (MakerWorld-Token) ----------------------------------------------
+# --- Secrets per account (MakerWorld token) ----------------------------------------------
 
 def get_secret(conn, user_id: int, key: str) -> str | None:
     r = row(conn.execute("SELECT value FROM user_secrets WHERE user_id = ? AND key = ?", (user_id, key)))
@@ -84,10 +84,10 @@ def set_secret(conn, user_id: int, key: str, value: str | None) -> None:
         conn.execute("DELETE FROM user_secrets WHERE user_id = ? AND key = ?", (user_id, key))
 
 
-# --- Netz ---------------------------------------------------------------------------------
+# --- Network ---------------------------------------------------------------------------------
 
 def _public_host(host: str) -> bool:
-    """Nur Adressen im Internet: nichts im Heimnetz, nichts auf dem Server selbst."""
+    """Only addresses on the internet: nothing in the home network, nothing on the server itself."""
     try:
         infos = socket.getaddrinfo(host, None)
     except OSError:
@@ -123,7 +123,7 @@ async def _get_json(client: httpx.AsyncClient, method: str, url: str, **kw) -> d
 
 
 def _hint_name(url: str) -> str:
-    """Dateiname aus „#name=…“ (so gibt die Mac-App den Namen aus Slicer-Links weiter), nur mit Modell-Endung."""
+    """File name from "#name=…" (that's how the Mac app passes the name from slicer links), only with a model extension."""
     m = re.search(r"(?:^|&)name=([^&]+)", urlparse(url).fragment)
     if not m:
         return ""
@@ -139,8 +139,8 @@ def _filename(resp: httpx.Response, url: str) -> str:
 
 
 async def _download(client: httpx.AsyncClient, url: str, dest: Path, headers: dict | None = None) -> str:
-    """Lädt url nach dest (Grenze MAX_UPLOAD_MB), folgt Weiterleitungen selbst und prüft jedes Ziel.
-    Gibt den Dateinamen zurück."""
+    """Downloads url to dest (limit MAX_UPLOAD_MB), follows redirects itself and checks every target.
+    Returns the file name."""
     limit = config.MAX_UPLOAD_MB * 1024 * 1024
     for _ in range(6):
         await _check_url(url)
@@ -148,7 +148,7 @@ async def _download(client: httpx.AsyncClient, url: str, dest: Path, headers: di
             async with client.stream("GET", url, headers=headers or {}) as r:
                 if r.status_code in (301, 302, 303, 307, 308) and r.headers.get("location"):
                     url = urljoin(url, r.headers["location"])
-                    headers = None  # Zugangsdaten nie an eine andere Adresse weitergeben
+                    headers = None  # never pass credentials on to another address
                     continue
                 if r.status_code in (401, 403):
                     raise ImportError_("link_forbidden", 502, status=r.status_code)
@@ -169,7 +169,7 @@ async def _download(client: httpx.AsyncClient, url: str, dest: Path, headers: di
     raise ImportError_("link_unreachable", 502)
 
 
-# --- Seiten erkennen ----------------------------------------------------------------------
+# --- Recognise sites ----------------------------------------------------------------------
 
 def _wanted(name: str) -> bool:
     ext = Path(name).suffix.lower()
@@ -234,7 +234,7 @@ async def resolve_url(url: str, has_mw_token: bool) -> dict:
             if not m:
                 raise ImportError_("link_no_model")
             out = await _makerworld(client, m.group(1), has_mw_token, url)
-            # Profil aus dem Link (#profileId-123) nach vorn
+            # profile from the link (#profileId-123) to the front
             pm = re.search(r"profileId-(\d+)", u.fragment or "")
             if pm and out["files"]:
                 out["files"].sort(key=lambda f: f.get("profile") != pm.group(1))
@@ -251,7 +251,7 @@ async def resolve_url(url: str, has_mw_token: bool) -> dict:
     return out
 
 
-# --- Laden --------------------------------------------------------------------------------
+# --- Download --------------------------------------------------------------------------------
 
 def _imports_dir() -> Path:
     d = config.DATA_DIR / "imports"
@@ -322,7 +322,7 @@ async def _fetch_source(ref: str, url: str, token: str | None, dest: Path) -> st
             _, pid, fid, kind = (ref.split(":") + ["", "", "", ""])[:4]
             if not (pid.isdigit() and fid.isdigit() and kind in ("stl", "other")):
                 raise ImportError_("link_invalid")
-            # Werte oben geprüft (Ziffern, feste Art), deshalb direkt im Text
+            # values checked above (digits, fixed kind), so directly in the text
             q = (f'mutation {{ getDownloadLink(id: "{fid}", printId: "{pid}", fileType: {kind}, '
                  f'source: model_detail) {{ ok output {{ link }} }} }}')
             d = await _get_json(client, "POST", PRINTABLES_API, json={"query": q})
@@ -362,7 +362,7 @@ async def _fetch_source(ref: str, url: str, token: str | None, dest: Path) -> st
 
 
 async def _finish(conn, user: dict, tmp: Path, name: str) -> dict:
-    """Geladene Datei auswerten: Modell → {file}; ZIP mit einem Modell → {file}; mit mehreren → {pack, entries}."""
+    """Evaluate a downloaded file: model → {file}; ZIP with one model → {file}; with several → {pack, entries}."""
     work = _imports_dir()
     if Path(name).suffix.lower() in MODEL_EXT:
         return {"file": await store_model(conn, user, tmp, name)}
@@ -424,7 +424,7 @@ async def search_printables(q: str, order: str = "best", offset: int = 0, limit:
 
 @router.get("/search")
 async def search(q: str, order: str = "best", offset: int = 0, user: dict = Depends(current_user)):
-    """Modelle auf Printables suchen (öffentliche API, ohne Anmeldung)."""
+    """Search models on Printables (public API, no sign-in)."""
     q = q.strip()[:200]
     if not q:
         raise HTTPException(400, {"code": "search_empty"})
@@ -443,7 +443,7 @@ class FetchIn(BaseModel):
 
 @router.post("/fetch")
 async def fetch(body: FetchIn, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
-    """Lädt eine Datei. Modell → {file}. ZIP mit mehreren Modellen → {pack, entries}, dann erneut mit pack + entry."""
+    """Downloads a file. Model → {file}. ZIP with several models → {pack, entries}, then again with pack + entry."""
     _cleanup_packs()
     work = _imports_dir()
     try:
@@ -476,7 +476,7 @@ async def fetch(body: FetchIn, user: dict = Depends(current_user), conn: sqlite3
 @router.post("/upload")
 async def upload_pack(file: UploadFile = File(...), user: dict = Depends(current_user),
                       conn: sqlite3.Connection = Depends(get_db)):
-    """ZIP ablegen (z. B. von Thingiverse im Browser geladen): wie ein geladenes Paket behandeln."""
+    """Drop a ZIP (e.g. downloaded from Thingiverse in the browser): treat it like a downloaded package."""
     _cleanup_packs()
     name = Path(file.filename or "paket.zip").name[:200]
     if Path(name).suffix.lower() != ".zip":
@@ -513,7 +513,7 @@ class TokenIn(BaseModel):
 
 @router.put("/accounts/makerworld")
 async def set_makerworld(body: TokenIn, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
-    """Token des eigenen Bambu-Kontos hinterlegen (leer = entfernen). Wird vorher bei Bambu geprüft."""
+    """Store the token of your own Bambu account (empty = remove). Checked with Bambu first."""
     token = body.token.strip()
     if token.lower().startswith("bearer "):
         token = token[7:].strip()

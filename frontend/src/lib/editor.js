@@ -1,11 +1,11 @@
-// Bearbeiten in 3D: Objekte auf der Platte auswählen, verschieben, drehen, skalieren, auf eine Fläche legen,
-// anordnen, vervielfältigen. Alles in Bettkoordinaten (mm, Z oben, 0/0 = vordere linke Ecke) innerhalb von `root`.
-// Ergebnis für das Backend: [{src, m: [12 Zahlen, 3MF-Transformation]}] (siehe backend/app/engine/scene.py).
+// Editing in 3D: select, move, rotate, scale objects on the plate, lay them on a face,
+// arrange, duplicate. Everything in bed coordinates (mm, Z up, 0/0 = front left corner) inside `root`.
+// Result for the backend: [{src, m: [12 numbers, 3MF transform]}] (see backend/app/engine/scene.py).
 
-const GAP = 6; // mm Abstand beim Anordnen
+const GAP = 6; // mm gap when arranging
 const MARGIN = 4;
-const MAX_PER_PLATE = 100; // wie MAX_ITEMS im Backend
-const MAX_PLATES = 51; // Platte 1 + 50 weitere
+const MAX_PER_PLATE = 100; // like MAX_ITEMS in the backend
+const MAX_PLATES = 51; // plate 1 + 50 more
 
 export function toM12(m) {
   const e = m.elements;
@@ -19,7 +19,7 @@ export function fromM12(THREE, a) {
 import { payload, partGeometry, partMaterial, partsKey, maxExtruder, MAX_PARTS, MAX_RANGES } from './parts.js';
 
 export function createEditor(THREE, { root, bed, camera, dom, controls, sources, initial, accent, onchange }) {
-  // sources: [{src, object}] Vorlagen ohne eigene Lage; initial: [{src, m: Matrix4}]
+  // sources: [{src, object}] templates without own placement; initial: [{src, m: Matrix4}]
   const tmpl = new Map(sources.map((s) => [s.src, s.object]));
   const ray = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
@@ -27,14 +27,14 @@ export function createEditor(THREE, { root, bed, camera, dom, controls, sources,
   let selected = -1;
   let enabled = false;
   let mode = 'move'; // move | flat
-  let extra; // nur gesetzt, wenn sich die weiteren Platten (viele Kopien) geändert haben
+  let extra; // only set when the further plates (many copies) have changed
   const startKey = JSON.stringify(initial.map((i) => [i.src, toM12(i.m)]));
 
   const helper = new THREE.Box3Helper(new THREE.Box3(), new THREE.Color(accent || '#34c759'));
   helper.visible = false;
   root.add(helper);
 
-  // Schnittebene (Schneiden): halbdurchsichtige Fläche über dem gewählten Objekt
+  // cutting plane (cut): semi-transparent face above the chosen object
   const cutPlane = new THREE.Mesh(
     new THREE.PlaneGeometry(1, 1),
     new THREE.MeshBasicMaterial({ color: new THREE.Color(accent || '#34c759'), transparent: true, opacity: 0.35,
@@ -44,9 +44,9 @@ export function createEditor(THREE, { root, bed, camera, dom, controls, sources,
   cutPlane.renderOrder = 2;
   root.add(cutPlane);
 
-  // Teile je Quelle (lib/parts.js); Vorschau als eigene Gruppe je Objekt, die dessen Lage folgt
+  // parts per source (lib/parts.js); preview as a group of its own per object that follows its placement
   const partsMap = new Map(); // src → {parts: [...], ranges: [...]}
-  const ghostGeo = new Map(); // src → [BufferGeometry je Teil]
+  const ghostGeo = new Map(); // src → [BufferGeometry per part]
   const ghostMat = {};
   const ghostVer = new Map();
 
@@ -117,7 +117,7 @@ export function createEditor(THREE, { root, bed, camera, dom, controls, sources,
   }
   load(initial);
 
-  // Box im Bett-Koordinatensystem (root ist nur gedreht/verschoben, Achsen bleiben achsparallel)
+  // box in the bed coordinate system (root is only rotated/moved, axes stay axis-aligned)
   const inv = new THREE.Matrix4();
   function box(it) {
     it.obj.updateMatrixWorld(true);
@@ -143,7 +143,7 @@ export function createEditor(THREE, { root, bed, camera, dom, controls, sources,
     if (Math.abs(b.min.z) > 1e-4) premul(it, new THREE.Matrix4().makeTranslation(0, 0, -b.min.z));
   }
 
-  // um die Mitte (unten) drehen/skalieren
+  // rotate/scale around the (bottom) centre
   function around(it, mat) {
     const b = box(it);
     const c = b.getCenter(new THREE.Vector3());
@@ -182,7 +182,7 @@ export function createEditor(THREE, { root, bed, camera, dom, controls, sources,
     onchange?.(out);
   }
 
-  // Raster für viele Kopien: Matrizen für die ersten n Plätze, Block mittig auf dem Bett
+  // grid for many copies: matrices for the first n spots, block centred on the bed
   function grid(base, b, cols, n) {
     const w = b.max.x - b.min.x;
     const d = b.max.y - b.min.y;
@@ -227,14 +227,14 @@ export function createEditor(THREE, { root, bed, camera, dom, controls, sources,
     };
   }
 
-  // --- Zeiger: auswählen, ziehen, Fläche wählen ---
+  // --- Pointer: select, drag, pick a face ---
   function hit(e) {
     const r = dom.getBoundingClientRect();
     ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     ray.setFromCamera(ndc, camera);
     const hits = ray.intersectObjects(items.map((i) => i.obj), true);
     if (!hits.length) {
-      // daneben oder durch ein Loch: innerhalb der Box des gewählten Objekts zählt auch
+      // next to it or through a hole: inside the box of the chosen object counts too
       if (selected >= 0 && items[selected]) {
         const wb = box(items[selected]).applyMatrix4(root.matrixWorld);
         if (ray.ray.intersectsBox(wb)) return { index: selected, hit: {} };
@@ -355,7 +355,7 @@ export function createEditor(THREE, { root, bed, camera, dom, controls, sources,
       around(it, new THREE.Matrix4().makeScale(f, f, f));
       emit();
     },
-    // nur eine Achse (Bett-Achsen x/y/z) auf mm bringen, die anderen bleiben
+    // bring only one axis (bed axes x/y/z) to mm, the others stay
     resize(axis, mm) {
       const it = items[selected] ?? (items.length === 1 ? items[0] : null);
       if (!it || !(mm > 0)) return;
@@ -376,7 +376,7 @@ export function createEditor(THREE, { root, bed, camera, dom, controls, sources,
       emit();
     },
     arrange() {
-      // Regale: größte zuerst, Reihen von links nach rechts, dann alles mittig aufs Bett
+      // shelves: largest first, rows from left to right, then everything centred on the bed
       const list = items.map((it) => ({ it, b: box(it) })).sort((p, q) => (q.b.max.y - q.b.min.y) - (p.b.max.y - p.b.min.y));
       let x = 0;
       let y = 0;
@@ -405,7 +405,7 @@ export function createEditor(THREE, { root, bed, camera, dom, controls, sources,
       emit();
     },
     center() {
-      // alle Objekte gemeinsam mittig aufs Bett, Abstände bleiben
+      // all objects centred on the bed together, the gaps stay
       if (!items.length) return;
       const all = items.map(box);
       const x0 = Math.min(...all.map((b) => b.min.x));
@@ -439,8 +439,8 @@ export function createEditor(THREE, { root, bed, camera, dom, controls, sources,
       }
       emit();
     },
-    // n Kopien des gewählten (bzw. einzigen) Objekts: Platte 1 so voll wie möglich, Rest auf weitere Platten.
-    // Gibt {perPlate, plates: [Anzahl je Platte]} zurück oder null, wenn nichts passt.
+    // n copies of the chosen (or only) object: plate 1 as full as possible, the rest on further plates.
+    // Returns {perPlate, plates: [count per plate]} or null if nothing fits.
     fill(n) {
       const base = items[selected] ?? (items.length ? items[0] : null);
       n = Math.floor(n);
@@ -460,7 +460,7 @@ export function createEditor(THREE, { root, bed, camera, dom, controls, sources,
       clear();
       for (const m of ms) add(src, m);
       selected = -1;
-      // weitere Platten: gleiche Anordnung, die letzte mit dem Rest
+      // further plates: same arrangement, the last one with the rest
       const cache = new Map();
       extra = counts.slice(1).map((c) => {
         if (!cache.has(c)) cache.set(c, grid(items[0], box(items[0]), cols, c).map((m) => ({ src, m: toM12(m) })));
@@ -469,7 +469,7 @@ export function createEditor(THREE, { root, bed, camera, dom, controls, sources,
       emit();
       return { perPlate: per, plates: counts };
     },
-    // Schneiden: Ziel ist das gewählte bzw. einzige Objekt
+    // cut: the target is the chosen or only object
     cutTarget() {
       const it = items[selected] ?? (items.length === 1 ? items[0] : null);
       if (!it) return null;
@@ -510,12 +510,12 @@ export function createEditor(THREE, { root, bed, camera, dom, controls, sources,
       emit();
     },
     restore(edit) {
-      // frühere Bearbeitung wiederherstellen (z. B. nach Neuladen der Ansicht)
+      // restore an earlier edit (e.g. after reloading the view)
       clear();
       for (const e of edit) if (tmpl.has(e.src)) add(e.src, fromM12(THREE, e.m));
       emit();
     },
-    // Objekte der Szene (für das Malen) und die aktuelle Lage aller Objekte als Bearbeitung
+    // objects of the scene (for painting) and the current placement of all objects as an edit
     objects() {
       return items.map((it) => it.obj);
     },
@@ -527,7 +527,7 @@ export function createEditor(THREE, { root, bed, camera, dom, controls, sources,
       for (const it of items) b.union(box(it));
       return b;
     },
-    // --- Teile und Höhenbereiche (gelten für alle Kopien derselben Quelle) ---
+    // --- Parts and height ranges (apply to all copies of the same source) ---
     partsTarget() {
       const it = items[selected] ?? (items.length === 1 ? items[0] : null);
       if (!it) return null;
@@ -536,7 +536,7 @@ export function createEditor(THREE, { root, bed, camera, dom, controls, sources,
       return { src: it.src, parts: sp.parts, ranges: sp.ranges, height: b.max.z - b.min.z,
         w: b.max.x - b.min.x, d: b.max.y - b.min.y };
     },
-    // neues Teil: Mitte (bzw. Oberseite bei Text) des gewählten Objekts in seiner jetzigen Lage
+    // new part: centre (or top for text) of the chosen object in its current placement
     addPart(kind, shape, opts = {}) {
       const it = items[selected] ?? (items.length === 1 ? items[0] : null);
       if (!it) return -1;

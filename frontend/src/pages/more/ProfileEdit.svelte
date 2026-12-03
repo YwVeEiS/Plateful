@@ -1,6 +1,6 @@
 <script>
-  // Ein eigenes Profil: Werte gegenüber dem Systemprofil ändern (jede Änderung wird gleich gesichert),
-  // umbenennen, löschen. Die Standardwerte gelten für den oben gewählten Drucker.
+  // One own profile: change values against the system profile (every change is saved right away),
+  // rename, delete. The default values apply to the printer chosen above.
   import Page from '../../components/Page.svelte';
   import List from '../../components/List.svelte';
   import Row from '../../components/Row.svelte';

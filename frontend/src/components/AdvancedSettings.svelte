@@ -1,6 +1,6 @@
 <script>
-  // Advanced: die häufigsten Orca-Werte. Zeigt, was das Profil ohne Änderung nimmt;
-  // in `values` stehen nur die geänderten Werte (gehen so an /api/slices).
+  // Advanced: the most common Orca values. Shows what the profile takes without changes;
+  // `values` only holds the changed values (sent like that to /api/slices).
   import FieldList from './FieldList.svelte';
   import { t } from '../lib/i18n.svelte.js';
   import { get } from '../lib/api.js';
@@ -13,7 +13,7 @@
   let filament = $state('');
   let error = $state(null);
 
-  // Standardwerte hängen an Drucker, Qualität bzw. eigenem Profil, Platte und Filament
+  // default values depend on printer, quality or own profile, plate and filament
   $effect(() => {
     if (!printerId) return;
     const q = new URLSearchParams({

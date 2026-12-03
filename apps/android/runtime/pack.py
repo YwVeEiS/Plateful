@@ -1,12 +1,12 @@
-"""Packt die Laufzeit (inside.sh) für das APK.
+"""Packs the runtime (inside.sh) for the APK.
 
-Android führt in einer App nur Programmcode aus, der im APK unter lib/<abi>/ liegt und lib*.so heißt (der Daten-
-ordner ist nicht ausführbar). Alles Ausführbare landet deshalb dort, unter festen Namen:
-  libold.so   Loader für Orca (glibc der GNOME-Runtime)    liborca.so    Snapmaker Orca
-  libpld.so   Loader für Python (glibc von Ubuntu)           libpython.so  Python
-  libzN.so    alle Bibliotheken und Python-Erweiterungen
-libmap.txt sagt für jede libzN.so, unter welchem Namen die App einen Verweis anlegt (o/… Orca, p/… Python,
-py/… Erweiterung im Python-Baum). Der Rest kommt als ZIP in assets/.
+Inside an app, Android only runs program code that lies in the APK under lib/<abi>/ and is named lib*.so (the data
+folder is not executable). Everything executable therefore goes there, under fixed names:
+  libold.so   loader for Orca (glibc of the GNOME runtime)    liborca.so    Snapmaker Orca
+  libpld.so   loader for Python (glibc of Ubuntu)            libpython.so  Python
+  libzN.so    all libraries and Python extensions
+libmap.txt says for each libzN.so under which name the app creates a link (o/… Orca, p/… Python,
+py/… extension in the Python tree). The rest goes into assets/ as a ZIP.
 Aufruf: python3 pack.py <Bauordner> <Ausgabe>
 """
 import pathlib

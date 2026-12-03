@@ -1,5 +1,5 @@
 <script>
-  // Startseite: je Drucker eine Karte mit Live-Zustand und Warteschlange.
+  // Home page: one card per printer with live state and queue.
   import Page from '../components/Page.svelte';
   import EmptyState from '../components/EmptyState.svelte';
   import Button from '../components/Button.svelte';

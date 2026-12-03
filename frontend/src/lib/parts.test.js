@@ -5,7 +5,7 @@ import { clampBottom, partGeometry, payload, maxExtruder, partsKey } from './par
 
 const base = new THREE.Matrix4().toArray();
 
-test('Zylinder in Objekt-Koordinaten, Versatz und Drehung', async () => {
+test('Cylinder in object coordinates, offset and rotation', async () => {
   const p = { kind: 'negative', shape: 'cylinder', size: [4, 4, 10], off: [5, 0, 1], rot: 90, base };
   const g = await partGeometry(THREE, p);
   g.computeBoundingBox();
@@ -14,9 +14,9 @@ test('Zylinder in Objekt-Koordinaten, Versatz und Drehung', async () => {
   assert.ok(Math.abs((b.min.x + b.max.x) / 2 - 5) < 1e-6);
 });
 
-test('Teil unter der Unterseite wird abgeschnitten', () => {
+test('Part below the bottom is cut off', () => {
   const g = new THREE.BoxGeometry(2, 2, 10).toNonIndexed(); // z −5 … 5
-  // Objekt liegt um Z gedreht und 3 mm angehoben auf dem Bett (Teil z −2 … 8)
+  // object lies rotated about Z and lifted 3 mm on the bed (part z −2 … 8)
   const m = new THREE.Matrix4().makeTranslation(0, 0, 3).multiply(new THREE.Matrix4().makeRotationZ(Math.PI / 2));
   clampBottom(THREE, g, { m, bottom: 1 });
   const v = new THREE.Vector3();
@@ -25,7 +25,7 @@ test('Teil unter der Unterseite wird abgeschnitten', () => {
   assert.ok(Math.abs(min - 1) < 1e-6, String(min));
 });
 
-test('Auftrag: nur Quellen mit Inhalt, Einstellungen je Art', async () => {
+test('Job: only sources with content, settings per kind', async () => {
   const map = new Map([
     [0, { parts: [{ kind: 'modifier', shape: 'box', size: [5, 5, 5], off: [0, 0, 0], base, settings: { sparse_infill_density: 80, wall_loops: null } },
       { kind: 'part', shape: 'sphere', size: [3, 3, 3], off: [0, 0, 5], base, settings: { extruder: 3, sparse_infill_density: 5 } },

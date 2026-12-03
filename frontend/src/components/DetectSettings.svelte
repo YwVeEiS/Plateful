@@ -1,5 +1,5 @@
 <script>
-  // Fehlererkennung je Drucker (backend/app/detect.py): an/aus, nur melden oder pausieren, Empfindlichkeit, Status.
+  // Failure detection per printer (backend/app/detect.py): on/off, only notify or pause, sensitivity, status.
   import List from './List.svelte';
   import Row from './Row.svelte';
   import Switch from './Switch.svelte';
@@ -16,7 +16,7 @@
     try {
       d = await get(`/printers/${printerId}/detect`);
     } catch {
-      /* egal, nächster Versuch */
+      /* never mind, next try */
     }
   }
 

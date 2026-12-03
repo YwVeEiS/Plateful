@@ -8,7 +8,7 @@
   import { session, setUser } from '../lib/session.svelte.js';
   import { changeServerUrl, localModeUrl } from '../lib/nativeapp.js';
 
-  // in der App (Desktop, Android): ohne Anmeldung zu einem anderen Server oder in den lokalen Modus
+  // in the app (desktop, Android): without signing in, go to another server or into local mode
   const other = changeServerUrl();
   const local = localModeUrl();
 

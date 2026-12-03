@@ -26,7 +26,7 @@ def test_setup_flow(client):
     assert s["user"]["username"] == "admin"
     assert {k: s["app"][k] for k in ("instance_name", "default_language", "accent")} == \
         {"instance_name": "Werkstatt", "default_language": "de", "accent": "green"}
-    # zweites Mal geht nicht
+    # second time doesn't work
     r = client.post("/api/auth/setup", json={"username": "x", "password": "geheim123"})
     assert r.status_code == 409
 
@@ -55,10 +55,10 @@ def test_invite_register_roles(client, admin):
     r = other.post("/api/auth/register", json={"username": "anna", "password": "geheim123", "code": code})
     assert r.status_code == 200, r.text
     assert r.json()["user"]["role"] == "user"
-    # Einladung ist verbraucht
+    # invitation is used up
     r = other.post("/api/auth/register", json={"username": "bob", "password": "geheim123", "code": code})
     assert r.json()["detail"]["code"] == "invite_invalid"
-    # Nutzer darf nicht in den Admin-Bereich
+    # user may not enter the admin area
     assert other.get("/api/admin/users").status_code == 403
     users = client.get("/api/admin/users").json()
     assert [u["username"] for u in users] == ["admin", "anna"]

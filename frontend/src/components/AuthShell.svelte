@@ -1,5 +1,5 @@
 <script>
-  // Rahmen für Einrichtung, Anmeldung, Einladung: zentriert, App-Icon oben.
+  // Frame for setup, sign-in, invitation: centred, app icon on top.
   let { title = '', text = '', icon = true, children, footer } = $props();
 </script>
 

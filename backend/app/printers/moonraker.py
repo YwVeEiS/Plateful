@@ -1,10 +1,10 @@
-"""Klipper-Drucker über Moonraker (HTTP). Der Snapmaker U1 bekommt Werkzeugzuordnung und RFID-Filament,
-jeder andere Klipper-Drucker startet mit Moonrakers normalem Druckstart (`/printer/print/start`).
+"""Klipper printers over Moonraker (HTTP). The Snapmaker U1 gets tool mapping and RFID filament,
+every other Klipper printer starts with Moonraker's normal print start (`/printer/print/start`).
 
-Zustand: Abfrage alle 2 s (beim Drucken) bzw. 5 s. Werkzeuge und eingelegtes Filament kommen aus
-`print_task_config` (U1, RFID), der Ladezustand aus `filament_feed left|right`.
-Druckstart beim U1 mit `SDCARD_PRINT_FILE_WITH_PARAMETERS … MAP_TABLE=[[Filament, Werkzeug], …]`:
-der Drucker verteilt die Farben selbst auf die Werkzeuge (wie `ams_mapping` bei Bambu).
+State: polled every 2 s (while printing) or 5 s. Tools and loaded filament come from
+`print_task_config` (U1, RFID), the load state from `filament_feed left|right`.
+Print start on the U1 with `SDCARD_PRINT_FILE_WITH_PARAMETERS … MAP_TABLE=[[filament, tool], …]`:
+the printer distributes the colours to the tools itself (like `ams_mapping` on Bambu).
 """
 from __future__ import annotations
 
@@ -51,7 +51,7 @@ class MoonrakerAdapter(Adapter):
         self._objects: list[str] | None = None
         self._query = QUERY
         self._leds: list[str] = []
-        self._fans: dict[str, str] = {}      # Anzeigename → Klipper-Objekt
+        self._fans: dict[str, str] = {}      # display name → Klipper object
         self._extruders: list[str] = []
         self._wake = asyncio.Event()
         self._camera: dict | None = None
@@ -73,7 +73,7 @@ class MoonrakerAdapter(Adapter):
             await self.client.aclose()
 
     async def _discover(self) -> None:
-        """Einmal je Verbindung: welche Extruder, Lüfter, Lichter, Kamera hat der Drucker?"""
+        """Once per connection: which extruders, fans, lights, camera does the printer have?"""
         r = await self.client.get("/printer/objects/list")
         r.raise_for_status()
         objs = r.json()["result"]["objects"]
@@ -123,14 +123,14 @@ class MoonrakerAdapter(Adapter):
                 self._fails = 0
             except asyncio.CancelledError:
                 raise
-            except Exception as e:  # noqa: BLE001 – Drucker aus, Netz weg
+            except Exception as e:  # noqa: BLE001 – printer off, network gone
                 self._fails += 1
                 if self._fails >= 2 and self.state["status"] != "offline":
-                    log.info("Klipper %s nicht erreichbar: %s", self.printer.get("host"), e)
+                    log.info("Klipper %s not reachable: %s", self.printer.get("host"), e)
                     await self._changed(empty_state())
-                    self._objects = None  # nach dem Neustart neu erkunden
+                    self._objects = None  # explore again after the restart
             busy = self.state["status"] in ("printing", "paused", "preparing")
-            # nach einem Steuerbefehl sofort neu abfragen (_wake), sonst im Takt
+            # poll again right after a control command (_wake), otherwise on schedule
             try:
                 await asyncio.wait_for(self._wake.wait(), 2 if busy else (5 if self._fails < 3 else 15))
             except asyncio.TimeoutError:
@@ -261,7 +261,7 @@ class MoonrakerAdapter(Adapter):
         if not_loaded:
             raise PrinterError("tool_not_loaded", ",".join(map(str, not_loaded)), tools=not_loaded)
 
-    # --- Zeitraffer: Moonraker-Wurzel „timelapse“ (MP4 und JPG gleichen Namens) ---
+    # --- Timelapse: Moonraker root "timelapse" (MP4 and JPG with the same name) ---
     async def timelapses(self) -> list[dict]:
         if not self.client:
             raise PrinterError("printer_offline")
@@ -373,7 +373,7 @@ class MoonrakerAdapter(Adapter):
                 raise PrinterError("not_supported")
             v = 1 if args.get("on") else 0
             led = self._leds[0].split(" ", 1)[1]
-            # Klipper nimmt alle vier Kanäle an, nicht vorhandene Pins bleiben einfach aus
+            # Klipper accepts all four channels, missing pins simply stay off
             await self._gcode(f"SET_LED LED={led} RED={v} GREEN={v} BLUE={v} WHITE={v}")
         elif kind == "temp":
             target = _num(args.get("target"), 0, 120 if args.get("heater") == "bed" else 320)
@@ -434,7 +434,7 @@ class MoonrakerAdapter(Adapter):
             raise PrinterError("invalid_action")
 
     async def link_spool(self, index: int, spool_id: int | None) -> None:
-        """Spoolman-Spule mit dem Kanal verknüpfen (SpoolLink); danach bucht Moonraker den Verbrauch selbst."""
+        """Link a Spoolman spool to the channel (SpoolLink); after that Moonraker books the usage itself."""
         await self._gcode(f"SET_SPOOL_ID CHANNEL={int(index)} SPOOL_ID={int(spool_id or 0)}")
 
     async def macros(self) -> list[dict]:
@@ -488,7 +488,7 @@ def _num(v, lo: float, hi: float) -> float:
 
 
 def _card_uid(card) -> str | None:
-    """Karten-UID der RFID-Karte (OpenRFID), wie SpoolLink sie in Spoolman ablegt: Hex in Großbuchstaben."""
+    """Card UID of the RFID card (OpenRFID) as SpoolLink stores it in Spoolman: hex in upper case."""
     raw = (card or {}).get("CARD_UID") if isinstance(card, dict) else None
     if isinstance(raw, list) and raw and any(raw):
         return "".join(f"{b & 0xFF:02X}" for b in raw)
@@ -503,7 +503,7 @@ def _at(lst, i):
 
 
 async def probe(host: str, port: int = 7125, timeout: float = 3) -> dict | None:
-    """Antwortet unter host:port ein Moonraker? Liefert Modell-Vorschlag und Namen."""
+    """Is there a Moonraker at host:port? Returns a model suggestion and the name."""
     try:
         async with httpx.AsyncClient(base_url=f"http://{host}:{port}", timeout=timeout) as c:
             r = await c.get("/printer/info")

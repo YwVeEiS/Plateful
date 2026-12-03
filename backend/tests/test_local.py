@@ -1,4 +1,4 @@
-"""Lokaler Modus der Desktop-App: Anmeldung per Schlüssel, nur 127.0.0.1."""
+"""Local mode of the desktop app: sign-in with the key, 127.0.0.1 only."""
 from fastapi.testclient import TestClient
 
 
@@ -18,7 +18,7 @@ def test_local_login_creates_admin(client, monkeypatch):
     me = c.get("/api/auth/state").json()
     assert me["user"]["username"] == "lokal" and me["user"]["role"] == "admin"
     assert not me["setup_needed"]
-    # zweites Mal: derselbe Admin, kein neuer; fremde App-Adresse wird nicht übernommen
+    # second time: the same admin, no new one; a foreign app address is not taken over
     r = c.get("/api/auth/local", params={"key": "k" * 40, "app": "https://evil.example"})
     assert r.headers["location"] == "/#/"
     r = c.get("/api/auth/local", params={"key": "k" * 40, "to": "#/print?link=x"})
@@ -33,5 +33,5 @@ def test_local_rejects_foreign_host(client, monkeypatch):
 
 
 def test_local_off_without_key(client):
-    # ohne Schlüssel (Server-Betrieb) gibt es die Route nicht
+    # without a key (server mode) the route doesn't exist
     assert client.get("/api/auth/local", params={"key": ""}).status_code == 404

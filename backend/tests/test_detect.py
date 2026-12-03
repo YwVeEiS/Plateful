@@ -1,4 +1,4 @@
-"""Fehlererkennung: Bewertung, Warnen, Pausieren, Bild-Bereitstellung, Einstellungen."""
+"""Failure detection: scoring, warning, pausing, frame provision, settings."""
 import pytest
 
 from app import db, detect, push
@@ -50,7 +50,7 @@ CFG = {"url": "http://ml", "token": "", "base": "http://p:8321"}
 
 
 def _run(pid, values, t0=1000.0):
-    """Bilder mit den gegebenen Summen durchspielen (Warmlaufzeit übersprungen)."""
+    """Play frames with the given sums (warm-up time skipped)."""
     import asyncio
 
     async def go():
@@ -61,7 +61,7 @@ def _run(pid, values, t0=1000.0):
             w = await detect.check(pid, CFG, ask, now=t0 + detect.WARMUP + k * detect.INTERVAL + (0 if k else 0))
         return w
 
-    # erster Aufruf legt den Zustand an (Druckbeginn t0), zählt noch nicht
+    # first call creates the state (print start t0), doesn't count yet
     asyncio.run(detect.check(pid, CFG, None, now=t0))
     return asyncio.run(go())
 

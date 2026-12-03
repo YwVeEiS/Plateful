@@ -1,5 +1,5 @@
 <script>
-  // Eigene Filament- und Prozessprofile: Liste, Import (Datei) und neues Profil auf Basis eines Systemprofils.
+  // Own filament and process profiles: list, import (file) and a new profile based on a system profile.
   import Page from '../../components/Page.svelte';
   import List from '../../components/List.svelte';
   import Row from '../../components/Row.svelte';
@@ -51,7 +51,7 @@
   }
   load();
 
-  // Systemprofile der eingerichteten Drucker für „Neu“
+  // system profiles of the set-up printers for "New"
   $effect(() => {
     if (!creating) return;
     const k = kind;

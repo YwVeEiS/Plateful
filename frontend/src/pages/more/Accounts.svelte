@@ -1,6 +1,6 @@
 <script>
-  // Konten anderer Dienste: MakerWorld-Token (Bambu-Konto) für „Öffnen per Link“.
-  // Der Token wird beim Sichern bei Bambu geprüft, liegt danach nur auf dem Server und wird nie wieder angezeigt.
+  // Accounts of other services: MakerWorld token (Bambu account) for "Open from link".
+  // The token is checked with Bambu when saving, after that it only lives on the server and is never shown again.
   import Page from '../../components/Page.svelte';
   import List from '../../components/List.svelte';
   import Row from '../../components/Row.svelte';
@@ -10,7 +10,7 @@
   import { t, errorText, formatDate } from '../../lib/i18n.svelte.js';
   import { toast } from '../../lib/ui.svelte.js';
 
-  // Android-App: Anmeldung bei MakerWorld in einem Fenster der App, die den Token selbst übernimmt (MainActivity)
+  // Android app: sign in to MakerWorld in a window of the app, which takes the token itself (MainActivity)
   const android = /Plateful-Android\//.test(navigator.userAgent);
 
   let mw = $state(null);

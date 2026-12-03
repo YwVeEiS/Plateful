@@ -1,8 +1,8 @@
-// Startseite der Plateful-App: Server-Adresse einmal eingeben, danach öffnet die App direkt die WebApp.
-// Die WebApp merkt sich, woher sie geöffnet wurde (?platefulApp=…), und bietet „Server wechseln“ an,
-// das hierher zurückführt (?change=1).
-// Slicer-Knöpfe von MakerWorld und Printables (bambustudioopen://, prusaslicer://, orcaslicer://) leitet die App
-// hierher weiter (?open=<Link>); die Datei geht dann an „Öffnen per Link“ der WebApp.
+// Start page of the Plateful app: enter the server address once, after that the app opens the web app directly.
+// The web app remembers where it was opened from (?platefulApp=…) and offers "Change server",
+// which leads back here (?change=1).
+// Slicer buttons of MakerWorld and Printables (bambustudioopen://, prusaslicer://, orcaslicer://) are passed
+// here by the app (?open=<link>); the file then goes to "Open from link" in the web app.
 (() => {
   const KEY = 'plateful-server';
   const de = (navigator.language || '').toLowerCase().startsWith('de');
@@ -53,7 +53,7 @@
         orcaFailed: 'Download failed',
         orcaUnsupported: 'There is no matching Orca download for this system.',
       };
-  // Android-App (apps/android/start/android.js): „Gerät“ statt „Rechner“
+  // Android app (apps/android/start/android.js): "device" instead of "computer"
   if (window.platefulDevice === 'android') {
     T.local = de ? 'Lokal auf diesem Gerät' : 'Local on this device';
     T.localHint = de
@@ -75,11 +75,11 @@
     const file = slicerLink(params.get('open'));
     if (file) sessionStorage.setItem(PENDING, file);
   }
-  // „Teilen“ an die Android-App (?share=<Text mit Link>): geht an „Öffnen per Link“, die WebApp sucht den Link
+  // "Share" to the Android app (?share=<text with link>): goes to "Open from link", the web app finds the link
   if (params.get('share')) sessionStorage.setItem(PENDING, params.get('share').slice(0, 3000));
 
-  // Slicer-Link → Datei-Adresse (mit #name=…, falls der Link einen Dateinamen mitgibt), sonst null.
-  //   bambustudioopen://<kodierte Adresse>&name=<Datei>   (MakerWorld, so liest es Bambu Studio)
+  // Slicer link → file address (with #name=… if the link carries a file name), otherwise null.
+  //   bambustudioopen://<encoded address>&name=<file>   (MakerWorld, this is how Bambu Studio reads it)
   //   prusaslicer://open?file=<kodierte Adresse>           (Printables, OrcaSlicer genauso)
   function slicerLink(raw) {
     let url = '';
@@ -90,7 +90,7 @@
       try {
         rest = decodeURIComponent(rest);
       } catch {
-        /* schon lesbar */
+        /* already readable */
       }
       const i = rest.lastIndexOf('&name=');
       url = i >= 0 ? rest.slice(0, i) : rest;
@@ -121,7 +121,7 @@
   function normalize(raw) {
     let s = raw.trim().replace(/\/+$/, '');
     if (!s) return null;
-    // ohne Schema: IP-Adressen über http, Namen über https
+    // without a scheme: IP addresses over http, names over https
     if (!/^https?:\/\//i.test(s)) s = (/^[\d.]+(:\d+)?$/.test(s) ? 'http://' : 'https://') + s;
     try {
       const u = new URL(s);
@@ -137,13 +137,13 @@
     return file ? `#/print?link=${encodeURIComponent(file)}` : '#/';
   }
 
-  // zuletzt genutzter Server, auch wenn gerade der lokale Modus gespeichert ist (Wechsel aus der WebApp)
+  // last used server, even if local mode is currently saved (switching from the web app)
   const LAST = 'plateful-last-server';
   if (saved && saved !== 'local' && !localStorage.getItem(LAST)) localStorage.setItem(LAST, saved);
 
-  // Slicen auf diesem Gerät (Schalter unter „Mehr“ in der WebApp, kommt als ?device=1|0 hierher): Die App startet
-  // ihr eingebautes Backend und gibt der WebApp Port und Geräteschlüssel mit (backend/app/engine/device.py).
-  // Der Geräteschlüssel ist aus dem Startschlüssel abgeleitet, mit dem man sich lokal anmeldet, aber nicht dieser.
+  // Slicing on this device (switch under "More" in the web app, arrives here as ?device=1|0): the app starts
+  // its built-in backend and passes port and device key to the web app (backend/app/engine/device.py).
+  // The device key is derived from the start key used to sign in locally, but is not that key.
   const DEVICE = 'plateful-device-slicing';
   if (params.has('device')) localStorage.setItem(DEVICE, params.get('device') === '1' ? '1' : '0');
   const deviceWanted = () => localStorage.getItem(DEVICE) === '1';
@@ -159,7 +159,7 @@
       const { port, key } = await invoke('local_start');
       return `&platefulDevice=${port}.${await sha256hex(`plateful-device:${key}`)}`;
     } catch {
-      return ''; // dann slict wie bisher der Server
+      return ''; // then the server slices as before
     }
   }
 
@@ -169,7 +169,7 @@
     localStorage.setItem(KEY, server);
     localStorage.setItem(LAST, server);
     if (deviceWanted() && (await localReady) && (await needOrca())) {
-      // Orca fehlt noch: erst laden, dann weiter zum Server
+      // Orca is still missing: download it first, then go on to the server
       afterOrca = () => open(server);
       return;
     }
@@ -177,7 +177,7 @@
     location.href = `${server}/?platefulApp=${encodeURIComponent(location.origin)}${dev}${target()}`;
   }
 
-  // Lokaler Modus: die App startet das eingebaute Backend (src-tauri/src/local.rs) und meldet sich mit Schlüssel an
+  // Local mode: the app starts the built-in backend (src-tauri/src/local.rs) and signs in with the key
   const LOCAL = 'local';
   const invoke = window.__TAURI__?.core?.invoke;
   $('or').textContent = T.or;
@@ -187,7 +187,7 @@
   const mb = (n) => Math.round(n / 1e6);
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-  // Orca fehlt: Hinweis mit Größe zeigen, auf Wunsch laden (src-tauri/src/orca.rs) und dann starten
+  // Orca is missing: show a note with the size, download on request (src-tauri/src/orca.rs) and then start
   async function needOrca() {
     const s = await invoke('orca_status');
     if (s.installed) return false;
@@ -258,7 +258,7 @@
     $('local').hidden = !ok;
   });
 
-  // Erreichbarkeit grob prüfen (no-cors: Antwort ist nicht lesbar, aber ein Netzfehler fällt auf)
+  // Rough reachability check (no-cors: the answer can't be read, but a network error shows)
   async function reachable(server) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 6000);
@@ -294,11 +294,11 @@
   });
   $('anyway').addEventListener('click', () => pending && open(pending));
 
-  // gespeicherten Server direkt öffnen, außer „Server wechseln“ wurde gewählt.
-  // Antwortet er nicht (unterwegs ohne VPN), bleibt die App hier statt auf einer Fehlerseite.
-  // Slicen-Schalter aus der WebApp (?device=…): zurück zum zuletzt genutzten Server
+  // open the saved server directly, unless "Change server" was chosen.
+  // If it doesn't answer (on the road without VPN), the app stays here instead of on an error page.
+  // slicing switch from the web app (?device=…): back to the last used server
   const server = params.has('device') ? localStorage.getItem(LAST) : saved !== LOCAL && !params.has('change') ? saved : null;
-  // „Ohne Server auf diesem Gerät“ von der Anmeldeseite der WebApp: ?switch=local
+  // "Without a server on this device" from the web app's sign-in page: ?switch=local
   if (params.get('switch') === 'local') {
     localReady.then((ok) => {
       if (ok) return openLocal();

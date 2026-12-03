@@ -1,6 +1,6 @@
-// Live-Kanal zum Backend (WebSocket /ws).
-// Meldet der Server eine andere Version als diese App, lädt sie sich einmal neu (neue Version eingespielt).
-// Bricht die Verbindung ab (z. B. weil das Backend neu lädt), wird mit wachsender Pause neu verbunden.
+// Live channel to the backend (WebSocket /ws).
+// If the server reports a different version than this app, it reloads once (new version installed).
+// If the connection drops (e.g. because the backend reloads), it reconnects with a growing pause.
 import { appVersion } from './session.svelte.js';
 
 export const live = $state({ connected: false, everConnected: false, offlineSince: null, updating: false });
@@ -60,7 +60,7 @@ export function disconnectLive() {
 
 function checkVersion(serverVersion) {
   if (!serverVersion || appVersion === 'dev' || serverVersion === 'dev' || serverVersion === appVersion) return;
-  // nur einmal je Version neu laden, falls der Server die alte WebApp ausliefert
+  // reload only once per version, in case the server still serves the old web app
   const key = `plateful-reloaded-${serverVersion}`;
   try {
     if (sessionStorage.getItem(key)) return;
@@ -72,7 +72,7 @@ function checkVersion(serverVersion) {
   setTimeout(() => location.reload(), 600);
 }
 
-// App kommt aus dem Hintergrund: sofort neu verbinden statt auf den Zeitgeber zu warten
+// app comes back from the background: reconnect right away instead of waiting for the timer
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && wanted && !ws) {
     clearTimeout(timer);

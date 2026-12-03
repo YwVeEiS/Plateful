@@ -1,4 +1,4 @@
-"""API: Drucker anlegen, suchen, ansehen und einfach steuern."""
+"""API: add, find, view and control printers."""
 from __future__ import annotations
 
 import json
@@ -91,7 +91,7 @@ def list_machines(user: dict = Depends(current_user), conn: sqlite3.Connection =
 
 @router.get("/printers")
 def list_printers(user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
-    # thumbnail: Vorschaubild des laufenden bzw. letzten Drucks abrufbar (für andere Programme)
+    # thumbnail: preview image of the current or last print can be fetched (for other programs)
     return {"printers": [{**p, "thumbnail": _thumb_path(conn, p["id"]) is not None} for p in manager.all_public()]}
 
 
@@ -282,7 +282,7 @@ class ControlIn(BaseModel):
 
 @router.post("/printers/{printer_id}/control")
 async def printer_control(printer_id: int, body: ControlIn, user: dict = Depends(current_user)):
-    """Licht, Temperaturen, Geschwindigkeit, Lüfter, Achsen, Filament, G-Code, Makros."""
+    """Light, temperatures, speed, fans, axes, filament, G-code, macros."""
     a = manager.adapters.get(printer_id)
     if not a:
         raise HTTPException(404, {"code": "printer_not_found"})
@@ -309,7 +309,7 @@ async def printer_console(printer_id: int, user: dict = Depends(current_user)):
     return {"lines": await a.console()}
 
 
-# --- Kameras ------------------------------------------------------------------------
+# --- Cameras ------------------------------------------------------------------------
 
 def _feed(printer_id: int, cam: str):
     src = manager.camera_source(printer_id, cam)
@@ -383,7 +383,7 @@ def _thumb_path(conn: sqlite3.Connection, printer_id: int):
 
 @router.get("/printers/{printer_id}/thumbnail.png")
 def job_thumbnail(printer_id: int, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
-    """Vorschaubild des laufenden bzw. letzten Drucks, wenn er aus Plateful kam."""
+    """Preview image of the current or last print, if it came from Plateful."""
     p = _thumb_path(conn, printer_id)
     if not p:
         raise HTTPException(404, {"code": "no_thumbnail"})
@@ -392,7 +392,7 @@ def job_thumbnail(printer_id: int, user: dict = Depends(current_user), conn: sql
 
 @router.post("/printers/{printer_id}/clear")
 async def plate_cleared(printer_id: int, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
-    """„Platte ist frei“: der letzte fertige Druck ist abgenommen."""
+    """"Plate is clear": the last finished print has been removed."""
     row = load_row(conn, printer_id)
     a = manager.adapters.get(printer_id)
     if not row or not a:

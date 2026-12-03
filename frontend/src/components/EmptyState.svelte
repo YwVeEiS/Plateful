@@ -1,5 +1,5 @@
 <script>
-  // Leerer Bildschirm mit großem Icon, Titel, Satz und optionaler Aktion.
+  // Empty screen with a large icon, title, sentence and an optional action.
   import Icon from './Icon.svelte';
 
   let { icon = 'cube', title = '', text = '', children } = $props();

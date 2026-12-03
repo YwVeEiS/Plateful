@@ -1,8 +1,8 @@
-"""Verlauf, Statistik und Kosten der Drucke aus Plateful.
+"""History, statistics and costs of the prints from Plateful.
 
-Grundlage sind die Aufträge (`jobs`) und der Verbrauch je Werkzeug (`spool_usage`, siehe spools.py).
-Für ältere Aufträge ohne Verbrauchszeilen rechnet die Statistik mit den Gramm aus dem Slicer und dem
-Standardpreis. Gezählt wird nur, was wirklich gedruckt wurde (`started_at` gesetzt).
+Based on the jobs (`jobs`) and the usage per tool (`spool_usage`, see spools.py).
+For older jobs without usage rows the statistics use the grams from the slicer and the
+default price. Only what was really printed counts (`started_at` set).
 """
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ def thumbs_dir():
 
 
 def keep_thumb(job_id: int, slice_id: int) -> None:
-    """Vorschaubild eines beendeten Auftrags behalten (der Slice-Ordner wird nach 48 h gelöscht)."""
+    """Keep the preview image of a finished job (the slice folder is deleted after 48 h)."""
     src = config.SLICES_DIR / str(slice_id) / "thumb.png"
     if src.exists():
         d = thumbs_dir()
@@ -66,7 +66,7 @@ def _usage(conn: sqlite3.Connection, job_ids: list[int]) -> dict[int, list[dict]
 
 
 def _fallback_usage(j: dict, per_kg: float) -> list[dict]:
-    """Auftrag ohne Verbrauchszeilen (älter als die Spulen): Gramm aus dem Slicer, nur bei fertigen Drucken."""
+    """Job without usage rows (older than the spools): grams from the slicer, only for finished prints."""
     if j["status"] != "done":
         return []
     res = json.loads(j["result"] or "{}")
@@ -117,7 +117,7 @@ def _collect(conn, where: str, args: list, limit: int | None = None) -> list[dic
 @router.get("/history")
 def history(printer_id: int | None = None, before: int | None = None, limit: int = 30,
             user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
-    """Beendete Drucke, neueste zuerst. Weiterblättern mit `before` (ID des letzten Eintrags)."""
+    """Finished prints, newest first. Page on with `before` (id of the last entry)."""
     where, args = "", []
     if printer_id:
         where += " AND j.printer_id = ?"
@@ -144,7 +144,7 @@ def history_thumb(job_id: int, user: dict = Depends(current_user)):
 @router.get("/stats")
 def stats(days: int = 30, printer_id: int | None = None, user: dict = Depends(current_user),
           conn: sqlite3.Connection = Depends(get_db)):
-    """Zusammenfassung für einen Zeitraum (`days` = 0: alles)."""
+    """Summary for a period (`days` = 0: everything)."""
     where, args = _period(days)
     if printer_id:
         where += " AND j.printer_id = ?"
@@ -208,7 +208,7 @@ def stats(days: int = 30, printer_id: int | None = None, user: dict = Depends(cu
 
 @router.get("/slices/{sid}/cost")
 async def slice_cost(sid: int, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
-    """Geschätzte Filamentkosten eines Slice-Ergebnisses: Preis der Spule im zugeordneten Fach, sonst Standardpreis."""
+    """Estimated filament cost of a slice result: price of the spool in the mapped slot, otherwise the default price."""
     from . import spools
     from .printers.manager import manager
     from .printing import _get_slice

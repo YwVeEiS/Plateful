@@ -1,4 +1,4 @@
-"""Android-App: Orca über den Loader starten, Namensauflösung ohne /etc/resolv.conf, Anmeldung der Startseite."""
+"""Android app: start Orca through the loader, name resolution without /etc/resolv.conf, sign-in of the start page."""
 import socket
 import struct
 import threading
@@ -42,7 +42,7 @@ def test_local_login_android(client, monkeypatch):
 
 
 def _dns_server(answers: dict[str, str]):
-    """Kleiner DNS-Server auf 127.0.0.1 (A-Einträge, Antwort mit Namenszeiger wie echte Server)."""
+    """Small DNS server on 127.0.0.1 (A records, answer with name pointer like real servers)."""
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     s.bind(("127.0.0.1", 0))
     s.settimeout(5)
@@ -86,7 +86,7 @@ def test_dns_resolves_via_file(tmp_path, monkeypatch):
         res = socket.getaddrinfo("Spoolman.home.arpa", 7912, type=socket.SOCK_STREAM)
         assert {r[4] for r in res} == {("192.168.1.50", 7912)}
         assert seen == [("spoolman.home.arpa", 1)]
-        socket.getaddrinfo("spoolman.home.arpa", 80)  # aus dem Zwischenspeicher
+        socket.getaddrinfo("spoolman.home.arpa", 80)  # from the cache
         assert len(seen) == 1
         assert socket.getaddrinfo("localhost", 1, socket.AF_INET)[0][4] == ("127.0.0.1", 1)
         assert socket.getaddrinfo("10.0.0.1", 2)[0][4] == ("10.0.0.1", 2)

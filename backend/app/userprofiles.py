@@ -1,10 +1,10 @@
-"""Eigene Slicer-Profile (Filament, Prozess und Drucker).
+"""Own slicer profiles (filament, process and printer).
 
-Ein eigenes Profil speichert nur die Werte, die vom Systemprofil abweichen (`inherits` + `data`), so wie
-Orca und Bambu Studio ihre Benutzerprofile ablegen. Beim Slicen wird es für den gewählten Drucker aufgelöst:
-Gehört das Grundprofil nicht zu diesem Drucker (z. B. „Generic PLA“ von Bambu auf dem U1) oder fehlt es,
-nimmt Plateful das passende Profil des Druckers (gleiches Material bzw. nächste Schichthöhe) und legt die
-eigenen Werte darüber; druckerspezifischer G-Code fällt dann weg.
+An own profile only stores the values that differ from the system profile (`inherits` + `data`), the way
+Orca and Bambu Studio store their user profiles. When slicing it is resolved for the chosen printer:
+if the base profile doesn't belong to this printer (e.g. Bambu's "Generic PLA" on the U1) or is missing,
+Plateful takes the printer's matching profile (same material or nearest layer height) and puts the
+own values on top; printer-specific G-code is dropped then.
 """
 from __future__ import annotations
 
@@ -32,14 +32,14 @@ MAX_UPLOAD = 20 * 1024 * 1024
 MAX_KEYS = 800
 MAX_VALUE = 50_000
 
-# Verwaltungseinträge der Slicer: nicht als Wert speichern
+# the slicers' bookkeeping entries: don't store them as values
 META_KEYS = {
     "name", "inherits", "from", "instantiation", "setting_id", "version", "type", "description",
     "compatible_printers", "compatible_printers_condition", "compatible_prints", "compatible_prints_condition",
     "filament_settings_id", "print_settings_id", "printer_settings_id", "base_id", "user_id", "updated_time",
     "is_custom_defined", "renamed_from", "filament_id",
 }
-# nie übernehmen: post_process führt Befehle auf dem Rechner aus, der slict
+# never take over: post_process runs commands on the machine that slices
 BLOCKED_KEYS = {"post_process"}
 # printer profiles: never keep connection details or credentials of the slicer's printer host
 MACHINE_BLOCKED = {"print_host", "print_host_webui", "printhost_apikey", "printhost_cafile", "printhost_user",
@@ -48,8 +48,8 @@ MACHINE_BLOCKED = {"print_host", "print_host_webui", "printhost_apikey", "printh
 MACHINE_MAX_VALUE = 200_000
 _KEY = re.compile(r"[a-z0-9_]{1,80}")
 
-# Felder im Profil-Editor. Prozess: die Advanced-Felder ohne Filament; Filament: eigene Liste.
-# „also“: weitere Orca-Schlüssel, die denselben Wert bekommen (erste Schicht).
+# Fields in the profile editor. Process: the advanced fields without filament; filament: its own list.
+# "also": more Orca keys that get the same value (first layer).
 FILAMENT_FIELDS: list[dict] = [
     {"key": "nozzle_temperature", "group": "temperature", "type": "int", "min": 150, "max": 350, "step": 5,
      "unit": "°C"},
@@ -92,10 +92,10 @@ def _now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
 
-# --- Werte prüfen und einlesen -----------------------------------------------------------
+# --- Check and read values -----------------------------------------------------------
 
 def clean_data(data: dict, kind: str = "") -> dict:
-    """Nur Orca-Schlüssel mit Text- bzw. Textlisten-Werten, ohne Verwaltungseinträge."""
+    """Only Orca keys with text or text-list values, without bookkeeping entries."""
     out: dict = {}
     limit = MACHINE_MAX_VALUE if kind == "machine" else MAX_VALUE
     meta = META_KEYS - {"printer_model"} if kind == "machine" else META_KEYS
@@ -122,7 +122,7 @@ def clean_data(data: dict, kind: str = "") -> dict:
 
 
 def detect_kind(d: dict, path: str = "") -> str | None:
-    """filament, process, machine oder None (Unbekanntes)."""
+    """filament, process, machine or None (unknown)."""
     t = str(d.get("type") or "").lower()
     if t in ("filament", "process"):
         return t
@@ -145,8 +145,8 @@ def detect_kind(d: dict, path: str = "") -> str | None:
 
 
 def parse_upload(filename: str, content: bytes) -> list[dict]:
-    """Eine JSON-Datei oder ein Paket (.zip, .orca_filament, .bbsflmt, .bbscfg …) → Liste von
-    {kind, name, inherits, data} bzw. {skip, name, reason}."""
+    """A JSON file or a package (.zip, .orca_filament, .bbsflmt, .bbscfg …) → list of
+    {kind, name, inherits, data} or {skip, name, reason}."""
     items: list[tuple[str, bytes]] = []
     if content[:2] == b"PK":
         try:
@@ -189,17 +189,17 @@ def parse_upload(filename: str, content: bytes) -> list[dict]:
     return out
 
 
-# --- Auflösen für einen Drucker ----------------------------------------------------------
+# --- Resolve for a printer ----------------------------------------------------------
 
 def _variants(name: str) -> list[str]:
-    """Orca-Benutzerprofile nennen U1-Profile „0.20 Standard @…“, die Systemprofile „0.20mm Standard @…“."""
+    """Orca user profiles call U1 profiles "0.20 Standard @…", the system profiles "0.20mm Standard @…"."""
     if not name:
         return []
     return list(dict.fromkeys([name, re.sub(r"^(\d+\.\d+) ", r"\1mm ", name)]))
 
 
 def _chain(conn, kind: str, prof: dict) -> tuple[str, dict]:
-    """Erbt ein eigenes Profil von einem anderen eigenen (z. B. aus einem Paket): Werte zusammenführen."""
+    """If an own profile inherits from another own one (e.g. from a package): merge the values."""
     inherits, data, seen = prof["inherits"], dict(prof["data"]), {prof["name"]}
     for _ in range(5):
         if not inherits or inherits in seen:
@@ -215,9 +215,9 @@ def _chain(conn, kind: str, prof: dict) -> tuple[str, dict]:
 
 
 def _base(lib, model_id: str, kind: str, inherits: str, data: dict) -> tuple[dict, bool, bool]:
-    """Systemprofil als Grundlage: (flaches Profil, Ersatz genommen?, G-Code der Datei verwerfen?).
-    Gleiche Namen gibt es bei mehreren Herstellern („Generic PLA“ bei Bambu und Snapmaker): passt das
-    Profil, unter dem der Name sonst gilt, nicht zum Drucker, stammt der G-Code vermutlich von einem anderen."""
+    """System profile as the base: (flat profile, fallback taken?, drop the file's G-code?).
+    The same names exist at several vendors ("Generic PLA" at Bambu and Snapmaker): if the profile the
+    name normally refers to doesn't fit the printer, the G-code probably comes from another one."""
     m = catalog.model(model_id)
     material = None
     for n in _variants(inherits):
@@ -249,8 +249,8 @@ def _words(s: str) -> set[str]:
 
 
 def _similar_process(lib, m: dict, inherits: str, data: dict) -> dict:
-    """Ersatz für ein unbekanntes Prozess-Grundprofil: Profil des Druckers mit derselben Schichthöhe
-    (aus den Werten oder dem Namen, z. B. „0.08 Extra Fine …“) und möglichst ähnlichem Namen."""
+    """Fallback for an unknown process base profile: the printer's profile with the same layer height
+    (from the values or the name, e.g. "0.08 Extra Fine …") and the most similar name."""
     want = first_value(data.get("layer_height"))
     if want is None:
         hit = re.match(r"\s*(\d+\.\d+)", inherits or "")
@@ -277,8 +277,8 @@ def _similar_process(lib, m: dict, inherits: str, data: dict) -> dict:
 
 
 def apply_data(base: dict, data: dict, kind: str, foreign: bool) -> dict:
-    """Eigene Werte über das Systemprofil legen. Unbekannte Schlüssel fallen weg (Orca würde sonst
-    abbrechen); beim Ersatzprofil auch G-Code, der für einen anderen Drucker geschrieben ist."""
+    """Put own values on top of the system profile. Unknown keys are dropped (Orca would abort
+    otherwise); with a fallback profile also G-code written for another printer."""
     known = FIELDS_BY_KEY[kind]
     for k, v in data.items():
         if k in BLOCKED_KEYS or (k not in base and k not in known and k not in catalog.ADVANCED_BY_KEY):
@@ -293,7 +293,7 @@ def apply_data(base: dict, data: dict, kind: str, foreign: bool) -> dict:
                 continue
             v = v[0]
         elif old is None and kind == "filament" and isinstance(v, str):
-            v = [v]  # Filamentwerte sind Listen (je Filament)
+            v = [v]  # filament values are lists (per filament)
         base[k] = v
     return base
 
@@ -307,7 +307,7 @@ def get_profile(conn, pid: int, kind: str | None = None) -> dict:
 
 
 def resolve(conn, pid: int, kind: str, model_id: str) -> tuple[dict, dict]:
-    """Eigenes Profil → (flaches Orca-Profil für den Drucker, Info {id, name, base, fallback})."""
+    """Own profile → (flat Orca profile for the printer, info {id, name, base, fallback})."""
     prof = get_profile(conn, pid, kind)
     inherits, data = _chain(conn, kind, prof)
     try:
@@ -349,7 +349,7 @@ def _values(kind: str, data: dict) -> dict:
 
 
 def _write_values(kind: str, data: dict, values: dict) -> dict:
-    """Werte aus dem Editor ins Profil (None = Wert des Grundprofils)."""
+    """Values from the editor into the profile (None = value of the base profile)."""
     by_key = FIELDS_BY_KEY[kind]
     for k, v in (values or {}).items():
         f = by_key.get(k)
@@ -378,7 +378,7 @@ def list_profiles(user: dict = Depends(current_user), conn: sqlite3.Connection =
 
 @router.get("/bases")
 def list_bases(kind: str, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
-    """Systemprofile, auf denen ein neues Profil aufbauen kann: die der eingerichteten Drucker."""
+    """System profiles a new profile can build on: those of the set-up printers."""
     if kind not in KINDS:
         raise HTTPException(400, {"code": "kind_unknown"})
     lib = slicer.library()
@@ -435,7 +435,7 @@ class ProfileIn(BaseModel):
 
 class ProfilePatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
-    values: dict = Field(default_factory=dict)   # Feld → Wert, None = zurück auf das Grundprofil
+    values: dict = Field(default_factory=dict)   # field → value, None = back to the base profile
 
 
 def _name_taken(conn, kind: str, name: str, user_id: int, not_id: int = 0) -> bool:
@@ -546,7 +546,7 @@ def _machine_base(inherits: str, nozzle: str | None = None) -> tuple[str, dict]:
                 base.update(lib.flat("machine", inherits))  # template values (G-code, kinematics) on top
                 base["name"] = n
             return n, base
-    raise ProfileError(f"Profil fehlt: machine/{FALLBACK_MACHINE}")
+    raise ProfileError(f"Profile missing: machine/{FALLBACK_MACHINE}")
 
 
 def machine_model(pid: int) -> dict:

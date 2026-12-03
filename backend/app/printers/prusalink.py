@@ -106,7 +106,7 @@ class PrusaLinkAdapter(Adapter):
             except Exception as e:  # noqa: BLE001 – printer off, network gone, wrong password
                 self._fails += 1
                 if self._fails >= 2 and self.state["status"] != "offline":
-                    log.info("PrusaLink %s nicht erreichbar: %s", self.printer.get("host"), e)
+                    log.info("PrusaLink %s not reachable: %s", self.printer.get("host"), e)
                     await self._changed(empty_state())
                     self._info = None
             busy = self.state["status"] in ("printing", "paused", "preparing")
