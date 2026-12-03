@@ -440,6 +440,7 @@ export default {
     outside: 'Ein Objekt ragt über die Platte hinaus. Verkleinern oder anders anordnen.',
   },
   layers: {
+    front: 'Vorne',
     view: 'Ansicht',
     model: 'Modell',
     title: 'Schichten',
@@ -587,6 +588,9 @@ export default {
     },
     slicing_device: 'Wird auf diesem Gerät vorbereitet …',
     sliced_device: 'Auf diesem Gerät gesliced',
+    slice: 'Slicen',
+    slice_again: 'Neu slicen',
+    slice_stale: 'Einstellungen geändert. Zum Drucken neu slicen.',
     slicing: 'Wird vorbereitet …',
     slice_queued: 'Wartet auf den Slicer …',
     summary: 'Zusammenfassung',

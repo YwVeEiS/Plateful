@@ -440,6 +440,7 @@ export default {
     outside: 'An object extends beyond the plate. Make it smaller or arrange it differently.',
   },
   layers: {
+    front: 'Front',
     view: 'View',
     model: 'Model',
     title: 'Layers',
@@ -587,6 +588,9 @@ export default {
     },
     slicing_device: 'Preparing on this device …',
     sliced_device: 'Sliced on this device',
+    slice: 'Slice',
+    slice_again: 'Slice again',
+    slice_stale: 'Settings changed. Slice again to print.',
     slicing: 'Preparing …',
     slice_queued: 'Waiting for the slicer …',
     summary: 'Summary',

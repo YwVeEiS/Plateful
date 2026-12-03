@@ -1,6 +1,6 @@
 <script>
-  // Druck-Ablauf mit Datei: Vorschau, Drucker, Farben, Einstellungen. Jede Änderung slicet im
-  // Hintergrund neu; die Zusammenfassung zeigt Zeit und Gramm, dann Drucken/Einreihen/Hochladen.
+  // Print flow for a file: preview, printer, colors, settings. The Slice button slices the current
+  // settings; the summary shows time and grams, then print/queue/upload.
   import { untrack } from 'svelte';
   import Page from '../components/Page.svelte';
   import Button from '../components/Button.svelte';
@@ -142,7 +142,7 @@
   const groupSlices = $derived(group.length > 1 ? group.map((g) => ({ ...g, s: store.slices[g.id] })) : []);
   const groupDone = $derived(groupSlices.length > 0 && groupSlices.every((g) => g.s?.status === 'done'));
   // mit mehreren Platten erst senden, wenn alle fertig sind
-  const ready = $derived(!!result && (group.length < 2 || groupDone));
+  const ready = $derived(!!result && !stale && (group.length < 2 || groupDone));
   const groupTotal = $derived(
     groupDone
       ? {
@@ -465,21 +465,19 @@
     }
   });
 
-  // Neu slicen, sobald sich etwas ändert (kurz entprellt)
-  let timer;
-  let sentKey = '';
-  $effect(() => {
-    const key = JSON.stringify({ printerId, useCreator, plates: [plate, ...morePlates].sort((a, b) => a - b), mapping, basic, plateType, advanced: advancedOn ? advanced : {}, processProfile, filProfileIds, edit, extraEdits, paintVersion: paint ? paintVersion : 0, partsKey, mixes: validMixes, baseFil });
-    if (!file || !printerId || !mapping.length || editing || painting || prefill) return;
-    if (snapshotWanted() && !viewerSettled) return;
-    if (key === sentKey) return; // z. B. nur eine andere der gewählten Platten angesehen
-    clearTimeout(timer);
-    timer = setTimeout(() => {
-      sentKey = key;
-      startSlice();
-    }, 450);
-    return () => clearTimeout(timer);
-  });
+  // Slicing starts only from the button. wantKey describes the current settings, sentKey the ones of the
+  // last slice; if they differ, the result is stale and can't be printed until it's sliced again.
+  let sentKey = $state('');
+  const wantKey = $derived(JSON.stringify({ printerId, useCreator, plates: [plate, ...morePlates].sort((a, b) => a - b), mapping, basic, plateType, advanced: advancedOn ? advanced : {}, processProfile, filProfileIds, edit, extraEdits, paintVersion: paint ? paintVersion : 0, partsKey, mixes: validMixes, baseFil }));
+  const canSlice = $derived(!!file && !!printerId && mapping.length > 0 && !editing && !painting && prefill !== 'pending' && (!snapshotWanted() || viewerSettled));
+  const stale = $derived(!!sentKey && wantKey !== sentKey); // only another of the chosen plates viewed: same key
+  const slicing = $derived(!!sliceId && !!slice && !stale && !['done', 'failed', 'cancelled'].includes(slice.status));
+
+  function sliceNow() {
+    if (!canSlice || slicing) return;
+    sentKey = wantKey;
+    startSlice();
+  }
 
   async function startSlice() {
     sliceErr = null;
@@ -722,12 +720,24 @@
         {/if}
 
         <section class="summary" aria-live="polite">
-          {#if sliceErrorText()}
-            <p class="err"><Icon name="warning" size={18} stroke={2} />{sliceErrorText()}</p>
-          {:else if !result}
+          {#if !sentKey || stale || (sliceErrorText() && !slicing)}
+            <div class="slicebar">
+              {#if sliceErrorText() && !stale}
+                <p class="err"><Icon name="warning" size={18} stroke={2} />{sliceErrorText()}</p>
+              {:else if stale}
+                <p class="hint">{t('print.slice_stale')}</p>
+              {/if}
+              <Button full disabled={!canSlice} onclick={sliceNow}>
+                <Icon name="layers" size={18} stroke={2.2} />{sentKey ? t('print.slice_again') : t('print.slice')}
+              </Button>
+            </div>
+          {/if}
+          {#if !sentKey || (sliceErrorText() && !stale)}
+            <!-- nothing sliced yet, or the error is shown above -->
+          {:else if !result || slicing}
             <p class="working"><span class="spin small"></span>{slice?.status === 'queued' ? t('print.slice_queued') : slice?.status === 'device' ? t('print.slicing_device') : t('print.slicing')}</p>
           {:else}
-            <div class="stats">
+            <div class="stats" class:old={stale}>
               <div class="stat">
                 <Icon name="clock" size={20} />
                 <span class="v">{duration(result.seconds)}</span>
@@ -1101,6 +1111,27 @@
     display: grid;
     grid-template-columns: repeat(3, 1fr);
     gap: 8px;
+  }
+  .stats.old {
+    opacity: 0.45;
+  }
+  .slicebar {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .slicebar + .stats,
+  .slicebar + .working {
+    margin-top: 14px;
+  }
+  .slicebar .hint {
+    margin: 0;
+    text-align: center;
+    font-size: 13px;
+    color: var(--text-2);
+  }
+  .slicebar .err {
+    margin: 0;
   }
   .stat {
     display: flex;
