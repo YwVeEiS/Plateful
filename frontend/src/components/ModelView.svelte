@@ -2,6 +2,8 @@
   // 3D-Vorschau eines Modells auf der Druckplatte (Three.js, erst bei Bedarf geladen).
   // Drehen mit Finger/Maus, zoomen mit zwei Fingern/Rad. snapshot() liefert ein Vorschaubild für den Drucker.
   import { onMount } from 'svelte';
+  import { t } from '../lib/i18n.svelte.js';
+  import { bedFront } from '../lib/bedFront.js';
 
   // sceneUrl: Objekte der Platte (GET /api/files/{id}/scene); editing: Bearbeiten in 3D (lib/editor.js),
   // edit: Bearbeitung, die beim Laden wiederhergestellt wird; onedit({edit, outside, info}) meldet Änderungen.
@@ -254,6 +256,8 @@
     grid.material.transparent = true;
     grid.material.opacity = 0.45;
     scene.add(grid);
+    const front = bedFront(THREE, { bed, accent: css.getPropertyValue('--accent').trim(), text: t('layers.front'), textColor: css.getPropertyValue('--text-2').trim() });
+    scene.add(front);
 
     scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f99, 1.6));
     const key = new THREE.DirectionalLight(0xffffff, 1.9);
@@ -334,6 +338,7 @@
         const keep = { pos: camera.position.clone(), aspect: camera.aspect, w: box.clientWidth, h: box.clientHeight };
         plate.visible = false;
         grid.visible = false;
+        front.visible = false;
         renderer.setPixelRatio(1);
         renderer.setSize(px, px, false);
         camera.aspect = 1;
@@ -349,6 +354,7 @@
         const data = renderer.domElement.toDataURL('image/png');
         plate.visible = true;
         grid.visible = true;
+        front.visible = true;
         renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
         camera.position.copy(keep.pos);
         camera.lookAt(controls.target);

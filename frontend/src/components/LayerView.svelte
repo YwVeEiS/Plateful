@@ -3,6 +3,7 @@
   // Alle Strecken liegen in einem Puffer; der Regler zeigt nur die Schichten bis zur gewählten.
   import { onMount } from 'svelte';
   import { t } from '../lib/i18n.svelte.js';
+  import { bedFront } from '../lib/bedFront.js';
   import { api } from '../lib/api.js';
   import Segmented from './Segmented.svelte';
 
@@ -154,6 +155,8 @@
     grid.material.transparent = true;
     grid.material.opacity = 0.45;
     scene.add(grid);
+    const front = bedFront(THREE, { bed, accent: css.getPropertyValue('--accent').trim(), text: t('layers.front'), textColor: css.getPropertyValue('--text-2').trim() });
+    scene.add(front);
     scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f99, 1.6));
 
     const height = L ? lz[L - 1] : 10;
@@ -215,6 +218,7 @@
       cancelAnimationFrame(frame);
       ro.disconnect();
       controls.dispose();
+      front.dispose();
       geo.dispose();
       topGeo.dispose();
       lines.material.dispose();
