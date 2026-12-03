@@ -1,13 +1,13 @@
-// Slicen auf diesem Gerät (backend/app/engine/device.py): Steht ein Slice auf „device“, holt die WebApp das
-// vorbereitete Paket vom Server, lässt es das eingebaute Backend der App slicen und lädt das Ergebnis hoch.
-// Danach wertet der Server es aus wie einen eigenen Lauf (Vorschau, Schichten, Drucken bleiben gleich).
+// Slicing on this device (backend/app/engine/device.py): if a slice is on "device", the web app fetches the
+// prepared package from the server, lets the app's built-in backend slice it and uploads the result.
+// The server then evaluates it like its own run (preview, layers, printing stay the same).
 import { api } from './api.js';
 import { deviceSlicer } from './nativeapp.js';
 
 const running = new Set();
 
-// Desktop-App (Tauri): WKWebView & Co. lassen eine HTTPS-Seite nicht mit http://127.0.0.1 reden (gemischte Inhalte).
-// Dort reicht die App das Paket selbst an ihr Backend weiter (apps/tauri/src-tauri/src/local.rs, device_slice).
+// Desktop app (Tauri): WKWebView & co. don't let an HTTPS page talk to http://127.0.0.1 (mixed content).
+// There the app hands the package to its backend itself (apps/tauri/src-tauri/src/local.rs, device_slice).
 function tauriInvoke() {
   return window.__TAURI__?.core?.invoke || window.__TAURI_INTERNALS__?.invoke || null;
 }
@@ -21,7 +21,7 @@ function toBase64(blob) {
   });
 }
 
-/** Fehler der App (JSON-Text: {code, detail} oder die Antwort des Backends {detail: {code, detail}}) lesen. */
+/** Read an app error (JSON text: {code, detail} or the backend's answer {detail: {code, detail}}). */
 function appError(e) {
   try {
     const d = JSON.parse(String(e));
@@ -32,12 +32,12 @@ function appError(e) {
   }
 }
 
-/** Paket auf diesem Gerät slicen; liefert das Ergebnis-Zip als Blob oder {code, detail}. */
+/** Slice a package on this device; returns the result zip as a Blob or {code, detail}. */
 async function runOnDevice(dev, job) {
   const invoke = tauriInvoke();
   if (invoke) {
     try {
-      // als Base64: von einer Seite vom Server geht Tauris IPC über JSON (local.rs)
+      // as Base64: from a page served by the server, Tauri's IPC goes over JSON (local.rs)
       const out = await invoke('device_slice', { zip: await toBase64(await job.blob()) });
       return { blob: await (await fetch(`data:application/zip;base64,${out}`)).blob() };
     } catch (e) {
@@ -67,11 +67,11 @@ async function fail(id, code, detail = '') {
   try {
     await api(`/slices/${id}/device-fail`, { method: 'POST', body: { code, detail: String(detail).slice(0, 400) } });
   } catch {
-    /* der Server bricht nach einer Weile selbst ab */
+    /* the server gives up by itself after a while */
   }
 }
 
-/** Slice `id` (Status „device“) auf diesem Gerät slicen. Mehrfache Aufrufe für dieselbe id laufen einmal. */
+/** Slice `id` (status "device") on this device. Repeated calls for the same id run once. */
 export async function sliceOnDevice(id) {
   const dev = deviceSlicer();
   if (running.has(id)) return;
@@ -79,7 +79,7 @@ export async function sliceOnDevice(id) {
   try {
     if (!dev) return await fail(id, 'device_off');
     const job = await api(`/slices/${id}/device-job`, { raw: true });
-    if (!job.ok) return; // nicht mehr wartend (abgelöst, schon erledigt)
+    if (!job.ok) return; // no longer waiting (replaced, already done)
     const r = await runOnDevice(dev, job);
     if (!r.blob) return await fail(id, r.code, r.detail);
     await api(`/slices/${id}/device-result`, { method: 'POST', form: r.blob });

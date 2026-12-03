@@ -1,14 +1,18 @@
 <script>
-  // Schichtvorschau des fertigen Slice-Ergebnisses (Format: backend/app/engine/layers.py).
-  // Alle Strecken liegen in einem Puffer; der Regler zeigt nur die Schichten bis zur gewählten.
+  // Layer preview of the finished slice result (format: backend/app/engine/layers.py).
+  // All segments are in one buffer; the slider only shows the layers up to the chosen one.
   import { onMount } from 'svelte';
   import { t } from '../lib/i18n.svelte.js';
+  import { bedFront } from '../lib/bedFront.js';
   import { api } from '../lib/api.js';
   import Segmented from './Segmented.svelte';
 
-  let { sliceId, bed = 256 } = $props();
+  // spoolColors: colour per filament of the spool it was mapped to. The G-code only knows Orca's default colour
+  // (single-colour STL) or the colours saved in the 3MF, not what is loaded in the printer.
+  let { sliceId, bed = 256, spoolColors = [] } = $props();
+  const hex = (c) => (typeof c === 'string' && /^#?[0-9a-f]{6}/i.test(c) ? '#' + c.replace('#', '').slice(0, 6) : null);
 
-  // Farben je Art wie in Orca (Reihenfolge = TYPES im Backend)
+  // colours per feature as in Orca (order = TYPES in the backend)
   const TYPE_COLORS = [
     '#ff7d38', '#ffe7a0', '#2b5ce6', '#b03029', '#9654cc', '#f04040', '#66b8ff',
     '#4d80ba', '#e6e6e6', '#ff9f80', '#3fbf5f', '#00876e', '#b3e3ab', '#8a8a8a',
@@ -25,9 +29,9 @@
   let layer = $state(0);
   let mode = $state('type');
   let zs = $state([]);
-  let present = $state([]); // welche Arten vorkommen
+  let present = $state([]); // which features occur
   let ctl = null;
-  let ready = $state(false); // Ansicht aufgebaut: Effekte laufen danach erneut
+  let ready = $state(false); // view built: effects run again after that
 
   onMount(() => {
     let disposed = false;
@@ -44,7 +48,7 @@
         cleanup = mount(THREE, OrbitControls, data);
         loading = false;
       } catch (e) {
-        console.warn('Schichtvorschau', e);
+        console.warn('Layer preview', e);
         failed = true;
         loading = false;
       }
@@ -72,7 +76,7 @@
     const co = new Int16Array(buf, off, 4 * N);
     const kinds = new Uint8Array(buf, off + 8 * N, N);
     const tools = new Uint8Array(buf, off + 9 * N, N);
-    // Farben je Werkzeug, wie der Slicer sie geschrieben hat
+    // colours per tool, as the slicer wrote them
     const c = off + 10 * N;
     const colors = [];
     for (let i = 0; i < dv.getUint8(c); i++) {
@@ -94,7 +98,7 @@
     box.appendChild(renderer.domElement);
     const scene = new THREE.Scene();
 
-    // G-Code: X/Y auf dem Bett, Z oben → Three.js: Y oben, Bettmitte im Ursprung
+    // G-code: X/Y on the bed, Z up → Three.js: Y up, bed centre at the origin
     const h = bed / 2;
     const pos = new Float32Array(N * 6);
     const layerOf = new Uint32Array(N);
@@ -118,11 +122,12 @@
 
     const palette = (list) => list.map((c) => new THREE.Color(c || '#c9ccd1'));
     const typeCols = palette(TYPE_COLORS);
-    const toolCols = palette(colors.length ? colors : ['#c9ccd1']);
+    const n = Math.max(colors.length, spoolColors.length, 1);
+    const toolCols = palette(Array.from({ length: n }, (_, i) => hex(spoolColors[i]) || colors[i] || '#c9ccd1'));
     function paint() {
       for (let i = 0; i < N; i++) {
         const c = mode === 'type' ? typeCols[kinds[i]] ?? typeCols[13] : toolCols[tools[i]] ?? toolCols[0];
-        // abwechselnd etwas heller/dunkler, damit die Schichten erkennbar sind
+        // alternately a bit lighter/darker so the layers can be told apart
         const f = layerOf[i] % 2 ? 0.86 : 1;
         const p = 6 * i;
         col[p] = col[p + 3] = c.r * f;
@@ -135,12 +140,12 @@
 
     const lines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ vertexColors: true }));
     scene.add(lines);
-    // aktuelle Schicht hell darüber
+    // current layer bright on top
     const top = new THREE.LineSegments(undefined, new THREE.LineBasicMaterial({ color: 0xffffff }));
     top.renderOrder = 1;
     scene.add(top);
 
-    // Druckplatte
+    // build plate
     const css = getComputedStyle(box);
     const plate = new THREE.Mesh(
       new THREE.BoxGeometry(bed, 1.2, bed),
@@ -154,6 +159,8 @@
     grid.material.transparent = true;
     grid.material.opacity = 0.45;
     scene.add(grid);
+    const front = bedFront(THREE, { bed, accent: css.getPropertyValue('--accent').trim(), text: t('layers.front'), textColor: css.getPropertyValue('--text-2').trim() });
+    scene.add(front);
     scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f99, 1.6));
 
     const height = L ? lz[L - 1] : 10;
@@ -172,7 +179,7 @@
     controls.minDistance = 10;
     controls.maxDistance = Math.max(bed * 2.2, radius * 6);
 
-    // helle Linie für die aktuelle Schicht: eigene Geometrie mit geteiltem Positionspuffer
+    // bright line for the current layer: own geometry with a shared position buffer
     const topGeo = new THREE.BufferGeometry();
     topGeo.setAttribute('position', geo.attributes.position);
     top.geometry = topGeo;
@@ -215,6 +222,7 @@
       cancelAnimationFrame(frame);
       ro.disconnect();
       controls.dispose();
+      front.dispose();
       geo.dispose();
       topGeo.dispose();
       lines.material.dispose();
@@ -230,8 +238,8 @@
     };
   }
 
-  // layer zuerst lesen: bei ctl?.layer(layer) wertet JS das Argument nicht aus, solange ctl null ist (beim Laden),
-  // dann hätte der Effekt keine Abhängigkeit und liefe nie wieder
+  // read layer first: with ctl?.layer(layer) JS doesn't evaluate the argument while ctl is null (while loading),
+  // then the effect would have no dependency and never run again
   $effect(() => {
     const l = Number(layer);
     if (ready) ctl?.layer(l);

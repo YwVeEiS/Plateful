@@ -1,6 +1,6 @@
 <script>
-  // Seitenrahmen: großer Titel (iOS-Stil), optional Zurück-Knopf und Aktion rechts.
-  // Beim Scrollen erscheint oben eine schmale Leiste mit dem Titel.
+  // Page frame: large title (iOS style), optional back button and action on the right.
+  // When scrolling, a narrow bar with the title appears at the top.
   import Icon from './Icon.svelte';
   import { back } from '../lib/router.svelte.js';
   import { t } from '../lib/i18n.svelte.js';
@@ -46,11 +46,11 @@
   .page.narrow {
     max-width: 680px;
   }
-  /* große Fenster (Mac, Desktop): Druckseite, Bibliothek usw. nutzen die Breite */
+  /* large windows (Mac, desktop): print page, library etc. use the width */
   .page.wide {
     max-width: 1680px;
   }
-  /* Ultrawide: fast die ganze Breite, die Seiten verteilen ihren Inhalt dann auf mehr Spalten */
+  /* ultrawide: almost the whole width, the pages then spread their content over more columns */
   @media (min-width: 2000px) {
     .page.wide {
       max-width: 3400px;

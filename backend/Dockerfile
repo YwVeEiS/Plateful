@@ -1,10 +1,10 @@
-# Plateful-Backend: Python-Laufzeit plus Slicer-Engine (Snapmaker Orca, headless).
-# Optional lässt sich unter /code eigener Code einbinden (siehe start.sh), sonst läuft der eingebaute Stand.
-# Basis Ubuntu 24.04, weil die Orca-AppImage dafür gebaut ist.
+# Plateful backend: Python runtime plus slicer engine (Snapmaker Orca, headless).
+# Optionally your own code can be mounted under /code (see start.sh), otherwise the built-in version runs.
+# Based on Ubuntu 24.04 because the Orca AppImage is built for it.
 
 ARG ORCA_VERSION=2.4.1
 
-# --- Engine laden, Prüfsumme gegen GitHub prüfen, entpacken -----------------------------
+# --- Download the engine, check the checksum against GitHub, unpack -----------------------------
 FROM ubuntu:24.04 AS engine
 ARG ORCA_VERSION
 RUN apt-get update && apt-get install --no-install-recommends -y ca-certificates curl jq \
@@ -26,7 +26,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     ORCA_BIN=/opt/orca/AppRun \
     ORCA_PROFILES=/opt/orca/resources/profiles \
     ORCA_VERSION=$ORCA_VERSION
-# Bibliotheken, die Orca auch ohne Bildschirm lädt (GTK/WebKit/GL), dazu Python und ffmpeg (X1-Kamera)
+# Libraries Orca loads even without a display (GTK/WebKit/GL), plus Python and ffmpeg (X1 camera)
 RUN apt-get update && apt-get install --no-install-recommends -y \
       ca-certificates tzdata python3 python3-venv \
       libgl1 libglu1-mesa libegl1 libgles2 libosmesa6 \

@@ -1,6 +1,6 @@
 <script>
-  // Eine Zeile in einer List: Icon (farbiges Kästchen), Titel, Untertitel, Wert rechts, Pfeil.
-  // Mit href/onclick antippbar. Inhalt rechts über das Snippet `trailing`.
+  // One row in a List: icon (coloured square), title, subtitle, value on the right, chevron.
+  // Tappable with href/onclick. Content on the right via the snippet `trailing`.
   import Icon from './Icon.svelte';
 
   let {
@@ -62,7 +62,7 @@
     text-align: left;
     text-decoration: none;
   }
-  /* Trennlinie ab dem Text, wie bei iOS */
+  /* separator starts at the text, like on iOS */
   .row:not(:last-child)::after {
     content: '';
     position: absolute;

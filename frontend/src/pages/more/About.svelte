@@ -7,7 +7,7 @@
   import { changeServerUrl } from '../../lib/nativeapp.js';
 
   const changeServer = changeServerUrl();
-  // Adresse des Quellcodes (AGPL): beim Bauen über VITE_SOURCE_URL
+  // address of the source code (AGPL): set at build time via VITE_SOURCE_URL
   const sourceUrl = import.meta.env.VITE_SOURCE_URL || 'https://github.com/YwVeEiS/Plateful';
 </script>
 

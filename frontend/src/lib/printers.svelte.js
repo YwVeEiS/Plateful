@@ -1,4 +1,4 @@
-// Drucker, Aufträge und Slice-Ergebnisse: einmal laden, danach hält der Live-Kanal alles aktuell.
+// Printers, jobs and slice results: load once, after that the live channel keeps everything current.
 import { get } from './api.js';
 import { onLive } from './live.svelte.js';
 
@@ -8,7 +8,7 @@ export const store = $state({
   catalog: null,
   printers: [],
   jobs: [],
-  slices: {}, // id → slice (nur die, die diese Sitzung angestoßen hat)
+  slices: {}, // id → slice (only those this session started)
 });
 
 let started = false;
@@ -35,7 +35,7 @@ export function startPrinters() {
   if (started) return;
   started = true;
   onLive((msg) => {
-    if (msg.type === 'hello' && store.loaded) loadPrinters(); // nach Neuverbindung frisch holen
+    if (msg.type === 'hello' && store.loaded) loadPrinters(); // fetch fresh after reconnecting
     else if (msg.type === 'printer') upsertPrinter(msg.printer);
     else if (msg.type === 'printer_removed') store.printers = store.printers.filter((p) => p.id !== msg.id);
     else if (msg.type === 'job') upsertJob(msg.job);
@@ -61,11 +61,28 @@ export function printerById(id) {
 }
 
 export function modelLabel(model) {
-  return store.catalog?.models?.[model]?.label ?? model;
+  return store.catalog?.models?.[model]?.label ?? String(model ?? '').replace(/^orca:/, '');
 }
 
-/** Wurden die Einstellungen einer 3MF (printer_model aus der Datei) für dieses Druckermodell gemacht?
- *  Gleiche Regel wie catalog.same_printer im Backend; unbekannt zählt als gleich. */
+/** Catalog again (after a printer was added or got another model, or a printer profile was imported). */
+export async function refreshCatalog() {
+  try {
+    store.catalog = await get('/catalog');
+  } catch {
+    /* keep the old one */
+  }
+  machines = null;
+}
+
+// every printer model the slicer knows, for the model picker (loaded on first use)
+let machines = null;
+export function loadMachines() {
+  if (!machines) machines = get('/catalog/machines').then((r) => r.machines).catch((e) => { machines = null; throw e; });
+  return machines;
+}
+
+/** Were a 3MF's settings (printer_model from the file) made for this printer model?
+ *  Same rule as catalog.same_printer in the backend; unknown counts as the same. */
 export function samePrinter(model, creator) {
   const m = store.catalog?.models?.[model];
   if (!creator || !m) return true;
@@ -74,14 +91,14 @@ export function samePrinter(model, creator) {
   return [m.label, m.machine].some((n) => norm(n) && (c.startsWith(norm(n)) || norm(n).startsWith(c)));
 }
 
-/** Wartende Aufträge eines Druckers (Warteschlange), älteste zuerst. */
+/** A printer's waiting jobs (queue), oldest first. */
 export function queueOf(printerId) {
   return store.jobs
     .filter((j) => j.printer_id === printerId && ['queued', 'uploaded', 'sending'].includes(j.status))
     .sort((a, b) => a.position - b.position || a.id - b.id);
 }
 
-/** Zuletzt fehlgeschlagene Aufträge (zum erneuten Starten). */
+/** Recently failed jobs (to start again). */
 export function failedOf(printerId) {
   return store.jobs.filter((j) => j.printer_id === printerId && j.status === 'failed').slice(0, 3);
 }
@@ -102,7 +119,7 @@ export function grams(g) {
   return g < 10 ? `${g.toFixed(1).replace('.', ',')} g` : `${Math.round(g)} g`;
 }
 
-/** Ende als Uhrzeit („fertig um 14:35“). */
+/** End as a clock time ("done at 14:35"). */
 export function endClock(sec, lang) {
   if (!sec) return '';
   const d = new Date(Date.now() + sec * 1000);
@@ -111,7 +128,7 @@ export function endClock(sec, lang) {
   return { time, days };
 }
 
-// --- Farben -------------------------------------------------------------------------
+// --- Colours -------------------------------------------------------------------------
 
 function rgb(hex) {
   const h = (hex || '').replace('#', '');
@@ -119,7 +136,7 @@ function rgb(hex) {
   return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
 }
 
-/** Abstand zweier Farben (grob wahrnehmungsgerecht, „redmean“). */
+/** Distance of two colours (roughly perceptual, "redmean"). */
 export function colorDistance(a, b) {
   const x = rgb(a);
   const y = rgb(b);
@@ -129,15 +146,15 @@ export function colorDistance(a, b) {
   return Math.sqrt((2 + r / 256) * d[0] ** 2 + 4 * d[1] ** 2 + (2 + (255 - r) / 256) * d[2] ** 2);
 }
 
-/** Werkzeuge, in denen etwas steckt (für die Zuordnung). */
+/** Tools that have something loaded (for the mapping). */
 export function usableTools(printer) {
   return (printer?.state?.tools ?? []).filter((t) => !t.empty && (t.type || t.color));
 }
 
-/** Filamente des Modells automatisch Werkzeugen zuordnen: gleiches Material, ähnlichste Farbe. */
+/** Map the model's filaments to tools automatically: same material, closest colour. */
 export function autoMapping(filaments, printer, multi = filaments.length > 1) {
   let tools = usableTools(printer);
-  // Mehrfarbig: die externe Spule (Bambu 254) lässt sich nicht mit dem AMS mischen
+  // multi-colour: the external spool (Bambu 254) can't be mixed with the AMS
   const ams = tools.filter((t) => t.index !== 254);
   if (multi && ams.length) tools = ams;
   if (!tools.length) return filaments.map(() => 0);
@@ -146,7 +163,7 @@ export function autoMapping(filaments, printer, multi = filaments.length > 1) {
     let score = Infinity;
     for (const t of tools) {
       const same = !f.type || !t.type || normType(t.type) === normType(f.type);
-      // nicht eingezogene Spulen (U1: Filament nicht im Werkzeug) nur, wenn nichts anderes passt
+      // spools that aren't fed in (U1: filament not in the tool) only if nothing else fits
       const s = colorDistance(f.color, t.color) + (same ? 0 : 2000) + (t.loaded === false ? 1000 : 0);
       if (s < score) {
         score = s;
@@ -162,7 +179,7 @@ function normType(s) {
   return t === 'PET' ? 'PETG' : t;
 }
 
-/** Schrift auf einer Farbfläche: hell oder dunkel. */
+/** Text on a colour area: light or dark. */
 export function onColor(hex) {
   const c = rgb(hex);
   if (!c) return 'var(--text)';

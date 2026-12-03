@@ -1,5 +1,5 @@
 <script>
-  // Zugangsschlüssel für andere Programme (Hausautomation, MCP-Server). Wird nur einmal angezeigt.
+  // Access tokens for other programs (home automation, MCP server). Shown only once.
   import Page from '../../components/Page.svelte';
   import List from '../../components/List.svelte';
   import Row from '../../components/Row.svelte';

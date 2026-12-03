@@ -1,7 +1,7 @@
 <script>
-  // Öffnen per Link: erkennt die Seite (Printables, MakerWorld, Thingiverse, direkter Link), zeigt Titel und Bild
-  // und die ladbaren Dateien. Antippen lädt die Datei in die Bibliothek und geht weiter in den Druck-Ablauf.
-  // Seiten, die nur im Browser laden (Anmeldung, Cloudflare), bekommen einen Knopf zum Öffnen und den Hinweis zum Ablegen.
+  // Open from link: recognises the site (Printables, MakerWorld, Thingiverse, direct link), shows title and image
+  // and the downloadable files. Tapping loads the file into the library and goes on to the print flow.
+  // Sites that only download in the browser (sign-in, Cloudflare) get a button to open them and the hint to drop the file.
   import Sheet from './Sheet.svelte';
   import List from './List.svelte';
   import Row from './Row.svelte';
@@ -10,12 +10,12 @@
   import { t, errorText } from '../lib/i18n.svelte.js';
   import { go } from '../lib/router.svelte.js';
 
-  // url gesetzt = Link auflösen; packed gesetzt = Ergebnis einer abgelegten ZIP ({pack, name, entries})
+  // url set = resolve the link; packed set = result of a dropped ZIP ({pack, name, entries})
   let { url = $bindable(null), packed = $bindable(null) } = $props();
 
   let info = $state(null);
   let error = $state(null);
-  let loading = $state(''); // ref oder Eintrag, der gerade lädt
+  let loading = $state(''); // ref or entry that is loading right now
   let pack = $state(null); // {pack, name, entries}
   let open = $state(false);
 

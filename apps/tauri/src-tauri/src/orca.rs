@@ -1,10 +1,10 @@
-// Snapmaker Orca für den lokalen Modus bei Bedarf laden: Die App bringt Orca normalerweise nicht mit (spart
-// rund 480 MB), sondern lädt es beim ersten Start des lokalen Modus von GitHub, prüft die SHA-256-Prüfsumme
-// und legt es im App-Datenordner ab (orca/<Version>/). Am Mac wird dabei nur der Teil für den eigenen
-// Prozessor übernommen (ditto --arch). Eine App mit eingebautem Orca (build-mac.sh mit ORCA_BUNDLE=1) nimmt
-// dieses, dann ist kein Laden nötig.
+// Download Snapmaker Orca for local mode when needed: the app normally doesn't bundle Orca (saves
+// about 480 MB) but downloads it from GitHub the first time local mode starts, checks the SHA-256 checksum
+// and stores it in the app data folder (orca/<version>/). On the Mac only the part for the own
+// processor is kept (ditto --arch). An app with Orca built in (build-mac.sh with ORCA_BUNDLE=1) uses
+// that one, then nothing needs to be downloaded.
 //
-// Geladen wird mit dem curl des Systems (macOS, Windows 10+, Linux), damit die App keine eigene HTTPS-Bibliothek braucht.
+// Downloaded with the system's curl (macOS, Windows 10+, Linux) so the app needs no HTTPS library of its own.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -63,7 +63,7 @@ fn state(s: &str, done: u64, total: u64) {
     set(Progress { state: s.into(), done, total, error: String::new() });
 }
 
-/// Orca-Programm und Profilordner unterhalb eines Orca-Ordners (eingebaut: local/orca, geladen: orca/<Version>)
+/// Orca program and profile folder below an Orca folder (built in: local/orca, downloaded: orca/<version>)
 pub fn paths(o: &Path) -> (PathBuf, PathBuf) {
     if cfg!(target_os = "macos") {
         let app = o.join("Snapmaker Orca.app").join("Contents");
@@ -84,10 +84,10 @@ fn installed_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<PathBuf
     app.path().app_data_dir().ok().map(|d| d.join("orca").join(VERSION))
 }
 
-/// Markierung, die erst nach vollständigem Einrichten geschrieben wird (halbe oder kaputte Stände gelten als fehlend)
+/// Marker written only after setup has fully finished (half or broken states count as missing)
 const MARK: &str = ".plateful-ok";
 
-/// Ordner mit einem nutzbaren Orca: eingebaut oder geladen
+/// Folder with a usable Orca: built in or downloaded
 pub fn find<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<PathBuf> {
     bundled(app).or_else(|| installed_dir(app).filter(|d| paths(d).0.is_file() && d.join(MARK).is_file()))
 }
@@ -112,7 +112,7 @@ pub fn orca_status<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Status {
     }
 }
 
-/// Laden im Hintergrund starten; den Fortschritt liefert orca_status
+/// Start the download in the background; orca_status reports the progress
 #[tauri::command]
 pub fn orca_install<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(), String> {
     if let Ok(g) = PROGRESS.lock() {
@@ -140,7 +140,7 @@ fn install(asset: &Asset, dest: &Path) -> Result<(), String> {
     std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
     let file = tmp.join(asset.url.rsplit('/').next().unwrap_or("orca"));
 
-    // Laden: curl im Hintergrund, Fortschritt über die Dateigröße
+    // Download: curl in the background, progress from the file size
     let mut child = Command::new(if cfg!(windows) { "curl.exe" } else { "curl" })
         .args(["-fsSL", "--retry", "3", "--connect-timeout", "20", "-o"])
         .arg(&file)
@@ -173,7 +173,7 @@ fn install(asset: &Asset, dest: &Path) -> Result<(), String> {
     if !paths(&stage).0.is_file() {
         return Err("unpack".into());
     }
-    // ältere Versionen und einen halben Stand ersetzen
+    // replace older versions and a half-finished state
     if let Ok(list) = std::fs::read_dir(&root) {
         for e in list.flatten() {
             let n = e.file_name();
@@ -227,8 +227,8 @@ fn unpack(file: &Path, tmp: &Path, stage: &Path) -> Result<(), String> {
             .map(|e| e.path())
             .find(|p| p.extension().is_some_and(|x| x == "app"))
             .ok_or("no_app")?;
-        // nur der eigene Prozessor (spart gut 130 MB). Danach passt Snapmakers Signatur nicht mehr, und macOS
-        // beendet Orca („beschädigt“, Exit -9); deshalb ad-hoc neu signieren und prüfen.
+        // only the own processor (saves a good 130 MB). Snapmaker's signature no longer fits after that, and macOS
+        // kills Orca ("damaged", exit -9); so re-sign ad hoc and verify.
         let arch = if cfg!(target_arch = "aarch64") { "arm64" } else { "x86_64" };
         let out = stage.join("Snapmaker Orca.app");
         run(Command::new("/usr/bin/ditto").args(["--arch", arch]).arg(&app).arg(&out))?;
@@ -243,7 +243,7 @@ fn unpack(file: &Path, tmp: &Path, stage: &Path) -> Result<(), String> {
 
 #[cfg(windows)]
 fn unpack(file: &Path, _tmp: &Path, stage: &Path) -> Result<(), String> {
-    // tar.exe (Windows 10+) entpackt auch ZIP; liegt alles in einem Unterordner, wird der zum Orca-Ordner
+    // tar.exe (Windows 10+) also unpacks ZIP; if everything is in one subfolder, that becomes the Orca folder
     run(Command::new("tar").arg("-xf").arg(file).arg("-C").arg(stage))?;
     if !paths(stage).0.is_file() {
         if let Some(sub) = std::fs::read_dir(stage).ok().and_then(|l| l.flatten().map(|e| e.path()).find(|p| p.is_dir())) {

@@ -1,4 +1,4 @@
-"""Öffnen per Link: ohne Internet, Downloads werden nachgebildet."""
+"""Open from link: without internet, downloads are faked."""
 import shutil
 import zipfile
 
@@ -43,7 +43,7 @@ def test_zip_pack(client, admin, monkeypatch, tmp_path):
     boden = r["entries"][1]["entry"]
     f = client.post("/api/import/fetch", json={"pack": r["pack"], "entry": boden}).json()["file"]
     assert f["name"] == "Boden.stl"
-    # kein Modell im Eintrag, fremdes Paket
+    # no model in the entry, foreign package
     assert client.post("/api/import/fetch", json={"pack": r["pack"], "entry": 3}).status_code == 400
     assert client.post("/api/import/fetch", json={"pack": "x" * 16, "entry": 0}).status_code == 410
 

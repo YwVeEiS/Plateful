@@ -1,4 +1,4 @@
-"""Admin: Einladungen, Benutzer und Einstellungen der Installation."""
+"""Admin: invitations, users and settings of the installation."""
 import secrets
 import re
 import sqlite3
@@ -13,7 +13,7 @@ from .db import get_app_settings, get_db, row, rows, set_app_settings, shown_app
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
-# Ohne leicht verwechselbare Zeichen (0/O, 1/l/I)
+# without easily confused characters (0/O, 1/l/I)
 _ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 
@@ -108,7 +108,7 @@ def delete_user(uid: int, user: dict = Depends(admin_user), conn: sqlite3.Connec
 
 @router.post("/users/{uid}/reset")
 def reset_link(uid: int, user: dict = Depends(admin_user), conn: sqlite3.Connection = Depends(get_db)):
-    """Einmal-Link zum Zurücksetzen des Passworts (24 Stunden gültig)."""
+    """One-time link to reset the password (valid for 24 hours)."""
     if not row(conn.execute("SELECT id FROM users WHERE id = ?", (uid,))):
         raise HTTPException(404, {"code": "user_not_found"})
     token = secrets.token_urlsafe(24)
@@ -126,7 +126,7 @@ class AppSettingsIn(BaseModel):
     price_per_kg: float | None = Field(default=None, ge=0, le=10000)
     currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
     detect_url: str | None = Field(default=None, max_length=300)
-    detect_token: str | None = Field(default=None, max_length=300)  # "" = löschen
+    detect_token: str | None = Field(default=None, max_length=300)  # "" = delete
     detect_base: str | None = Field(default=None, max_length=300)
 
 

@@ -1,7 +1,7 @@
 <script>
-  // Mischfarben (Snapmaker Orca „Color Mixing“): zwei Filamente wechseln sich Schicht für Schicht ab,
-  // von außen sieht das wie eine eigene Farbe aus. Anteil = Anteil von Filament B in Prozent.
-  // mixes: [{a, b, ratio}] mit Filament-Nummern ab 1; base: '' oder 'm1' … (ganzes Modell in dieser Mischung)
+  // Mixed colours (Snapmaker Orca "Color Mixing"): two filaments alternate layer by layer,
+  // from outside that looks like a colour of its own. Share = share of filament B in percent.
+  // mixes: [{a, b, ratio}] with filament numbers from 1; base: '' or 'm1' … (whole model in this mix)
   import List from './List.svelte';
   import { t } from '../lib/i18n.svelte.js';
 
@@ -11,7 +11,7 @@
 
   function add() {
     if (mixes.length >= 8) return;
-    if (count < 2) onneed?.(2); // zweites Filament anlegen
+    if (count < 2) onneed?.(2); // add a second filament
     mixes = [...mixes, { a: 1, b: 2, ratio: 50 }];
     if (!base) base = `m${mixes.length}`;
   }
@@ -32,7 +32,7 @@
     const v = m ? parseInt(m[1], 16) : 0xcccccc;
     return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
   }
-  // Mischfarbe als Vorschau: linear gemischt (Licht addiert sich in etwa linear)
+  // mixed colour as a preview: mixed linearly (light adds up roughly linearly)
   function blend(m) {
     const lin = (x) => ((x / 255) ** 2.2);
     const a = hex(colorOf(m.a)).map(lin);

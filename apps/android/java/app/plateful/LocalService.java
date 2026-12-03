@@ -14,9 +14,9 @@ import android.os.Build;
 import android.os.IBinder;
 
 /**
- * Vordergrunddienst, solange das lokale Backend läuft: Benachrichtigung „Plateful läuft lokal“ mit „Beenden“.
- * Ohne ihn beendet Android den Backend-Prozess bald, wenn die App im Hintergrund ist (laufende Drucke, Zeitraffer).
- * Er hält außerdem die DNS-Server für das Backend aktuell (LocalServer.writeResolv).
+ * Foreground service while the local backend runs: notification "Plateful is running locally" with "Stop".
+ * Without it Android soon kills the backend process when the app is in the background (running prints, timelapses).
+ * It also keeps the DNS servers for the backend up to date (LocalServer.writeResolv).
  */
 public class LocalService extends Service {
     static final String STOP = "app.plateful.STOP";

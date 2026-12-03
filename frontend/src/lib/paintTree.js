@@ -1,17 +1,17 @@
-// Orca-Unterteilungsbaum je Dreieck (TriangleSelector in OrcaSlicer, Bambu Studio und PrusaSlicer).
-// Ein Knoten ist entweder ein Blatt (Zahl = Zustand) oder {c, k}: c = geteilte Seiten | Sonderseite << 2,
-// k = Kinder in Baum-Reihenfolge. Knoten werden nie verändert, nur neu gebaut (für Rückgängig).
-// Gespeichert als Hex-Text aus 4-Bit-Werten in umgekehrter Reihenfolge, Kinder rückwärts.
-// Teilungsregeln wie Farbwerk (src/lib/mesh/splitMesh.ts), dort mit den Slicern geprüft.
+// Orca subdivision tree per triangle (TriangleSelector in OrcaSlicer, Bambu Studio and PrusaSlicer).
+// A node is either a leaf (number = state) or {c, k}: c = split sides | special side << 2,
+// k = children in tree order. Nodes are never changed, only rebuilt (for undo).
+// Stored as hex text of 4-bit values in reversed order, children backwards.
+// Split rules as in Farbwerk (src/lib/mesh/splitMesh.ts), checked there against the slicers.
 
-export const TREE = 254; // Byte-Wert für „dieses Dreieck hat einen Baum“
+export const TREE = 254; // byte value for "this triangle has a tree"
 const MAX_DEPTH = 24;
 
 export function isLeaf(node) {
   return typeof node === 'number';
 }
 
-// Hex-Text → Knoten; wirft bei kaputten Daten
+// hex text → node; throws on broken data
 export function decodeTree(hex) {
   if (!hex) return 0;
   const nib = [];
@@ -47,7 +47,7 @@ export function decodeTree(hex) {
   return node;
 }
 
-// Knoten → Hex-Text ('' = ungemalt)
+// node → hex text ('' = unpainted)
 export function encodeTree(node) {
   if (node === 0) return '';
   const nib = [];
@@ -69,7 +69,7 @@ export function encodeTree(node) {
 
 const mid = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2];
 
-// Ecken der Kinder in Baum-Reihenfolge (wie TriangleSelector::perform_split)
+// vertices of the children in tree order (like TriangleSelector::perform_split)
 export function splitVerts(c, a, b, d) {
   const sides = c & 3;
   const s = sides === 3 ? 0 : c >> 2;
@@ -104,7 +104,7 @@ export function splitVerts(c, a, b, d) {
   ];
 }
 
-// Teilbaum mit lauter gleichen Blättern → ein Blatt
+// subtree with only equal leaves → one leaf
 export function collapse(node) {
   if (isLeaf(node)) return node;
   const k = node.k.map(collapse);
@@ -128,7 +128,7 @@ export function leafCount(node) {
   return n;
 }
 
-// häufigster Zustand nach Fläche (Kinder einer Teilung gleich groß gerechnet, reicht für die Anzeige)
+// most common state by area (children of a split counted as equal size, good enough for display)
 export function dominant(node) {
   if (isLeaf(node)) return node;
   const w = new Map();

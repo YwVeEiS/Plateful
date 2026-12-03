@@ -1,6 +1,6 @@
 <script>
-  // Ein eigenes Profil: Werte gegenüber dem Systemprofil ändern (jede Änderung wird gleich gesichert),
-  // umbenennen, löschen. Die Standardwerte gelten für den oben gewählten Drucker.
+  // One own profile: change values against the system profile (every change is saved right away),
+  // rename, delete. The default values apply to the printer chosen above.
   import Page from '../../components/Page.svelte';
   import List from '../../components/List.svelte';
   import Row from '../../components/Row.svelte';
@@ -109,7 +109,11 @@
       {#if p.fallback}<br />{t('profiles.fallback', { name: p.inherits })}{/if}
     </p>
 
-    <FieldList groups={GROUPS[p.kind]} fields={p.fields} defaults={p.defaults} bind:values {label} {groupLabel} disabled={!p.editable} onset={save} />
+    {#if p.kind === 'machine'}
+      <p class="note">{t('profiles.machine_hint')}</p>
+    {:else}
+      <FieldList groups={GROUPS[p.kind]} fields={p.fields} defaults={p.defaults} bind:values {label} {groupLabel} disabled={!p.editable} onset={save} />
+    {/if}
 
     {#if p.other.length}
       <List footer={showOther ? t('profiles.other_hint') : ''}>

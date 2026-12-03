@@ -1,5 +1,5 @@
 <script>
-  // Passwort über einen Einmal-Link neu setzen: #/reset/TOKEN
+  // Set a new password with a one-time link: #/reset/TOKEN
   import AuthShell from '../components/AuthShell.svelte';
   import Button from '../components/Button.svelte';
   import Field from '../components/Field.svelte';

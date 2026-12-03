@@ -1,11 +1,11 @@
-"""Namensauflösung für die Android-App.
+"""Name resolution for the Android app.
 
-Das Backend läuft dort mit einer mitgebrachten glibc, und die findet weder /etc/resolv.conf noch /etc/hosts
-(Android hat beides nicht an dieser Stelle). Ohne Hilfe scheitert so jeder Name (Spoolman, MakerWorld-Links,
-Web-Push). Die App schreibt deshalb die DNS-Server des aktuellen Netzes in eine Datei (PLATEFUL_RESOLV,
-eine Zeile „nameserver <IP>“ je Server) und aktualisiert sie bei jedem Netzwechsel. install() ersetzt
-socket.getaddrinfo: Namen fragt es selbst per UDP bei diesen Servern an (A, sonst AAAA), Adressen und
-alles andere gehen unverändert an das Original. „localhost“ ist immer 127.0.0.1 bzw. ::1.
+The backend runs there with a bundled glibc, which finds neither /etc/resolv.conf nor /etc/hosts
+(Android has neither at that place). Without help every name fails (Spoolman, MakerWorld links,
+web push). So the app writes the DNS servers of the current network to a file (PLATEFUL_RESOLV,
+one line "nameserver <IP>" per server) and updates it on every network change. install() replaces
+socket.getaddrinfo: it asks these servers for names itself over UDP (A, otherwise AAAA); addresses and
+everything else go to the original unchanged. "localhost" is always 127.0.0.1 or ::1.
 """
 import ipaddress
 import os
@@ -83,7 +83,7 @@ def _parse(msg: bytes, qid: int, qtype: int) -> tuple[list[str], int]:
 
 
 def query(server: str, host: str, qtype: int) -> tuple[list[str], int]:
-    """Eine Anfrage (qtype 1 = A, 28 = AAAA) an einen Server; Adressen und kleinste TTL."""
+    """One query (qtype 1 = A, 28 = AAAA) to one server; addresses and the smallest TTL."""
     qid = secrets.randbelow(65536)
     packet = struct.pack(">HHHHHH", qid, 0x0100, 1, 0, 0, 0) + _qname(host) + struct.pack(">HH", qtype, 1)
     fam = socket.AF_INET6 if ":" in server else socket.AF_INET
@@ -122,7 +122,7 @@ def resolve(host: str, family: int = socket.AF_UNSPEC) -> list[tuple[int, str]]:
             ttl = min(max(t, 5), 300)
             break
         if found:
-            break  # IPv4 genügt, AAAA nur, wenn es keine A-Einträge gibt
+            break  # IPv4 is enough, AAAA only if there are no A records
     if found:
         with _lock:
             _cache[key] = (now + ttl, found)

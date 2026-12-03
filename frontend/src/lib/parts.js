@@ -1,18 +1,18 @@
-// Teile eines Objekts: Modifikatoren (eigene Einstellungen in einem Bereich), negative Teile (Aussparungen),
-// zusätzliche Teile (z. B. erhabener Text in anderer Farbe) und Höhenbereiche.
-// Ein Teil wird in Bett-Ausrichtung beschrieben (Größe, Versatz zur Mitte des Objekts beim Anlegen) und mit `base`
-// (Bett → Objekt, beim Anlegen festgehalten) in die Koordinaten des Objekts gebracht. Dreht man das Objekt später,
-// dreht sich das Teil mit.
-// Für das Backend: {"<src>": {parts: [{kind, name, mesh: gzip+Base64 Float32-Dreiecke, settings}], ranges: [...]}}
+// Parts of an object: modifiers (own settings in a region), negative parts (cut-outs),
+// additional parts (e.g. raised text in another colour) and height ranges.
+// A part is described in bed orientation (size, offset from the object's centre when added) and brought into the
+// object's coordinates with `base` (bed → object, recorded when added). If the object is rotated later,
+// the part rotates with it.
+// For the backend: {"<src>": {parts: [{kind, name, mesh: gzip+Base64 Float32 triangles, settings}], ranges: [...]}}
 
 export const KINDS = ['modifier', 'negative', 'part'];
 export const SHAPES = ['box', 'cylinder', 'sphere', 'text'];
-export const MAX_PARTS = 20; // wie im Backend
+export const MAX_PARTS = 20; // like in the backend
 export const MAX_RANGES = 20;
 
 let fontPromise = null;
 export function loadFont() {
-  // Droid Sans Bold (Apache 2.0, aus three.js), mit Umlauten; erst laden, wenn Text gebraucht wird
+  // Droid Sans Bold (Apache 2.0, from three.js), with umlauts; load only when text is needed
   fontPromise ??= Promise.all([
     import('three/examples/jsm/loaders/FontLoader.js'),
     import('three/examples/fonts/droid/droid_sans_bold.typeface.json?url'),
@@ -20,7 +20,7 @@ export function loadFont() {
   return fontPromise;
 }
 
-// Geometrie in Bett-Ausrichtung, Mitte im Ursprung (Text: Mitte der Grundfläche, liegt auf z = 0)
+// geometry in bed orientation, centre at the origin (text: centre of the base, lies on z = 0)
 export async function shapeGeometry(THREE, p) {
   const [x, y, z] = p.size;
   if (p.shape === 'cylinder') {
@@ -48,7 +48,7 @@ export async function shapeGeometry(THREE, p) {
   return g;
 }
 
-// Lage des Teils im Objekt: base · Versatz (· Drehung um Z)
+// placement of the part in the object: base · offset (· rotation about Z)
 export function partMatrix(THREE, p) {
   const m = new THREE.Matrix4().fromArray(p.base);
   const t = new THREE.Matrix4().makeTranslation(p.off[0], p.off[1], p.off[2]);
@@ -75,9 +75,9 @@ async function pack(floats) {
   return packLayer(new Uint8Array(floats.buffer, floats.byteOffset, floats.byteLength));
 }
 
-// Teil nicht unter die Unterseite des Objekts reichen lassen: Orca stürzt sonst ab (auch bei 0,01 mm).
-// Mit place.top auch nicht darüber (Aussparungen und Bereiche: Orca zählt sie sonst zur Höhe).
-// place: {m: Lage des Objekts auf dem Bett (Matrix4), bottom/top: Unter- und Oberseite in Bett-z}
+// don't let a part reach below the object's bottom: Orca crashes otherwise (even at 0.01 mm).
+// with place.top not above it either (cut-outs and ranges: Orca counts them towards the height otherwise).
+// place: {m: placement of the object on the bed (Matrix4), bottom/top: bottom and top in bed z}
 export function clampBottom(THREE, g, place) {
   const inv = place.m.clone().invert();
   const pos = g.attributes.position;
@@ -93,7 +93,7 @@ export function clampBottom(THREE, g, place) {
   }
 }
 
-// Für den Slice-Auftrag: map src → {parts, ranges}; placeOf(src) → {m, bottom} oder null
+// for the slice job: map src → {parts, ranges}; placeOf(src) → {m, bottom} or null
 export async function payload(THREE, map, placeOf = () => null) {
   const out = {};
   for (const [src, spec] of map) {
@@ -123,7 +123,7 @@ function settingsFor(p) {
   return s;
 }
 
-// Schlüssel für „hat sich etwas geändert“ (neu slicen)
+// key for "something changed" (slice again)
 export function partsKey(map) {
   const o = [];
   for (const [src, spec] of map) {
@@ -132,7 +132,7 @@ export function partsKey(map) {
   return o.length ? JSON.stringify(o) : '';
 }
 
-// höchste benutzte Filament-Nummer (für weitere Filamente im Auftrag)
+// highest used filament number (for more filaments in the job)
 export function maxExtruder(map) {
   let n = 0;
   for (const spec of map.values()) {

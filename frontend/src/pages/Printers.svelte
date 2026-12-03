@@ -1,5 +1,5 @@
 <script>
-  // Startseite: je Drucker eine Karte mit Live-Zustand und Warteschlange.
+  // Home page: one card per printer with live state and queue.
   import Page from '../components/Page.svelte';
   import EmptyState from '../components/EmptyState.svelte';
   import Button from '../components/Button.svelte';
@@ -9,12 +9,17 @@
   import PrinterSettings from '../components/PrinterSettings.svelte';
   import { t, errorText } from '../lib/i18n.svelte.js';
   import { session } from '../lib/session.svelte.js';
-  import { store, startPrinters, loadPrinters } from '../lib/printers.svelte.js';
+  import { store, startPrinters, loadPrinters, modelLabel } from '../lib/printers.svelte.js';
 
   startPrinters();
 
   let adding = $state(false);
   let editing = $state(null);
+
+  // printers that can't be reached go below the others as one compact list
+  const isOffline = (p) => (p.state?.status ?? 'offline') === 'offline';
+  const online = $derived(store.printers.filter((p) => !isOffline(p)));
+  const offline = $derived(store.printers.filter(isOffline));
 
   const greeting = $derived.by(() => {
     const h = new Date().getHours();
@@ -43,11 +48,32 @@
       {/if}
     </EmptyState>
   {:else}
-    <div class="grid">
-      {#each store.printers as p (p.id)}
-        <PrinterCard printer={p} onsettings={(x) => (editing = x)} />
-      {/each}
-    </div>
+    {#if online.length}
+      <div class="grid">
+        {#each online as p (p.id)}
+          <PrinterCard printer={p} onsettings={(x) => (editing = x)} />
+        {/each}
+      </div>
+    {/if}
+    {#if offline.length}
+      <h3 class="off-title" class:first={!online.length}>{t('printers.offline_title', { n: offline.length })}</h3>
+      <ul class="off">
+        {#each offline as p (p.id)}
+          <li>
+            <a href={`#/printer/${p.id}`}>
+              <span class="dot"></span>
+              <span class="nm">{p.name}</span>
+              <span class="md">{modelLabel(p.model)}</span>
+            </a>
+            {#if session.user?.is_admin}
+              <button type="button" class="gear" aria-label={t('printers.settings')} onclick={() => (editing = p)}>
+                <Icon name="gear" size={18} />
+              </button>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    {/if}
   {/if}
 </Page>
 
@@ -66,6 +92,74 @@
     .grid {
       grid-template-columns: 1fr;
     }
+  }
+  .off-title {
+    font-size: 13px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-2);
+    margin: 28px 4px 8px;
+  }
+  .off-title.first {
+    margin-top: 0;
+  }
+  .off {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    border-radius: var(--r-lg);
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
+    overflow: hidden;
+  }
+  .off li {
+    display: flex;
+    align-items: center;
+  }
+  .off li + li {
+    border-top: 1px solid var(--separator);
+  }
+  .off a {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 16px;
+    color: inherit;
+    text-decoration: none;
+  }
+  .off .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--text-3);
+    flex: none;
+  }
+  .off .nm {
+    flex: 0 1 auto;
+    min-width: 0;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .off .md {
+    flex: 1 1 0;
+    min-width: 0;
+    color: var(--text-2);
+    font-size: 14px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .gear {
+    border: 0;
+    background: none;
+    color: var(--text-2);
+    padding: 12px 16px;
+    cursor: pointer;
   }
   .loading {
     display: grid;

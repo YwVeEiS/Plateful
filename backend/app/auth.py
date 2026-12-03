@@ -1,4 +1,4 @@
-"""Anmeldung, Sitzungen, Einrichtung und eigenes Konto."""
+"""Sign-in, sessions, setup and own account."""
 import hashlib
 import json
 import re
@@ -29,8 +29,8 @@ ACCENTS = ("blue", "indigo", "purple", "pink", "red", "orange", "yellow", "green
 DEFAULT_SETTINGS = {
     "language": "auto",  # auto | de | en
     "theme": "auto",  # auto | light | dark
-    "accent": "",  # leer = Akzentfarbe der Installation
-    "advanced": False,  # Advanced-Schalter im Druck-Ablauf
+    "accent": "",  # empty = the installation's accent colour
+    "advanced": False,  # advanced switch in the print flow
 }
 
 
@@ -107,7 +107,7 @@ def create_session(conn: sqlite3.Connection, response: Response, request: Reques
         max_age=days * 86400 if remember else None,
         httponly=True,
         samesite="lax",
-        # Secure nur über HTTPS, sonst klappt die Anmeldung über http://IP:8320 nicht
+        # Secure only over HTTPS, otherwise signing in over http://IP:8320 doesn't work
         secure=request.url.scheme == "https",
         path="/",
     )
@@ -117,7 +117,7 @@ TOKEN_PREFIX = "plf_"
 
 
 def token_user(request, conn: sqlite3.Connection) -> dict | None:
-    """Zugangsschlüssel im Header „Authorization: Bearer plf_…“ (andere Programme, MCP-Server)."""
+    """Access token in the header "Authorization: Bearer plf_…" (other programs, MCP servers)."""
     h = request.headers.get("authorization") or ""
     if not h.lower().startswith("bearer "):
         return None
@@ -133,8 +133,8 @@ def token_user(request, conn: sqlite3.Connection) -> dict | None:
 
 
 def session_user(request, conn: sqlite3.Connection) -> dict | None:
-    """Request oder WebSocket: Benutzer zur Sitzung im Cookie, sonst zum Zugangsschlüssel."""
-    # Mit Bearer-Header zählt nur der Schlüssel (diese Aufrufe sind von der CSRF-Prüfung ausgenommen)
+    """Request or WebSocket: the user of the session in the cookie, otherwise of the access token."""
+    # With a Bearer header only the token counts (these calls are exempt from the CSRF check)
     if (request.headers.get("authorization") or "").lower().startswith("bearer "):
         return token_user(request, conn)
     token = request.cookies.get(config.SESSION_COOKIE)
@@ -160,7 +160,7 @@ def admin_user(user: dict = Depends(current_user)) -> dict:
     return user
 
 
-# --- Schutz gegen Passwort-Raten -----------------------------------------------
+# --- Protection against password guessing -----------------------------------------------
 _fail_lock = threading.Lock()
 _failures: dict[str, list[float]] = {}
 FAIL_WINDOW = 600
@@ -190,7 +190,7 @@ def reset_failures() -> None:
         _failures.clear()
 
 
-# --- Admin beim ersten Start --------------------------------------------------
+# --- Admin on first start --------------------------------------------------
 
 def bootstrap_admin(conn: sqlite3.Connection) -> None:
     if not (config.ADMIN_USER and config.ADMIN_PASSWORD):
@@ -231,14 +231,14 @@ class ResetIn(BaseModel):
     password: str
 
 
-# Startseiten der Apps: Tauri (Mac/Linux, Windows) und Android (WebView mit eingebauten Seiten)
+# Start pages of the apps: Tauri (Mac/Linux, Windows) and Android (WebView with built-in pages)
 LOCAL_APPS = ("tauri://localhost", "http://tauri.localhost", "https://appassets.androidplatform.net")
 
 
 @router.get("/local")
 def local_login(key: str, request: Request, app: str = "", to: str = "#/", conn: sqlite3.Connection = Depends(get_db)):
-    """Lokaler Modus: Die Desktop-App öffnet diese Adresse mit ihrem Schlüssel und ist damit angemeldet.
-    Beim ersten Mal legt Plateful dafür einen Admin „lokal“ an (Passwort zufällig, Anmeldung nur über die App)."""
+    """Local mode: the desktop app opens this address with its key and is signed in with that.
+    The first time, Plateful creates an admin "lokal" for this (random password, sign-in only through the app)."""
     host = request.client.host if request.client else ""
     if not config.LOCAL_KEY or host not in ("127.0.0.1", "::1") or not secrets.compare_digest(key, config.LOCAL_KEY):
         raise HTTPException(404, {"code": "not_found"})
@@ -248,7 +248,7 @@ def local_login(key: str, request: Request, app: str = "", to: str = "#/", conn:
             cur = conn.execute("INSERT INTO users(username, password_hash, role) VALUES (?,?, 'admin')",
                                ("lokal", hash_password(secrets.token_urlsafe(24))))
             u = {"id": cur.lastrowid}
-        # to: Ziel in der WebApp, z. B. „Öffnen per Link“ von einem Slicer-Knopf
+        # to: target in the web app, e.g. "Open from link" from a slicer button
         hash_ = to if to.startswith("#/") and len(to) < 4000 and not any(c in to for c in "\r\n") else "#/"
         target = "/" + (f"?platefulApp={quote(app, safe='')}" if app in LOCAL_APPS else "") + hash_
         response = RedirectResponse(target, status_code=303)
@@ -265,13 +265,13 @@ def state(request: Request, conn: sqlite3.Connection = Depends(get_db)):
         "user": public_user(u) if u else None,
         "app": shown_app_settings(get_app_settings(conn)),
         "version": current_version(),
-        "local": bool(config.LOCAL_KEY),  # lokaler Modus der App (eingebautes Backend)
+        "local": bool(config.LOCAL_KEY),  # the app's local mode (built-in backend)
     }
 
 
 @router.post("/setup")
 def setup(body: SetupIn, request: Request, response: Response, conn: sqlite3.Connection = Depends(get_db)):
-    """Einrichtungsassistent: erstes Konto (Admin) und Grundeinstellungen. Geht nur, solange es kein Konto gibt."""
+    """Setup wizard: first account (admin) and basic settings. Only works while there is no account."""
     if conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] > 0:
         raise HTTPException(409, {"code": "already_set_up"})
     username = body.username.strip()
@@ -371,7 +371,7 @@ def reset_password(body: ResetIn, request: Request, conn: sqlite3.Connection = D
     return {"ok": True}
 
 
-# --- Eigenes Konto ------------------------------------------------------------
+# --- Own account ------------------------------------------------------------
 
 class PasswordIn(BaseModel):
     old_password: str

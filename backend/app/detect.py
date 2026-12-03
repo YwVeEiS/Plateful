@@ -1,13 +1,13 @@
-"""Fehlererkennung („Spaghetti-Erkennung“) mit der Obico-ML-API (selbst gehostet, z. B. Container
+"""Failure detection ("spaghetti detection") with the Obico ML API (self-hosted, e.g. container
 `thespaghettidetective/ml_api`).
 
-Die ML-API holt das Bild selbst per URL: `GET <url>/p/?img=<Bild-URL>` (optional `Authorization: Bearer <Token>`),
-Antwort `{"detections": [[Name, Konfidenz, [x, y, b, h]], …]}`, Gesundheit unter `GET <url>/hc/`.
-Plateful stellt jedes Kamerabild deshalb kurz unter einer einmaligen Adresse bereit (`/api/detect/frame/<Marke>.jpg`).
+The ML API fetches the frame itself by URL: `GET <url>/p/?img=<frame URL>` (optional `Authorization: Bearer <token>`),
+answer `{"detections": [[name, confidence, [x, y, w, h]], …]}`, health at `GET <url>/hc/`.
+So Plateful briefly provides each camera frame under a one-time address (`/api/detect/frame/<token>.jpg`).
 
-Bewertung wie bei Obico vereinfacht: Summe der Konfidenzen je Bild, geglättet (EWMA). Über der Warnschwelle kommt
-eine Mitteilung (einmal je Druck), über der Pausenschwelle wird pausiert, wenn das am Drucker eingestellt ist.
-Die ersten Minuten eines Drucks zählen nicht (erste Schicht, Kamera stellt sich ein).
+Scoring simplified as in Obico: sum of the confidences per frame, smoothed (EWMA). Above the warning threshold
+a notification goes out (once per print), above the pause threshold the print is paused if the printer is set to.
+The first minutes of a print don't count (first layer, camera settling).
 """
 import asyncio
 import json
@@ -31,11 +31,11 @@ from .printers.manager import manager
 log = logging.getLogger("plateful.detect")
 router = APIRouter(prefix="/api")
 
-INTERVAL = 20          # Sekunden zwischen zwei Bildern je Drucker
-WARMUP = 180           # Sekunden nach Druckbeginn ohne Bewertung
-ALPHA = 0.3            # Glättung
-FRAME_TTL = 60         # so lange ist ein bereitgestelltes Bild abrufbar
-SENSITIVITY = {        # (warnen, pausieren) für die geglättete Summe der Konfidenzen
+INTERVAL = 20          # seconds between two frames per printer
+WARMUP = 180           # seconds after the print start without scoring
+ALPHA = 0.3            # smoothing
+FRAME_TTL = 60         # how long a provided frame can be fetched
+SENSITIVITY = {        # (warn, pause) for the smoothed sum of the confidences
     "low": (0.6, 0.95),
     "normal": (0.4, 0.7),
     "high": (0.25, 0.5),
@@ -47,12 +47,12 @@ _frames: dict[str, tuple[float, bytes]] = {}
 
 @dataclass
 class Watch:
-    """Zustand je Drucker während eines Drucks."""
+    """State per printer during a print."""
     job: str | None = None
     since: float = 0.0
     ewm: float = 0.0
-    last: float = 0.0          # letzte Summe
-    at: float = 0.0            # Zeitpunkt der letzten Bewertung
+    last: float = 0.0          # last sum
+    at: float = 0.0            # time of the last scoring
     frames: int = 0
     warned: bool = False
     paused: bool = False
@@ -64,7 +64,7 @@ watches: dict[int, Watch] = {}
 
 
 def lan_ip() -> str:
-    """Eigene Adresse im LAN (für die Bild-URL, die die ML-API abruft). Es wird nichts gesendet."""
+    """Own address in the LAN (for the frame URL the ML API fetches). Nothing is sent."""
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
         s.connect(("192.0.2.1", 9))
@@ -146,7 +146,7 @@ async def snapshot(printer_id: int) -> bytes | None:
 
 
 async def check(printer_id: int, cfg: dict, ask=ask_ml, now: float | None = None) -> Watch | None:
-    """Ein Durchgang für einen Drucker. Gibt den Zustand zurück (None = nicht überwacht)."""
+    """One pass for one printer. Returns the state (None = not monitored)."""
     now = now or time.time()
     a = manager.adapters.get(printer_id)
     pc = printer_cfg(printer_id)
@@ -170,7 +170,7 @@ async def check(printer_id: int, cfg: dict, ask=ask_ml, now: float | None = None
         dets = await ask(cfg, jpg)
     except (httpx.HTTPError, ValueError) as e:
         w.error = "ml_unreachable"
-        log.info("ML-API für Drucker %s: %s", printer_id, e)
+        log.info("ML API for printer %s: %s", printer_id, e)
         return w
     w.error = None
     w.last, w.boxes = score(dets)
@@ -183,7 +183,7 @@ async def check(printer_id: int, cfg: dict, ask=ask_ml, now: float | None = None
     url = f"#/printer/{printer_id}"
     if pc["action"] == "pause" and w.ewm >= pause and not w.paused:
         w.paused = True
-        push.manual_pause[printer_id] = now  # keine zweite Mitteilung „pausiert“
+        push.manual_pause[printer_id] = now  # no second "paused" notification
         try:
             await a.command("pause")
             await push.notify("problem", f"{name}: pausiert", "Die Fehlererkennung hat etwas Verdächtiges gesehen "
@@ -222,17 +222,17 @@ async def loop() -> None:
             for pid in list(manager.adapters):
                 try:
                     await check(pid, cfg)
-                except Exception:  # noqa: BLE001 – die Schleife darf nicht sterben
-                    log.exception("Fehlererkennung Drucker %s", pid)
+                except Exception:  # noqa: BLE001 – the loop must not die
+                    log.exception("Failure detection printer %s", pid)
         except Exception:  # noqa: BLE001
-            log.exception("Fehlererkennung")
+            log.exception("Failure detection")
 
 
 # --- API ------------------------------------------------------------------------------
 
 @router.get("/detect/frame/{tok}.jpg")
 def frame(tok: str):
-    # ohne Anmeldung: die ML-API ruft das Bild ab; die Marke ist zufällig und nur kurz gültig
+    # without sign-in: the ML API fetches the frame; the token is random and only valid briefly
     item = _frames.get(tok)
     if not item or time.time() - item[0] > FRAME_TTL:
         raise HTTPException(404)
@@ -273,7 +273,7 @@ def put_detect(printer_id: int, body: DetectIn, user: dict = Depends(current_use
 
 @router.post("/detect/test")
 async def test(user: dict = Depends(admin_user)):
-    """Erreicht Plateful die ML-API? Mit Kamerabild eines Druckers auch die ganze Kette (ML-API holt das Bild)."""
+    """Does Plateful reach the ML API? With a printer's camera frame also the whole chain (ML API fetches the frame)."""
     cfg = config()
     if not cfg["url"]:
         raise HTTPException(400, {"code": "detect_not_configured"})

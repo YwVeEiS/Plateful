@@ -1,9 +1,9 @@
-"""Zeitraffer der Drucker ansehen, laden und löschen.
+"""View, download and delete the printers' timelapses.
 
-Die Videos liegen auf dem Drucker (U1: Moonraker-Wurzel „timelapse“, Bambu: /timelapse auf der microSD).
-Zum Ansehen lädt das Backend ein Video einmal in `DATA_DIR/timelapses/<drucker>/` und liefert es von dort
-(mit Range, damit der Browser spulen kann). Bambu-P1/A1 nehmen AVI (MJPEG) auf, das Browser nicht abspielen;
-ffmpeg macht daraus MP4 (H.264). Ungenutzte Videos löscht das Backend nach 14 Tagen bzw. ab 3 GB.
+The videos live on the printer (U1: Moonraker root "timelapse", Bambu: /timelapse on the microSD).
+For viewing, the backend downloads a video once to `DATA_DIR/timelapses/<printer>/` and serves it from there
+(with Range, so the browser can seek). Bambu P1/A1 record AVI (MJPEG), which browsers don't play;
+ffmpeg turns it into MP4 (H.264). The backend deletes unused videos after 14 days or above 3 GB.
 """
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ _NAME = re.compile(r"^[^/\\\x00]{1,200}$")
 
 _tasks: dict[tuple[int, str], asyncio.Task] = {}
 _errors: dict[tuple[int, str], str] = {}
-_lists: dict[int, tuple[float, list[dict]]] = {}  # kurzer Zwischenspeicher der Listen (FTPS ist langsam)
+_lists: dict[int, tuple[float, list[dict]]] = {}  # short cache of the lists (FTPS is slow)
 
 
 def cache_dir(printer_id: int) -> Path:
@@ -78,7 +78,7 @@ async def _find(printer_id: int, name: str) -> dict:
 
 
 def prune() -> None:
-    """Alte bzw. zu viele zwischengespeicherte Videos löschen (zuletzt genutzt bleibt)."""
+    """Delete old or too many cached videos (the most recently used stay)."""
     root = config.DATA_DIR / "timelapses"
     if not root.exists():
         return
@@ -89,7 +89,7 @@ def prune() -> None:
         total += st.st_size
         if p.suffix != ".mp4" or time.time() - st.st_mtime > KEEP_DAYS * 86400 or total > MAX_BYTES:
             if p.suffix == ".part" and time.time() - st.st_mtime < 3600:
-                continue  # wird gerade geladen
+                continue  # being downloaded right now
             p.unlink(missing_ok=True)
 
 
@@ -152,7 +152,7 @@ async def list_timelapses(printer_id: int, fresh: bool = False, user: dict = Dep
 
 @router.post("/{printer_id}/timelapses/prepare")
 async def prepare(printer_id: int, name: str, user: dict = Depends(current_user)):
-    """Video zum Ansehen bereitstellen (laden, ggf. umwandeln). Antwort sofort; erneut fragen, bis „ready“."""
+    """Prepare a video for viewing (download, convert if needed). Answers right away; ask again until "ready"."""
     await _find(printer_id, name)
     key = (printer_id, name)
     st = _status(printer_id, name)
@@ -166,10 +166,10 @@ async def prepare(printer_id: int, name: str, user: dict = Depends(current_user)
             await _prepare(printer_id, name)
         except PrinterError as e:
             _errors[key] = e.code
-            log.warning("Zeitraffer %s/%s: %s %s", printer_id, name, e.code, e.detail)
+            log.warning("Timelapse %s/%s: %s %s", printer_id, name, e.code, e.detail)
         except Exception:  # noqa: BLE001
             _errors[key] = "timelapse_failed"
-            log.exception("Zeitraffer %s/%s", printer_id, name)
+            log.exception("Timelapse %s/%s", printer_id, name)
 
     _tasks[key] = asyncio.create_task(run())
     await asyncio.sleep(0.05)
@@ -181,7 +181,7 @@ async def video(printer_id: int, name: str, download: bool = False, user: dict =
     p = _video_path(printer_id, name)
     if not p.exists():
         raise HTTPException(404, {"code": "timelapse_not_ready"})
-    p.touch()  # zuletzt genutzt
+    p.touch()  # last used
     fname = name.rsplit(".", 1)[0] + ".mp4"
     return FileResponse(p, media_type="video/mp4", filename=fname if download else None,
                         content_disposition_type="attachment" if download else "inline")

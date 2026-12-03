@@ -1,6 +1,6 @@
 <script>
-  // Druck-Ablauf mit Datei: Vorschau, Drucker, Farben, Einstellungen. Jede Änderung slicet im
-  // Hintergrund neu; die Zusammenfassung zeigt Zeit und Gramm, dann Drucken/Einreihen/Hochladen.
+  // Print flow for a file: preview, printer, colors, settings. The Slice button slices the current
+  // settings; the summary shows time and grams, then print/queue/upload.
   import { untrack } from 'svelte';
   import Page from '../components/Page.svelte';
   import Button from '../components/Button.svelte';
@@ -51,12 +51,12 @@
   let printerId = $state(null);
   let useCreator = $state(true);
   let plate = $state(1);
-  let morePlates = $state([]); // weitere Platten, gesliced im selben Lauf und nacheinander gedruckt
-  let group = $state([]); // [{id, plate}] des letzten Slice-Auftrags
+  let morePlates = $state([]); // further plates, sliced in the same run and printed one after another
+  let group = $state([]); // [{id, plate}] of the last slice job
   let mapping = $state([]);
   let basic = $state(loadBasic());
   let advancedOn = $state(loadFlag('plateful-advanced-on'));
-  let advanced = $state({}); // nur geänderte Orca-Werte, gelten für diesen Druck
+  let advanced = $state({}); // only changed Orca values, apply to this print
   let plateType = $state(null);
   let options = $state({ bed_level: true, flow_cali: false, timelapse: false });
   let showOptions = $state(false);
@@ -66,20 +66,20 @@
   let viewer = $state();
   let viewerSettled = $state(false);
   let view = $state('model'); // model | layers
-  let editing = $state(false); // Bearbeiten in 3D
-  let edit = $state(null); // [{src, m}] oder null (unverändert)
-  let extraEdits = $state([]); // viele Kopien: Bearbeitung je weiterer Platte (gilt nur mit edit)
+  let editing = $state(false); // editing in 3D
+  let edit = $state(null); // [{src, m}] or null (unchanged)
+  let extraEdits = $state([]); // many copies: edit per further plate (only applies with edit)
   let editInfo = $state({});
   let editOutside = $state(false);
   let canEdit = $state(false);
   let painting = $state(false); // Malen (M5)
-  let paint = $state.raw(null); // [{key, n, color?, supports?, seam?}] (Uint8Array je Dreieck, 255 = unverändert, 254 = Baum in trees)
+  let paint = $state.raw(null); // [{key, n, color?, supports?, seam?}] (Uint8Array per triangle, 255 = unchanged, 254 = tree in trees)
   let paintVersion = $state(0);
   let paintUndo = $state(false);
   let canPaint = $state(false);
-  let reserve = null; // {n, tool}: Farbe, die beim ersten Strich als neues Filament angelegt wird
-  let picking = $state(null); // Index des Filaments, dessen Spule gewählt wird
-  // eigene Profile (Mehr → Profile): Prozess statt Qualität, Filament je Modell-Filament (null = passend zur Spule)
+  let reserve = null; // {n, tool}: colour that is added as a new filament on the first stroke
+  let picking = $state(null); // index of the filament whose spool is being chosen
+  // own profiles (More → Profiles): process instead of quality, filament per model filament (null = matching the spool)
   let ownProfiles = $state([]);
   let processProfile = $state(null);
   let filProfiles = $state([]);
@@ -88,37 +88,66 @@
     .catch(() => null);
   const ownFilaments = $derived(ownProfiles.filter((x) => x.kind === 'filament'));
   const ownProcesses = $derived(ownProfiles.filter((x) => x.kind === 'process'));
+  // Orca's own profiles for the chosen printer; a choice is stored as "sys:<name>", own profiles as their id
+  let sysProfiles = $state({ processes: [], filaments: [] });
+  let filSearch = $state('');
+  const isSys = (v) => typeof v === 'string' && v.startsWith('sys:');
+  const processProfileId = $derived(typeof processProfile === 'number' ? processProfile : null);
+  const processName = $derived(isSys(processProfile) ? processProfile.slice(4) : null);
   let sending = $state('');
-  let plateAsk = $state(null); // Aktion, die nach „Platte frei“ ausgeführt wird
+  let plateAsk = $state(null); // action run after "Plate is clear"
 
   const analysis = $derived(file?.analysis ?? {});
   const baseFilaments = $derived(analysis.filaments?.length ? analysis.filaments : [{ color: null, type: null }]);
-  // gemalte Farben über die der Datei hinaus (M5)
+  // painted colours beyond the file's (M5)
   let extraFilaments = $state([]);
-  let partsKey = $state(''); // Teile und Höhenbereiche (lib/parts.js), '' = keine
-  let partsMax = 0; // höchste Filament-Nummer in Teilen
-  // Mischfarben (Color Mixing): [{a, b, ratio}], baseFil '' oder 'm1' … = ganzes Modell in dieser Mischung
+  let partsKey = $state(''); // parts and height ranges (lib/parts.js), '' = none
+  let partsMax = 0; // highest filament number in parts
+  // mixed colours (Color Mixing): [{a, b, ratio}], baseFil '' or 'm1' … = whole model in this mix
   let mixes = $state([]);
   let baseFil = $state('');
   const filaments = $derived([...baseFilaments, ...extraFilaments]);
-  const filProfileIds = $derived(filaments.map((_, i) => filProfiles[i] ?? null));
+  const filProfileIds = $derived(filaments.map((_, i) => (typeof filProfiles[i] === 'number' ? filProfiles[i] : null)));
+  const filNames = $derived(filaments.map((_, i) => (isSys(filProfiles[i]) ? filProfiles[i].slice(4) : null)));
+  $effect(() => {
+    const id = printerId;
+    sysProfiles = { processes: [], filaments: [] };
+    if (!id) return;
+    get(`/printers/${id}/system-profiles`)
+      .then((r) => {
+        if (printerId === id) sysProfiles = r;
+      })
+      .catch(() => {});
+  });
+  // filament profiles for the colour being picked: same material first, then by search
+  const sysFilChoices = $derived.by(() => {
+    if (picking == null) return [];
+    const want = (toolFor(picking)?.type || filaments[picking]?.type || '').toUpperCase();
+    const q = filSearch.trim().toLowerCase();
+    let list = sysProfiles.filaments;
+    if (q) list = list.filter((f) => `${f.name} ${f.type} ${f.vendor}`.toLowerCase().includes(q));
+    else if (want) list = list.filter((f) => f.type === want);
+    return list.slice(0, 60);
+  });
   const plates = $derived(analysis.plates ?? []);
   const printer = $derived(printerId ? printerById(printerId) : null);
   const model = $derived(printer ? store.catalog?.models?.[printer.model] : null);
-  // Druckbett des gewählten Druckers (mm); die 3D-Ansicht wird bei einem Wechsel neu aufgebaut
+  // build plate of the chosen printer (mm); the 3D view is rebuilt on a change
   const bed = $derived(BED[printer?.model] ?? 256);
   const tools = $derived(usableTools(printer));
   const isBambu = $derived(printer?.protocol === 'bambu');
+  // bed levelling and timelapse switches exist for Bambu and the U1; other Klipper printers start plainly
+  const hasOptions = $derived(isBambu || printer?.model === 'snapmaker_u1');
   const creatorPossible = $derived(file?.ext === '.3mf' && !!analysis.creator_settings);
-  // in der App mit „Slicen auf diesem Gerät“: Server bereitet vor, Orca läuft hier (lib/device.js)
+  // in the app with "Slice on this device": the server prepares, Orca runs here (lib/device.js)
   const onDevice = !!deviceSlicer();
   $effect(() => {
     for (const s of [slice, ...groupSlices.map((g) => g.s)]) {
       if (s?.status === 'device') sliceOnDevice(s.id);
     }
   });
-  // Einstellungen für einen anderen Drucker (z. B. P2S-Projekt auf dem U1): standardmäßig die eigenen nehmen;
-  // „Aus der Datei“ übernimmt dann nur die Form-Einstellungen (Backend: catalog.DESIGN_KEYS)
+  // settings for another printer (e.g. a P2S project on the U1): take our own by default;
+  // "From the file" then only takes the shape settings (backend: catalog.DESIGN_KEYS)
   const creatorForeign = $derived(creatorPossible && !!printer && !samePrinter(printer.model, analysis.creator_printer));
   $effect(() => {
     const f = creatorForeign;
@@ -128,7 +157,7 @@
   const result = $derived(slice?.status === 'done' ? slice.result : null);
   const used = $derived(result?.used_filaments ?? null);
 
-  // geschätzte Filamentkosten (Spulenpreis aus Spoolman, sonst Standardpreis) und Spulen, die knapp werden
+  // estimated filament cost (spool price from Spoolman, otherwise the default price) and spools running low
   let cost = $state(null);
   $effect(() => {
     const id = result ? sliceId : null;
@@ -139,8 +168,8 @@
   const short = $derived(cost?.short ?? []);
   const groupSlices = $derived(group.length > 1 ? group.map((g) => ({ ...g, s: store.slices[g.id] })) : []);
   const groupDone = $derived(groupSlices.length > 0 && groupSlices.every((g) => g.s?.status === 'done'));
-  // mit mehreren Platten erst senden, wenn alle fertig sind
-  const ready = $derived(!!result && (group.length < 2 || groupDone));
+  // with several plates only send when all are done
+  const ready = $derived(!!result && !stale && (group.length < 2 || groupDone));
   const groupTotal = $derived(
     groupDone
       ? {
@@ -178,7 +207,7 @@
     }
   }
 
-  // Datei laden
+  // load the file
   $effect(() => {
     get(`/files/${fileId}`)
       .then((f) => {
@@ -188,7 +217,7 @@
       .catch((e) => (loadError = e));
   });
 
-  // „Nochmal drucken“ aus der Bibliothek (#/print/<id>?from=<slice>): Einstellungen dieses Slice übernehmen
+  // "Print again" from the library (#/print/<id>?from=<slice>): take the settings of that slice
   const fromSlice = Number(route.query.from) || null;
   let prefill = $state(fromSlice ? 'pending' : null); // pending | ready | null
   let prefillParams = null;
@@ -215,6 +244,12 @@
       for (const [i, info] of Object.entries(p.profiles.filaments)) fp[Number(i)] = info.id;
       filProfiles = fp;
     }
+    if (p.system_profiles?.process) processProfile = 'sys:' + p.system_profiles.process;
+    if (p.system_profiles?.filaments) {
+      const fp = [...filProfiles];
+      for (const [i, name] of Object.entries(p.system_profiles.filaments)) fp[Number(i)] = 'sys:' + name;
+      filProfiles = fp;
+    }
     if (p.advanced && Object.keys(p.advanced).length) {
       advanced = { ...p.advanced };
       advancedOn = true;
@@ -229,7 +264,7 @@
     toast(t(p.edit || p.painted ? 'library.again_lost' : 'library.again_hint'), { ms: 3500 });
   });
 
-  // Drucker vorwählen: zuletzt benutzter, sonst ein freier, sonst der erste
+  // preselect a printer: the last used one, otherwise a free one, otherwise the first
   $effect(() => {
     if (printerId || !store.printers.length || prefill) return;
     let last = null;
@@ -256,6 +291,9 @@
     const p = printerById(id);
     plateType = p?.settings?.plate ?? store.catalog?.models?.[p?.model]?.default_plate ?? 'textured';
     options.bed_level = p?.protocol === 'bambu';
+    // Orca profiles belong to one printer
+    if (isSys(processProfile)) processProfile = null;
+    if (filProfiles.some(isSys)) filProfiles = filProfiles.map((v) => (isSys(v) ? null : v));
     remap();
   }
 
@@ -264,13 +302,13 @@
     mapping = autoMapping(filaments, printer, shownIdx.length > 1);
   }
 
-  // Werkzeuge ändern sich (Spule gewechselt) oder Datei kommt an: neu zuordnen, wenn die Zuordnung nicht mehr passt
+  // tools change (spool swapped) or the file arrives: map again if the mapping no longer fits
   $effect(() => {
     if (!file || !printer) return;
     const valid = new Set(tools.map((x) => x.index));
     if (mapping.some((m) => tools.length && !valid.has(m))) remap();
     else if (mapping.length !== filaments.length) {
-      // gemalte Farben dazu/weg: vorhandene Zuordnung behalten
+      // painted colours added/removed: keep the existing mapping
       if (mapping.length && mapping.length < filaments.length) {
         mapping = [...mapping, ...autoMapping(filaments, printer, shownIdx.length > 1).slice(mapping.length)];
       } else if (mapping.length > filaments.length && filaments.length) mapping = mapping.slice(0, filaments.length);
@@ -278,7 +316,7 @@
     }
   });
 
-  // Viewer: erst ein Bild machen, dann slicen (für das Vorschaubild auf dem Drucker)
+  // viewer: take an image first, then slice (for the preview image on the printer)
   function snapshotWanted() {
     return file && (file.ext !== '.3mf' || !thumbUrl || !!edit);
   }
@@ -302,7 +340,7 @@
 
   function showPlate(idx) {
     if (morePlates.includes(idx)) {
-      // gleiche Auswahl, nur eine andere Platte ansehen: vorhandenes Ergebnis zeigen, nicht neu slicen
+      // same choice, only viewing another plate: show the existing result, don't slice again
       morePlates = [...morePlates.filter((x) => x !== idx), plate].sort((a, b) => a - b);
       const g = group.find((x) => x.plate === idx);
       if (g) sliceId = g.id;
@@ -310,7 +348,7 @@
     plate = idx;
   }
 
-  // Malen: Filament-Nummer für ein Werkzeug (neue Farbe erst beim ersten Strich anlegen)
+  // painting: filament number for a tool (add a new colour only on the first stroke)
   function colorOf(idx) {
     const i = mapping.indexOf(idx);
     if (i >= 0) return i + 1;
@@ -334,7 +372,7 @@
 
   function stopPainting() {
     painting = false;
-    // nicht (mehr) benutzte neue Farben am Ende wieder entfernen
+    // remove new colours that are no longer used at the end
     const used = viewer?.paintAct('usedColors') ?? 1;
     const keep = Math.max(0, Math.max(used, partsMax) - baseFilaments.length);
     if (extraFilaments.length > keep) {
@@ -359,7 +397,7 @@
     );
   }
 
-  // Teile in weiteren Filamenten: Filamente bis zur Nummer anlegen (Werkzeuge des Druckers der Reihe nach)
+  // parts in further filaments: add filaments up to that number (the printer's tools in order)
   function growFor(n) {
     while (filaments.length < Math.min(n, 16)) {
       const tl = tools[filaments.length] ?? tools[tools.length - 1];
@@ -368,14 +406,14 @@
     }
   }
 
-  // höchste Filament-Nummer, die eine Mischfarbe braucht
+  // highest filament number a mixed colour needs
   function mixNeed() {
     return Math.max(0, ...mixes.flatMap((m) => [m.a, m.b]));
   }
-  // nur Mischungen aus vorhandenen Filamenten schicken
+  // only send mixes of existing filaments
   const validMixes = $derived(mixes.filter((m) => m.a !== m.b && m.a <= filaments.length && m.b <= filaments.length));
-  // Farben, die die gewählten Platten wirklich nutzen. 3MF-Projekte listen oft alle Filamente des Projekts bzw. AMS,
-  // auch wenn das Objekt einfarbig ist. Unbekannt (bemalt, keine Angabe) oder selbst gemalt: alle zeigen.
+  // colours the chosen plates really use. 3MF projects often list all filaments of the project or AMS,
+  // even if the object is single-colour. Unknown (painted, no info) or painted here: show all.
   const shownIdx = $derived.by(() => {
     const all = filaments.map((_, i) => i);
     if (paint) return all;
@@ -394,8 +432,8 @@
     const out = all.filter((i) => set.has(i));
     return out.length ? out : all;
   });
-  // ausgeblendete Filamente laufen mit dem ersten sichtbaren (Orca braucht für jedes ein Profil);
-  // wird eines sichtbar (Mischfarbe, Teil), bekommt es ein eigenes Werkzeug, möglichst ein noch freies
+  // hidden filaments run with the first visible one (Orca needs a profile for each);
+  // if one becomes visible (mixed colour, part), it gets a tool of its own, a free one if possible
   let prevShown = null;
   $effect(() => {
     const s = shownIdx;
@@ -428,7 +466,7 @@
       const before = partsMax;
       partsMax = e.partsMax || 0;
       growFor(partsMax);
-      // weniger Filamente in Teilen und nichts gemalt: überzählige wieder entfernen
+      // fewer filaments in parts and nothing painted: remove the extra ones again
       if (partsMax < before && !paint) {
         const keep = Math.max(0, Math.max(partsMax, mixNeed()) - baseFilaments.length);
         if (extraFilaments.length > keep) {
@@ -444,7 +482,7 @@
     if (e.info) editInfo = e.info;
   }
 
-  // andere Platte: Bearbeitung gilt nicht mehr
+  // another plate: the edit no longer applies
   let editPlate = 1;
   $effect(() => {
     if (plate !== editPlate) {
@@ -463,21 +501,19 @@
     }
   });
 
-  // Neu slicen, sobald sich etwas ändert (kurz entprellt)
-  let timer;
-  let sentKey = '';
-  $effect(() => {
-    const key = JSON.stringify({ printerId, useCreator, plates: [plate, ...morePlates].sort((a, b) => a - b), mapping, basic, plateType, advanced: advancedOn ? advanced : {}, processProfile, filProfileIds, edit, extraEdits, paintVersion: paint ? paintVersion : 0, partsKey, mixes: validMixes, baseFil });
-    if (!file || !printerId || !mapping.length || editing || painting || prefill) return;
-    if (snapshotWanted() && !viewerSettled) return;
-    if (key === sentKey) return; // z. B. nur eine andere der gewählten Platten angesehen
-    clearTimeout(timer);
-    timer = setTimeout(() => {
-      sentKey = key;
-      startSlice();
-    }, 450);
-    return () => clearTimeout(timer);
-  });
+  // Slicing starts only from the button. wantKey describes the current settings, sentKey the ones of the
+  // last slice; if they differ, the result is stale and can't be printed until it's sliced again.
+  let sentKey = $state('');
+  const wantKey = $derived(JSON.stringify({ printerId, useCreator, plates: [plate, ...morePlates].sort((a, b) => a - b), mapping, basic, plateType, advanced: advancedOn ? advanced : {}, processProfile, filProfileIds, filNames, edit, extraEdits, paintVersion: paint ? paintVersion : 0, partsKey, mixes: validMixes, baseFil }));
+  const canSlice = $derived(!!file && !!printerId && mapping.length > 0 && !editing && !painting && prefill !== 'pending' && (!snapshotWanted() || viewerSettled));
+  const stale = $derived(!!sentKey && wantKey !== sentKey); // only another of the chosen plates viewed: same key
+  const slicing = $derived(!!sliceId && !!slice && !stale && !['done', 'failed', 'cancelled'].includes(slice.status));
+
+  function sliceNow() {
+    if (!canSlice || slicing) return;
+    sentKey = wantKey;
+    startSlice();
+  }
 
   async function startSlice() {
     sliceErr = null;
@@ -497,12 +533,14 @@
         use_creator: creatorPossible && useCreator,
         basic,
         advanced: advancedOn ? advanced : {},
-        process_profile: processProfile,
+        process_profile: processProfileId,
         filament_profiles: filProfileIds,
+        process_name: processName,
+        filament_names: filNames,
         plate_type: plateType,
         mapping,
         thumbnail: snapshotWanted() ? viewer?.snapshot(300) : null,
-        // gemalt, aber nicht verschoben: aktuelle Lage mitschicken (Plateful schreibt dann selbst die 3MF)
+        // painted but not moved: send the current placement too (Plateful then writes the 3MF itself)
         edit: edit ?? (paintData || partsData || base ? viewer?.currentEdit() : null),
         paint: paintData,
         parts: partsData,
@@ -518,7 +556,7 @@
       }
       group = s.group ?? [];
       sliceId = s.id;
-      // falls die Live-Meldung vor der Antwort kam
+      // in case the live message came before the answer
       if (s.status !== 'done') {
         setTimeout(() => refreshSlice(s.id), 1500);
         for (const g of group.slice(1)) setTimeout(() => refreshSlice(g.id, true), 2500);
@@ -555,7 +593,7 @@
     return '';
   }
 
-  // Schneiden: im Browser teilen, als neue 3MF in die Bibliothek, dann mit der neuen Datei weiter
+  // cut: split in the browser, put it into the library as a new 3MF, then go on with the new file
   let cutting = $state(false);
   async function doCut({ z, keep }) {
     if (cutting || !viewer) return;
@@ -594,9 +632,11 @@
     next[i] = id;
     filProfiles = next;
     picking = null;
+    filSearch = '';
   }
 
   function profileName(id) {
+    if (isSys(id)) return id.slice(4);
     return ownProfiles.find((x) => x.id === id)?.name ?? '';
   }
 
@@ -612,8 +652,8 @@
       const opts = isBambu ? options : { bed_level: options.bed_level, timelapse: options.timelapse };
       const job = await post('/jobs', { slice_id: sliceId, action, plate_confirmed: plateConfirmed, options: opts });
       upsertJob(job);
-      // weitere Platten: nacheinander über die Warteschlange
-      const rest = groupDone ? group.slice(1) : []; // bei vielen Kopien kann derselbe Slice mehrfach vorkommen
+      // further plates: one after another through the queue
+      const rest = groupDone ? group.slice(1) : []; // with many copies the same slice can appear more than once
       for (const g of rest) {
         upsertJob(await post('/jobs', { slice_id: g.id, action: action === 'upload' ? 'upload' : 'queue', options: opts }));
       }
@@ -682,7 +722,7 @@
         </div>
         {#if view === 'layers' && result && sliceId && !editing && !painting}
           {#key sliceId}
-            <LayerView {sliceId} {bed} />
+            <LayerView {sliceId} {bed} spoolColors={filaments.map((f, i) => toolFor(i)?.color || f.color || null)} />
           {/key}
         {/if}
         <div class="modelwrap" class:hidden={view === 'layers' && result && sliceId && !editing && !painting}>
@@ -720,12 +760,24 @@
         {/if}
 
         <section class="summary" aria-live="polite">
-          {#if sliceErrorText()}
-            <p class="err"><Icon name="warning" size={18} stroke={2} />{sliceErrorText()}</p>
-          {:else if !result}
+          {#if !sentKey || stale || (sliceErrorText() && !slicing)}
+            <div class="slicebar">
+              {#if sliceErrorText() && !stale}
+                <p class="err"><Icon name="warning" size={18} stroke={2} />{sliceErrorText()}</p>
+              {:else if stale}
+                <p class="hint">{t('print.slice_stale')}</p>
+              {/if}
+              <Button full disabled={!canSlice} onclick={sliceNow}>
+                <Icon name="layers" size={18} stroke={2.2} />{sentKey ? t('print.slice_again') : t('print.slice')}
+              </Button>
+            </div>
+          {/if}
+          {#if !sentKey || (sliceErrorText() && !stale)}
+            <!-- nothing sliced yet, or the error is shown above -->
+          {:else if !result || slicing}
             <p class="working"><span class="spin small"></span>{slice?.status === 'queued' ? t('print.slice_queued') : slice?.status === 'device' ? t('print.slicing_device') : t('print.slicing')}</p>
           {:else}
-            <div class="stats">
+            <div class="stats" class:old={stale}>
               <div class="stat">
                 <Icon name="clock" size={20} />
                 <span class="v">{duration(result.seconds)}</span>
@@ -751,6 +803,9 @@
             {#each short as f (f.spool_id)}
               <p class="err short"><Icon name="warning" size={18} stroke={2} />{t('print.spool_short', { need: grams(f.need), left: grams(f.left) })}</p>
             {/each}
+            {#if result.warnings?.some((w) => w.code === 'nozzle_too_soft')}
+              <p class="err short"><Icon name="warning" size={18} stroke={2} />{t('print.nozzle_too_soft')}</p>
+            {/if}
             {#if (result.grams?.filter((g) => g > 0).length ?? 0) > 1}
               <div class="per-color">
                 {#each result.grams as g, i}
@@ -837,7 +892,7 @@
             {#each shownIdx as i (i)}
               {@const f = filaments[i]}
               {@const tl = toolFor(i)}
-              <Row onclick={() => (picking = i)} disabled={!tools.length && !ownFilaments.length} chevron>
+              <Row onclick={() => (picking = i)} disabled={!tools.length && !ownFilaments.length && !sysProfiles.filaments.length} chevron>
                 <span class="maprow" class:unused={used && !used.includes(i)}>
                   {#if shownIdx.length > 1}
                     <span class="sw" style:background={f.color || 'var(--fill)'}></span>
@@ -858,11 +913,20 @@
           {#if !(creatorPossible && useCreator)}
             <List header={t('print.settings')}>
               <div class="pad stack">
-                {#if ownProcesses.length}
+                {#if ownProcesses.length || sysProfiles.processes.length}
                   <label>{t('profiles.process_profile')}
                     <select class="select" bind:value={processProfile} aria-label={t('profiles.process_profile')}>
                       <option value={null}>{t('profiles.process_none')}</option>
-                      {#each ownProcesses as op (op.id)}<option value={op.id}>{op.name}</option>{/each}
+                      {#if ownProcesses.length}
+                        <optgroup label={t('profiles.own')}>
+                          {#each ownProcesses as op (op.id)}<option value={op.id}>{op.name}</option>{/each}
+                        </optgroup>
+                      {/if}
+                      {#if sysProfiles.processes.length}
+                        <optgroup label={t('profiles.orca')}>
+                          {#each sysProfiles.processes as sp (sp.name)}<option value={'sys:' + sp.name}>{sp.name}</option>{/each}
+                        </optgroup>
+                      {/if}
                     </select>
                   </label>
                 {/if}
@@ -881,7 +945,7 @@
               </Row>
             </List>
             {#if advancedOn}
-              <AdvancedSettings {printerId} {basic} {plateType} tool={mapping[0] ?? 0} {processProfile} filamentProfile={filProfileIds[0]} bind:values={advanced} />
+              <AdvancedSettings {printerId} {basic} {plateType} tool={mapping[0] ?? 0} processProfile={processProfileId} filamentProfile={filProfileIds[0]} {processName} filamentName={filNames[0]} bind:values={advanced} />
             {/if}
           {/if}
 
@@ -895,6 +959,7 @@
             </div>
           </List>
 
+          {#if hasOptions}
           <List>
             <Row title={t('print.options')} onclick={() => (showOptions = !showOptions)} chevron={!showOptions} />
             {#if showOptions}
@@ -905,6 +970,7 @@
               <Row title={t('print.timelapse')}>{#snippet trailing()}<Switch bind:checked={options.timelapse} label={t('print.timelapse')} />{/snippet}</Row>
             {/if}
           </List>
+          {/if}
         {/if}
       </div>
     </div>
@@ -921,7 +987,7 @@
   {/if}
 </Page>
 
-<Sheet open={picking != null} title={tools.length ? t('print.pick_tool') : t('profiles.filament_profile')} onclose={() => (picking = null)}>
+<Sheet open={picking != null} title={tools.length ? t('print.pick_tool') : t('profiles.filament_profile')} onclose={() => { picking = null; filSearch = ''; }}>
   {#if tools.length}
     <List>
       {#each tools as tl (tl.index)}
@@ -940,7 +1006,7 @@
       {/each}
     </List>
   {/if}
-  {#if ownFilaments.length && picking != null}
+  {#if (ownFilaments.length || sysProfiles.filaments.length) && picking != null}
     <List header={t('profiles.filament_profile')}>
       <Row onclick={() => setFilProfile(picking, null)}>
         <span class="mtext"><span>{t('profiles.auto')}</span></span>
@@ -960,6 +1026,24 @@
         </Row>
       {/each}
     </List>
+    {#if sysProfiles.filaments.length}
+      <input class="select fsearch" type="search" bind:value={filSearch} placeholder={t('profiles.orca_search')} aria-label={t('profiles.orca_search')} />
+      <List header={t('profiles.orca')} footer={filSearch ? '' : t('profiles.orca_hint')}>
+        {#each sysFilChoices as sf (sf.name)}
+          <Row onclick={() => setFilProfile(picking, 'sys:' + sf.name)}>
+            <span class="mtext">
+              <span>{sf.name}</span>
+              <small>{[sf.type, sf.vendor].filter(Boolean).join(' · ')}</small>
+            </span>
+            {#snippet trailing()}
+              {#if filProfiles[picking] === 'sys:' + sf.name}<Icon name="check" size={20} stroke={2.4} class="tick" />{/if}
+            {/snippet}
+          </Row>
+        {:else}
+          <p class="sheet-text">{t('profiles.orca_none')}</p>
+        {/each}
+      </List>
+    {/if}
   {/if}
 </Sheet>
 
@@ -981,7 +1065,7 @@
       align-items: start;
     }
   }
-  /* breite Fenster: Modell groß, Einstellungen rechts in fester Breite */
+  /* wide windows: model large, settings on the right with a fixed width */
   @media (min-width: 1300px) {
     .layout {
       grid-template-columns: minmax(0, 1fr) minmax(380px, 460px);
@@ -991,7 +1075,7 @@
       max-height: 72dvh;
     }
   }
-  /* Ultrawide: Einstellungen in zwei bzw. drei Spalten nebeneinander statt einer langen Liste */
+  /* ultrawide: settings in two or three columns side by side instead of one long list */
   @media (min-width: 1900px) {
     .layout {
       grid-template-columns: minmax(0, 1fr) minmax(780px, 940px);
@@ -1006,7 +1090,7 @@
     .left :global(.view) {
       max-height: 80dvh;
     }
-    /* Druckknöpfe unter den Einstellungen statt über die ganze Breite */
+    /* print buttons below the settings instead of across the whole width */
     .go {
       max-width: 940px;
       margin-left: auto;
@@ -1028,7 +1112,7 @@
       position: sticky;
       top: 64px;
     }
-    /* beim Bearbeiten ist das Panel höher als der Bildschirm */
+    /* while editing the panel is taller than the screen */
     .left.editing {
       position: static;
     }
@@ -1073,7 +1157,7 @@
   .done:disabled {
     opacity: 0.45;
   }
-  /* bleibt eingehängt: snapshot() braucht das Modell für das Vorschaubild */
+  /* stays mounted: snapshot() needs the model for the preview image */
   .modelwrap.hidden {
     position: absolute;
     width: 1px;
@@ -1097,6 +1181,27 @@
     display: grid;
     grid-template-columns: repeat(3, 1fr);
     gap: 8px;
+  }
+  .stats.old {
+    opacity: 0.45;
+  }
+  .slicebar {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .slicebar + .stats,
+  .slicebar + .working {
+    margin-top: 14px;
+  }
+  .slicebar .hint {
+    margin: 0;
+    text-align: center;
+    font-size: 13px;
+    color: var(--text-2);
+  }
+  .slicebar .err {
+    margin: 0;
   }
   .stat {
     display: flex;
@@ -1295,6 +1400,9 @@
     width: 80px;
     height: 80px;
     object-fit: contain;
+  }
+  .fsearch {
+    margin: 16px 0 8px;
   }
   .select {
     width: 100%;

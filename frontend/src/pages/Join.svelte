@@ -1,5 +1,5 @@
 <script>
-  // Konto über Einladungslink anlegen: #/join/CODE
+  // Create an account with an invitation link: #/join/CODE
   import AuthShell from '../components/AuthShell.svelte';
   import Button from '../components/Button.svelte';
   import Field from '../components/Field.svelte';

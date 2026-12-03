@@ -1,5 +1,5 @@
 <script>
-  // Eingabefeld mit Beschriftung darüber und Hinweis darunter. Passwortfelder mit „Anzeigen“.
+  // Input field with the label above and a hint below. Password fields with "Show".
   import { t } from '../lib/i18n.svelte.js';
 
   let {

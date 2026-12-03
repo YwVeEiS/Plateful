@@ -1,7 +1,7 @@
 [package]
 name = "plateful"
-version = "0.1.0"
-description = "Plateful – 3D-Druck einfach gemacht"
+version = "0.1.1"
+description = "Plateful – 3D printing made easy"
 authors = ["Plateful"]
 license = "AGPL-3.0-only"
 edition = "2021"

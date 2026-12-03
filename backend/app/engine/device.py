@@ -1,14 +1,14 @@
-"""Slicen auf dem Gerät des Nutzers (Desktop- und Android-App), während alles andere über den Server läuft.
+"""Slicing on the user's device (desktop and Android app) while everything else runs through the server.
 
 Ablauf:
-1. Der Server bereitet den Auftrag vor wie immer (slicer.build_command: Profile, Projekt, Befehl), startet Orca
-   aber nicht, sondern setzt den Slice auf „device“ und wartet (runner).
-2. Die WebApp in der App holt das Paket (job_zip), gibt es dem eingebauten Backend der App auf 127.0.0.1
-   (POST /api/device/slice, geschützt mit dem Geräteschlüssel) und lädt dessen Ergebnis zum Server hoch.
-3. Der Server übernimmt das Ergebnis (accept) und wertet es aus wie einen eigenen Lauf (slicer.collect).
+1. The server prepares the job as always (slicer.build_command: profiles, project, command) but doesn't start
+   Orca; it sets the slice to "device" and waits (runner).
+2. The web app in the app fetches the package (job_zip), hands it to the app's built-in backend on 127.0.0.1
+   (POST /api/device/slice, protected by the device key) and uploads its result to the server.
+3. The server takes the result (accept) and evaluates it like its own run (slicer.collect).
 
-Im Paket stehen Pfade als {W} (Arbeitsordner); Orca wählt jede Seite selbst. Das Gerät führt nur Orca aus,
-mit denselben Wiederholungen wie der Server (slicer.execute).
+Paths in the package are {W} (work folder); each side picks its own. The device only runs Orca,
+with the same retries as the server (slicer.execute).
 """
 from __future__ import annotations
 
@@ -30,13 +30,13 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from .. import config
 from . import slicer
 
-DEVICE_TIMEOUT = 900          # so lange wartet der Server auf das Gerät
+DEVICE_TIMEOUT = 900          # how long the server waits for the device
 MAX_ZIP = 1024 * 1024 * 1024  # 1 GB
 W = "{W}"
 
-# Dateien, die das Gerät zurückschicken darf (flach, ohne Unterordner)
+# Files the device may send back (flat, no subfolders)
 _RESULT_NAMES = re.compile(r"^(result\.gcode\.3mf|result\.json|device-result\.json)$")
-# Dateien, die im Paket des Servers stehen dürfen
+# Files allowed in the server's package
 _JOB_NAMES = re.compile(r"^[\w .()@+,-]{1,200}\.(json|3mf|stl|obj|step|stp)$")
 
 log = logging.getLogger(__name__)
@@ -47,10 +47,10 @@ _waits: dict[str, asyncio.Future] = {}
 # --- Server -----------------------------------------------------------------------------------------
 
 def runner(set_slice):
-    """Ausführer für slicer.run: Auftrag fürs Gerät bereitlegen und auf das Ergebnis warten."""
+    """Runner for slicer.run: put the job ready for the device and wait for the result."""
     async def run(job: slicer.SliceJob, cmd: list[str]):
         w = job.workdir
-        start = cmd.index("--slice")  # davor stehen Orca und ggf. ein Loader des Servers (ORCA_PREFIX)
+        start = cmd.index("--slice")  # before it come Orca and possibly a loader of the server (ORCA_PREFIX)
         args = [a.replace(str(w), W) for a in cmd[start:]]
         (w / "device.json").write_text(json.dumps({"args": args, "plate": job.plate}), encoding="utf-8")
         fut = asyncio.get_running_loop().create_future()
@@ -62,7 +62,7 @@ def runner(set_slice):
             raise slicer.SliceError("device_timeout") from None
         finally:
             _waits.pop(w.name, None)
-        # das Gerät darf nur die Platte wählen (Wiederholung mit nur der gewünschten Platte), sonst nichts
+        # the device may only pick the plate (retry with only the wanted plate), nothing else
         sl = str(res.get("slice", "0"))
         if sl not in ("0", str(job.plate)):
             sl = "0"
@@ -107,7 +107,7 @@ def _extract(data: bytes, dest: Path, allowed: re.Pattern) -> list[str]:
 
 
 def accept(workdir: Path, data: bytes) -> None:
-    """Ergebnis des Geräts übernehmen; der wartende runner wertet es aus."""
+    """Take the device's result; the waiting runner evaluates it."""
     fut = _waits.get(workdir.name)
     if fut is None or fut.done():
         raise HTTPException(409, {"code": "device_not_waiting"})
@@ -129,16 +129,16 @@ def fail(workdir: Path, code: str, detail: str = "") -> None:
     fut.set_exception(slicer.SliceError(code, (detail or "")[:500]))
 
 
-# --- Gerät (eingebautes Backend der App, nur im lokalen Modus) ----------------------------------------
+# --- Device (the app's built-in backend, local mode only) ----------------------------------------
 
 def device_key() -> str:
-    """Schlüssel für Aufträge vom Server: aus dem Startschlüssel der App abgeleitet (die Startseite rechnet ihn
-    genauso aus). So bekommt die Seite vom Server nicht den Schlüssel, mit dem man sich lokal anmeldet."""
+    """Key for jobs from the server: derived from the app's start key (the start page computes it
+    the same way). So the page from the server doesn't get the key used to sign in locally."""
     return hashlib.sha256(f"plateful-device:{config.LOCAL_KEY}".encode()).hexdigest()
 
 
-# Orca-Befehl aus dem Paket: nur die Schalter, die slicer.build_command benutzt, Pfade nur im Arbeitsordner.
-# So kann ein Paket Orca nirgends sonst Dateien lesen oder schreiben lassen.
+# Orca command from the package: only the switches slicer.build_command uses, paths only in the work folder.
+# So a package can't make Orca read or write files anywhere else.
 _FLAG_VALUE = {"--slice": r"\d{1,3}", "--arrange": r"[01]", "--orient": r"[01]", "--export-3mf": r"result\.gcode\.3mf",
                "--outputdir": re.escape(W), "--load-settings": None, "--load-filaments": None}
 _FLAGS = {"--allow-newer-file", "--ensure-on-bed"}
@@ -154,7 +154,7 @@ def _args_ok(args: list[str]) -> bool:
         if a in _FLAGS:
             i += 1
             continue
-        # jeder Schalter braucht seinen Wert vor der Eingabedatei (dem letzten Argument)
+        # every switch needs its value before the input file (the last argument)
         if a not in _FLAG_VALUE or i + 1 >= len(args) - 1:
             return False
         v = args[i + 1]
@@ -184,7 +184,7 @@ def _cors(request: Request) -> dict:
 
 
 def _error(status: int, detail, headers: dict) -> Response:
-    """Fehler mit CORS-Kopfzeilen, sonst sieht die Seite nur „Load failed“."""
+    """Error with CORS headers, otherwise the page only sees "Load failed"."""
     return Response(json.dumps({"detail": detail}), status_code=status, media_type="application/json", headers=headers)
 
 
@@ -197,7 +197,7 @@ def device_preflight(request: Request):
 
 @router.get("/api/device/info")
 def device_info(request: Request):
-    """Für die WebApp: läuft hier ein Gerät, und welche Orca-Version hat es?"""
+    """For the web app: is a device running here, and which Orca version does it have?"""
     if not config.LOCAL_KEY:
         raise HTTPException(404)
     return Response(json.dumps({"ok": True, "engine": slicer.engine_info()}), media_type="application/json",
@@ -209,7 +209,7 @@ async def device_slice(request: Request):
     if not config.LOCAL_KEY:
         raise HTTPException(404)
     headers = _cors(request)
-    # Geräteschlüssel (WebApp direkt, Android) oder Startschlüssel (die Desktop-App reicht weiter, local.rs)
+    # device key (web app directly, Android) or start key (the desktop app passes it on, local.rs)
     if not (hmac.compare_digest(request.headers.get("x-plateful-device", ""), device_key())
             or hmac.compare_digest(request.headers.get("x-plateful-local", ""), config.LOCAL_KEY)):
         return Response(json.dumps({"detail": {"code": "device_key_invalid"}}), status_code=403,
@@ -240,15 +240,15 @@ async def device_slice(request: Request):
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as z:
             for name in ("result.gcode.3mf", "result.json", "device-result.json"):
                 if (work / name).exists():
-                    # die 3MF ist schon gepackt
+                    # the 3MF is already packed
                     z.write(work / name, name, zipfile.ZIP_STORED if name.endswith(".3mf") else None)
         return Response(buf.getvalue(), media_type="application/zip", headers=headers)
     except slicer.SliceError as e:
         return _error(500, {"code": e.code, "detail": e.detail[:300]}, headers)
     except HTTPException as e:
         return _error(e.status_code, e.detail, headers)
-    except Exception as e:  # noqa: BLE001 – die Seite soll den Grund sehen, nicht nur einen CORS-Fehler
-        log.exception("Slicen auf dem Gerät gescheitert")
+    except Exception as e:  # noqa: BLE001 – the page should see the reason, not just a CORS error
+        log.exception("Slicing on the device failed")
         return _error(500, {"code": "device_failed", "detail": f"{type(e).__name__}: {e}"[:300]}, headers)
     finally:
         shutil.rmtree(work, ignore_errors=True)

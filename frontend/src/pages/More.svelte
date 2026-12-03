@@ -7,8 +7,8 @@
   import { session, logout, appVersion } from '../lib/session.svelte.js';
   import { deviceSwitch } from '../lib/nativeapp.js';
 
-  // nur in der App mit Server (Desktop, Android): auf dem Server oder auf diesem Gerät slicen,
-  // alles andere läuft weiter über den Server
+  // only in the app with a server (desktop, Android): slice on the server or on this device,
+  // everything else still goes through the server
   const sw = deviceSwitch();
   let where = $state(sw?.on ? 'device' : 'server');
   const whereOpts = $derived([

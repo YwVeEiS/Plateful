@@ -1,4 +1,4 @@
-// Übersetzungen: t('bereich.schluessel', {platzhalter}). Fehlt ein Text im Englischen, gilt der deutsche.
+// Translations: t('area.key', {placeholder}). If a text is missing in English, the German one applies.
 import de from './locales/de.js';
 import en from './locales/en.js';
 
@@ -7,7 +7,7 @@ export const LANGUAGES = ['de', 'en'];
 
 export const i18n = $state({ lang: detect('auto') });
 
-/** 'auto' → Sprache des Geräts (Deutsch, sonst Englisch). */
+/** 'auto' → language of the device (German, otherwise English). */
 export function detect(pref) {
   if (pref === 'de' || pref === 'en') return pref;
   const nav = (navigator.languages?.[0] || navigator.language || 'en').toLowerCase();
@@ -29,14 +29,14 @@ export function t(key, vars) {
   return s;
 }
 
-/** Fehler aus api.js in einen lesbaren Satz übersetzen. */
+/** Turn an error from api.js into a readable sentence. */
 export function errorText(e) {
   const code = e?.code || 'unknown';
   const known = lookup(messages.de.errors, code) !== undefined;
   return known ? t(`errors.${code}`, e?.data || {}) : t('errors.unknown', { code });
 }
 
-/** Datum kurz und in der eingestellten Sprache. Server-Zeiten sind UTC „YYYY-MM-DD HH:MM:SS“. */
+/** Short date in the chosen language. Server times are UTC "YYYY-MM-DD HH:MM:SS". */
 export function formatDate(s, { time = false } = {}) {
   if (!s) return '';
   const d = new Date(s.includes('T') ? s : s.replace(' ', 'T') + 'Z');

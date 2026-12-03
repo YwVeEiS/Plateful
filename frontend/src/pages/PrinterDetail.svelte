@@ -1,6 +1,6 @@
 <script>
-  // Drucker-Detail: Kamera groß, Zustand, Steuerung (Licht, Tempo, Temperaturen, Lüfter, Filament),
-  // „Experte“ mit Achsen, Konsole und Makros, dazu der Verlauf.
+  // Printer detail: large camera, state, controls (light, speed, temperatures, fans, filament),
+  // "Expert" with axes, console and macros, plus the history.
   import Page from '../components/Page.svelte';
   import Camera from '../components/Camera.svelte';
   import PrinterCard from '../components/PrinterCard.svelte';
@@ -32,6 +32,8 @@
   const busy = $derived(['printing', 'paused', 'preparing'].includes(status));
   const online = $derived(status !== 'offline');
   const isBambu = $derived(printer?.protocol === 'bambu');
+  // PrusaLink only offers status and print control: no jogging, temperatures, console or macros
+  const canControl = $derived(printer?.protocol !== 'prusalink');
   const cams = $derived(printer?.cameras ?? []);
   const history = $derived(
     store.jobs.filter((j) => j.printer_id === printerId && ['done', 'failed', 'cancelled'].includes(j.status)).slice(0, 10),
@@ -39,7 +41,7 @@
 
   let cam = $state(null);
   let showLapses = $state(false);
-  let assignFor = $state(null); // Werkzeug, dem eine Spule zugeordnet wird
+  let assignFor = $state(null); // tool a spool is being assigned to
   let assigning = $state(false);
 
   loadSpools();
@@ -126,7 +128,7 @@
         ],
   );
 
-  // Lüfter: erst beim Loslassen senden
+  // fans: send only on release
   const fanNames = $derived(Object.keys(s.fans ?? {}));
   function fanLabel(n) {
     const k = `detail.fan_${n}`;
@@ -134,7 +136,7 @@
     return v === k ? n.replace(/_/g, ' ') : v;
   }
 
-  // Konsole und Makros (nur Klipper liefert Ausgaben)
+  // console and macros (only Klipper returns output)
   async function loadConsole() {
     try {
       lines = (await get(`/printers/${printerId}/console`)).lines.slice(-120);
@@ -225,8 +227,8 @@
       </div>
 
       <div class="right">
-        {#if online && !busy}
-          <!-- Achsen verfahren: immer offen, ganz oben; während eines Drucks ausgeblendet -->
+        {#if online && !busy && canControl}
+          <!-- Move axes: always open, at the very top; hidden during a print -->
           <List header={t('detail.axes')}>
             <div class="pad axes">
               <div class="jog">
@@ -263,11 +265,11 @@
             {/if}
             {#each s.temps?.nozzle ?? [] as n, i}
               <Row icon="thermo" tint="#ff6b35" title={s.temps.nozzle.length > 1 ? `${t('printers.nozzle')} ${i + 1}` : t('printers.nozzle')}
-                   value={`${n.cur}°${n.target ? ` → ${n.target}°` : ''}`} onclick={() => openTemp('nozzle', i, t('printers.nozzle') + (s.temps.nozzle.length > 1 ? ` ${i + 1}` : ''), n)} chevron />
+                   value={`${n.cur}°${n.target ? ` → ${n.target}°` : ''}`} onclick={canControl ? () => openTemp('nozzle', i, t('printers.nozzle') + (s.temps.nozzle.length > 1 ? ` ${i + 1}` : ''), n) : undefined} chevron={canControl} />
             {/each}
             {#if s.temps?.bed}
               <Row icon="thermo" tint="#ff9500" title={t('printers.bed')} value={`${s.temps.bed.cur}°${s.temps.bed.target ? ` → ${s.temps.bed.target}°` : ''}`}
-                   onclick={() => openTemp('bed', 0, t('printers.bed'), s.temps.bed)} chevron />
+                   onclick={canControl ? () => openTemp('bed', 0, t('printers.bed'), s.temps.bed) : undefined} chevron={canControl} />
             {/if}
           </List>
 
@@ -322,11 +324,13 @@
             </List>
           {/if}
 
-          <List>
-            <Row icon="terminal" tint="#8e8e93" title={t('detail.expert')} onclick={() => (expert = !expert)} chevron={!expert} />
-          </List>
+          {#if canControl}
+            <List>
+              <Row icon="terminal" tint="#8e8e93" title={t('detail.expert')} onclick={() => (expert = !expert)} chevron={!expert} />
+            </List>
+          {/if}
 
-          {#if expert}
+          {#if expert && canControl}
             <List header={t('detail.console')} footer={isBambu ? t('detail.console_bambu') : ''}>
               {#if !isBambu}
                 <div class="console" bind:this={consoleEl}>
@@ -456,7 +460,7 @@
       top: 64px;
     }
   }
-  /* Ultrawide: rechte Seite in zwei Spalten */
+  /* ultrawide: right side in two columns */
   @media (min-width: 1900px) {
     .layout {
       grid-template-columns: minmax(0, 1fr) minmax(780px, 960px);

@@ -1,15 +1,16 @@
 <script>
-  // „Drucker hinzufügen“: sucht beim Öffnen im Netz, Treffer antippen oder von Hand eingeben.
+  // "Add printer": searches the network on open, tap a hit or enter by hand.
   import Sheet from './Sheet.svelte';
   import Button from './Button.svelte';
   import Field from './Field.svelte';
   import List from './List.svelte';
   import Row from './Row.svelte';
   import Icon from './Icon.svelte';
+  import ModelPicker from './ModelPicker.svelte';
   import { post } from '../lib/api.js';
   import { t, errorText } from '../lib/i18n.svelte.js';
   import { toast } from '../lib/ui.svelte.js';
-  import { store, upsertPrinter, modelLabel } from '../lib/printers.svelte.js';
+  import { store, upsertPrinter, modelLabel, refreshCatalog } from '../lib/printers.svelte.js';
 
   let { open = $bindable(false) } = $props();
 
@@ -18,14 +19,20 @@
   let form = $state(null); // {name, model, host, serial, access_code}
   let saving = $state(false);
   let error = $state('');
+  let picking = $state(false);
+  let picked = $state(null); // entry from the picker (label, protocol) until the catalog knows the model
 
-  const models = $derived(Object.entries(store.catalog?.models ?? {}));
-  const isBambu = $derived(form && store.catalog?.models?.[form.model]?.protocol === 'bambu');
+  const formProtocol = $derived(form ? (picked?.id === form.model ? picked.protocol : store.catalog?.models?.[form.model]?.protocol) : null);
+  const isBambu = $derived(formProtocol === 'bambu');
+  const isPrusa = $derived(formProtocol === 'prusalink');
+  const formLabel = $derived(form?.model ? (picked?.id === form.model ? picked.label : modelLabel(form.model)) : '');
 
   $effect(() => {
     if (open) {
       form = null;
       error = '';
+      picking = false;
+      picked = null;
       search();
     }
   });
@@ -46,16 +53,18 @@
     error = '';
     form = {
       name: f.name || modelLabel(f.model),
-      model: f.model || models[0]?.[0],
+      model: f.model || null,
       host: f.host,
       serial: f.serial || '',
       access_code: '',
+      protocol: f.protocol || null,
     };
+    picking = !f.model; // a printer Plateful can't tell the model of: choose it first
   }
 
   function manual() {
     error = '';
-    form = { name: '', model: models[0]?.[0] ?? 'snapmaker_u1', host: '', serial: '', access_code: '' };
+    form = { name: '', model: 'snapmaker_u1', host: '', serial: '', access_code: '' };
   }
 
   async function save(e) {
@@ -63,12 +72,15 @@
     saving = true;
     error = '';
     try {
-      const body = { name: form.name.trim() || modelLabel(form.model), model: form.model, host: form.host.trim() };
+      const body = { name: form.name.trim() || formLabel, model: form.model, host: form.host.trim() };
       if (isBambu) {
         body.serial = form.serial.trim();
         body.access_code = form.access_code.trim();
+      } else if (isPrusa) {
+        body.access_code = form.access_code.trim();
       }
       const p = await post('/printers', body);
+      await refreshCatalog();
       upsertPrinter(p);
       toast(t('add.added', { name: p.name }));
       open = false;
@@ -103,23 +115,25 @@
       <Button kind="secondary" busy={searching} onclick={search}><Icon name="refresh" size={17} stroke={2} />{t('add.search_again')}</Button>
       <Button kind="plain" onclick={manual}>{t('add.manual')}</Button>
     </div>
+  {:else if picking}
+    <ModelPicker value={form.model} protocol={form.protocol} onpick={(id, m) => { form.model = id; picked = m; picking = false; }} />
+    <Button kind="plain" full onclick={() => (form.model ? (picking = false) : (form = null))}>{t('common.back')}</Button>
   {:else}
     <form onsubmit={save}>
-      <label class="lbl" for="add-model">{t('add.model')}</label>
-      <select id="add-model" class="select" bind:value={form.model}>
-        {#each models as [id, m] (id)}
-          <option value={id}>{m.label}</option>
-        {/each}
-      </select>
-      <Field label={t('printers.name')} bind:value={form.name} placeholder={modelLabel(form.model)} />
+      <List header={t('add.model')} footer={t('add.model_hint')}>
+        <Row title={formLabel} onclick={() => (picking = true)} chevron />
+      </List>
+      <Field label={t('printers.name')} bind:value={form.name} placeholder={formLabel} />
       <Field label={t('printers.host')} hint={t('add.host_hint')} bind:value={form.host} required inputmode="decimal" />
       {#if isBambu}
         <Field label={t('add.serial')} hint={t('add.serial_hint')} bind:value={form.serial} required />
         <Field label={t('printers.access_code')} hint={t('add.access_code_hint')} bind:value={form.access_code} type="password" required />
         <p class="note">{t('add.lan_note')}</p>
+      {:else if isPrusa}
+        <Field label={t('add.prusa_password')} hint={t('add.prusa_password_hint')} bind:value={form.access_code} type="password" required />
       {/if}
       {#if error}<p class="error">{error}</p>{/if}
-      <Button type="submit" size="lg" full busy={saving}>{t('add.connect')}</Button>
+      <Button type="submit" size="lg" full busy={saving} disabled={!form.model}>{t('add.connect')}</Button>
       <Button kind="plain" full onclick={() => (form = null)}>{t('common.back')}</Button>
     </form>
   {/if}

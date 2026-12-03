@@ -1,9 +1,10 @@
-"""Drucker im Heimnetz finden.
+"""Find printers in the home network.
 
-- Bambu: Die Drucker melden sich alle paar Sekunden per SSDP-NOTIFY auf UDP 2021 (Broadcast).
-  Plateful hört ein paar Sekunden zu und schickt zusätzlich eine M-SEARCH-Anfrage.
-- Klipper/Moonraker: kurzer Test auf Port 7125 im eigenen /24-Netz.
-Funktioniert nur mit Host-Netzwerk (im Docker-Bridge-Netz kommen keine Broadcasts an).
+- Bambu: the printers announce themselves every few seconds via SSDP NOTIFY on UDP 2021 (broadcast).
+  Plateful listens for a few seconds and also sends an M-SEARCH request.
+- Klipper/Moonraker: quick test on port 7125 in the own /24 network.
+- Prusa (PrusaLink): quick test on port 80 in the own /24 network, only hits with a clear PrusaLink sign.
+Only works with host networking (no broadcasts arrive in the Docker bridge network).
 """
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ import socket
 import time
 
 from ..engine.catalog import BAMBU_MODEL_CODES
-from . import moonraker
+from . import moonraker, prusalink
 
 SSDP_PORT = 2021
 MSEARCH = ("M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1990\r\nMAN: \"ssdp:discover\"\r\n"
@@ -23,7 +24,7 @@ MSEARCH = ("M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1990\r\nMAN: \"ssdp:dis
 def local_ip() -> str | None:
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-            s.connect(("192.0.2.1", 9))  # kein Paket wird gesendet, nur die Route bestimmt
+            s.connect(("192.0.2.1", 9))  # no packet is sent, only the route is determined
             return s.getsockname()[0]
     except OSError:
         return None
@@ -88,7 +89,7 @@ async def bambu_ssdp(seconds: float = 6) -> list[dict]:
     return list(found.values())
 
 
-async def moonraker_scan(port: int = 7125) -> list[dict]:
+async def _scan(port: int, probe) -> list[dict]:
     ip = local_ip()
     if not ip:
         return []
@@ -102,12 +103,25 @@ async def moonraker_scan(port: int = 7125) -> list[dict]:
                 w.close()
             except (OSError, asyncio.TimeoutError):
                 return None
-        return await moonraker.probe(host, port)
+        return await probe(host, port)
 
     results = await asyncio.gather(*(check(str(h)) for h in net.hosts() if str(h) != ip))
     return [r for r in results if r]
 
 
+async def moonraker_scan(port: int = 7125) -> list[dict]:
+    return await _scan(port, moonraker.probe)
+
+
+async def prusa_scan() -> list[dict]:
+    async def probe(host, port):
+        try:
+            return await prusalink.probe(host, None, None, timeout=2)
+        except Exception:  # noqa: BLE001
+            return None
+    return await _scan(80, probe)
+
+
 async def discover() -> list[dict]:
-    bambu, klipper = await asyncio.gather(bambu_ssdp(), moonraker_scan())
-    return sorted(bambu + klipper, key=lambda d: d["host"])
+    bambu, klipper, prusa = await asyncio.gather(bambu_ssdp(), moonraker_scan(), prusa_scan())
+    return sorted(bambu + klipper + prusa, key=lambda d: d["host"])

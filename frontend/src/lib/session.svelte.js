@@ -1,4 +1,4 @@
-// Sitzung, Konto und Einstellungen (Sprache, Erscheinungsbild, Akzentfarbe).
+// Session, account and settings (language, appearance, accent colour).
 import { get, post, put, setUnauthorizedHandler } from './api.js';
 import { setLanguage } from './i18n.svelte.js';
 
@@ -9,12 +9,12 @@ export const session = $state({
   user: null,
   setupNeeded: false,
   serverVersion: null,
-  local: false, // lokaler Modus der App (Backend auf diesem Gerät)
+  local: false, // the app's local mode (backend on this device)
   app: { instance_name: 'Plateful', default_language: 'auto', accent: 'blue' },
   error: null,
 });
 
-// Version dieser App (beim Build gesetzt)
+// version of this app (set at build time)
 export const appVersion = import.meta.env.VITE_APP_VERSION || 'dev';
 
 export async function loadSession() {
@@ -55,7 +55,7 @@ export async function logout() {
 }
 
 let saveTimer;
-/** Einstellung sofort übernehmen, verzögert speichern. */
+/** Apply a setting right away, save it delayed. */
 export function setSetting(key, value) {
   if (!session.user) return;
   session.user.settings = { ...session.user.settings, [key]: value };
@@ -64,7 +64,7 @@ export function setSetting(key, value) {
   saveTimer = setTimeout(() => put('/me/settings', { settings: session.user.settings }).catch(() => {}), 400);
 }
 
-/** Sprache, Hell/Dunkel und Akzentfarbe auf die Seite anwenden. */
+/** Apply language, light/dark and accent colour to the page. */
 export function applyLook(preview) {
   const s = { ...(session.user?.settings ?? {}), ...(preview ?? {}) };
   const root = document.documentElement;
@@ -74,7 +74,7 @@ export function applyLook(preview) {
   const accent = s.accent || session.app?.accent || 'blue';
   root.setAttribute('data-accent', accent);
   setLanguage(s.language && s.language !== 'auto' ? s.language : session.app?.default_language || 'auto');
-  // Statusleiste/Browser-Chrome passend färben
+  // colour the status bar/browser chrome to match
   const dark =
     theme === 'dark' || (theme === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
   for (const m of document.querySelectorAll('meta[name="theme-color"]')) m.content = dark ? '#000000' : '#f5f5f7';

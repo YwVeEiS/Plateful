@@ -1,4 +1,4 @@
-"""Tägliche Sicherung der Datenbank und Aufräumen abgelaufener Sitzungen."""
+"""Daily backup of the database and cleanup of expired sessions."""
 import logging
 import sqlite3
 import threading
@@ -11,7 +11,7 @@ log = logging.getLogger("plateful.backup")
 
 
 def backup_now() -> str:
-    """Konsistente Kopie per SQLite-Backup-API (auch während Schreibzugriffen sicher)."""
+    """Consistent copy via the SQLite backup API (safe even during writes)."""
     config.BACKUP_DIR.mkdir(parents=True, exist_ok=True)
     target = config.BACKUP_DIR / f"plateful-{date.today():%Y-%m-%d}.db"
     tmp = target.with_suffix(".db.tmp")
@@ -48,7 +48,7 @@ def daily_job() -> None:
 
 
 class Scheduler:
-    """Prüft stündlich, ob die heutige Sicherung schon existiert."""
+    """Checks every hour whether today's backup already exists."""
 
     def __init__(self, interval: float = 3600):
         self.interval = interval
@@ -62,12 +62,12 @@ class Scheduler:
         self._stop.set()
 
     def _run(self) -> None:
-        if self._stop.wait(30):  # Start nicht bremsen
+        if self._stop.wait(30):  # don't slow down the start
             return
         while True:
             try:
                 daily_job()
-            except Exception:  # noqa: BLE001 – Sicherung darf die App nie beenden
+            except Exception:  # noqa: BLE001 – a backup must never stop the app
                 log.exception("Sicherung fehlgeschlagen")
             if self._stop.wait(self.interval):
                 return

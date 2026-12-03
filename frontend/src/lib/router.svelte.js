@@ -1,5 +1,5 @@
-// Minimaler Hash-Router: #/pfad/teil?x=1
-// Hash statt echter Pfade: läuft so ohne Server-Regeln auch in der Tauri-App und hinter jedem Proxy.
+// Minimal hash router: #/path/part?x=1
+// Hash instead of real paths: that way it runs without server rules, also in the Tauri app and behind any proxy.
 function parse() {
   const hash = location.hash.replace(/^#/, '') || '/';
   const [path, qs = ''] = hash.split('?');
@@ -9,7 +9,7 @@ function parse() {
 
 export const route = $state(parse());
 
-// Wie viele Schritte innerhalb der App navigiert wurde: „Zurück“ verlässt die App nie
+// how many steps were navigated inside the app: "Back" never leaves the app
 let depth = 0;
 
 window.addEventListener('hashchange', () => {
@@ -27,7 +27,7 @@ export function go(path, { replace = false } = {}) {
   }
 }
 
-/** Zurück in der App-Historie, sonst zum angegebenen Ziel. */
+/** Back in the app history, otherwise to the given target. */
 export function back(fallback = '/') {
   if (depth > 0) {
     depth -= 1;

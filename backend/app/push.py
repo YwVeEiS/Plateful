@@ -1,7 +1,7 @@
-"""Push-Mitteilungen (Web Push mit VAPID): Druck fertig, Problem, Pause.
+"""Push notifications (Web Push with VAPID): print finished, problem, pause.
 
-Die Schlüssel entstehen beim ersten Start in DATA_DIR/vapid.pem. Jedes Gerät meldet sich mit seinem
-Abo an (Service Worker der WebApp). Auf dem iPhone geht das nur aus der Web-App auf dem Home-Bildschirm.
+The keys are created on first start in DATA_DIR/vapid.pem. Each device subscribes with its
+subscription (service worker of the web app). On the iPhone this only works from the web app on the home screen.
 """
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ KEY_FILE = config.DATA_DIR / "vapid.pem"
 SUBJECT = os.environ.get("PLATEFUL_PUSH_SUBJECT", "mailto:plateful@example.com")
 KINDS = ("finished", "problem", "paused", "queue")
 _public_key: str | None = None
-manual_pause: dict[int, float] = {}   # Drucker → Zeitpunkt, als jemand in Plateful pausiert hat
+manual_pause: dict[int, float] = {}   # printer → time when someone paused in Plateful
 
 
 def _b64(b: bytes) -> str:
@@ -35,7 +35,7 @@ def _b64(b: bytes) -> str:
 
 
 def public_key() -> str | None:
-    """Öffentlicher VAPID-Schlüssel (legt das Schlüsselpaar beim ersten Aufruf an)."""
+    """Public VAPID key (creates the key pair on the first call)."""
     global _public_key
     if _public_key:
         return _public_key
@@ -119,7 +119,7 @@ async def test(user: dict = Depends(current_user)):
     return {"sent": n}
 
 
-# --- Senden ---------------------------------------------------------------------------
+# --- Sending ---------------------------------------------------------------------------
 
 def _send_one(sub: dict, payload: str) -> int:
     from pywebpush import WebPushException, webpush
@@ -139,7 +139,7 @@ def _send_one(sub: dict, payload: str) -> int:
 
 async def notify(kind: str, title: str, body: str, url: str = "#/", tag: str | None = None,
                  user_id: int | None = None) -> int:
-    """An alle Abos (bzw. eines Kontos) schicken, die diese Art Mitteilung wollen. Gibt die Anzahl zurück."""
+    """Send to all subscriptions (or one account's) that want this kind of notification. Returns the count."""
     if not public_key():
         return 0
     conn = db.connect()
@@ -171,7 +171,7 @@ async def notify(kind: str, title: str, body: str, url: str = "#/", tag: str | N
     return len(ok)
 
 
-# --- Ereignisse vom Drucker -----------------------------------------------------------
+# --- Events from the printer -----------------------------------------------------------
 
 def _pretty(name: str | None) -> str:
     if not name:

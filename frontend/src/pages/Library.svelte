@@ -1,6 +1,6 @@
 <script>
-  // Bibliothek: alle hochgeladenen Modelle mit Vorschaubild, Suche und Sortierung.
-  // Antippen öffnet den Druck-Ablauf, „Nochmal drucken“ übernimmt die Einstellungen vom letzten Druck.
+  // Library: all uploaded models with preview image, search and sorting.
+  // Tapping opens the print flow, "Print again" takes the settings of the last print.
   import Page from '../components/Page.svelte';
   import EmptyState from '../components/EmptyState.svelte';
   import Icon from '../components/Icon.svelte';
@@ -18,8 +18,8 @@
   let error = $state(null);
   let q = $state('');
   let sort = $state(loadSort());
-  let noThumb = $state({}); // id → true, wenn es kein Bild gibt
-  let menu = $state(null); // Datei, deren Aktionen offen sind
+  let noThumb = $state({}); // id → true if there is no image
+  let menu = $state(null); // file whose actions are open
   let renaming = $state(null);
   let newName = $state('');
   let deleting = $state(null);
@@ -47,7 +47,7 @@
     }
   }
 
-  // Suche kurz entprellt (Sortierung genauso, schadet nicht)
+  // search briefly debounced (sorting too, doesn't hurt)
   let timer;
   let first = true;
   $effect(() => {

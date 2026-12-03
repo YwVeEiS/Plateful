@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
-"""Plateful als MCP-Server (stdio, nur Python-Standardbibliothek).
+"""Plateful as an MCP server (stdio, Python standard library only).
 
-Damit kann ein KI-Assistent Drucker ansehen, Modelle hochladen, slicen und – nach Rückfrage –
-drucken. Er spricht über die normale Plateful-API mit dem Server, mit einem eigenen Konto.
+With it an AI assistant can view printers, upload models, slice and – after asking –
+print. It talks to the server through the normal Plateful API, with an account of its own.
 
-Umgebung:
-    PLATEFUL_URL       z. B. https://plateful.example.com
-    PLATEFUL_TOKEN     Zugangsschlüssel (in Plateful unter Mehr → Zugangsschlüssel, beginnt mit plf_)
-    oder statt des Schlüssels:
-    PLATEFUL_USER      Benutzername (am besten ein eigenes Konto mit Rolle „Nutzer“)
-    PLATEFUL_PASSWORD  Passwort
+Environment:
+    PLATEFUL_URL       e.g. https://plateful.example.com
+    PLATEFUL_TOKEN     access token (in Plateful under More → Access tokens, starts with plf_)
+    or instead of the token:
+    PLATEFUL_USER      user name (best an account of its own with the role "user")
+    PLATEFUL_PASSWORD  password
 
-Einbinden (Claude Code):
-    claude mcp add plateful -e PLATEFUL_URL=… -e PLATEFUL_TOKEN=… -- python3 /pfad/zu/plateful_mcp.py
+Add it (Claude Code):
+    claude mcp add plateful -e PLATEFUL_URL=… -e PLATEFUL_TOKEN=… -- python3 /path/to/plateful_mcp.py
 """
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 PROTOCOL = "2025-06-18"
 
 
@@ -66,14 +66,14 @@ class Api:
                 detail = raw.decode(errors="replace")[:300]
             raise ApiError(e.code, detail) from None
         except urllib.error.URLError as e:
-            raise ApiError(0, f"Server nicht erreichbar: {e.reason}") from None
+            raise ApiError(0, f"Server not reachable: {e.reason}") from None
 
     def login(self) -> None:
-        if self.token:  # Schlüssel geht bei jeder Anfrage mit, keine Anmeldung nötig
+        if self.token:  # the token goes along with every request, no sign-in needed
             self.logged_in = True
             return
         if not self.user or not self.password:
-            raise ApiError(0, "PLATEFUL_TOKEN oder PLATEFUL_USER und PLATEFUL_PASSWORD fehlen")
+            raise ApiError(0, "PLATEFUL_TOKEN or PLATEFUL_USER and PLATEFUL_PASSWORD are missing")
         self._req("POST", "/auth/login", {"username": self.user, "password": self.password, "remember": True})
         self.logged_in = True
 
@@ -107,7 +107,7 @@ class ApiError(Exception):
 api = Api()
 
 
-# --- Werkzeuge -------------------------------------------------------------------------
+# --- Tools -------------------------------------------------------------------------
 
 def _printer_summary(p: dict) -> dict:
     s = p.get("state") or {}
@@ -135,7 +135,7 @@ def t_list_files(args):
 def t_upload_file(args):
     p = Path(os.path.expanduser(args["path"]))
     if not p.is_file():
-        raise ApiError(0, f"Datei nicht gefunden: {p}")
+        raise ApiError(0, f"File not found: {p}")
     f = api.upload(p)
     a = f.get("analysis") or {}
     return {"id": f["id"], "name": f["name"], "filaments": a.get("filaments"),
@@ -197,7 +197,7 @@ def _auto_mapping(file_id: int, printer_id: int) -> list[int]:
 def t_send(args):
     action = args.get("action", "print")
     if action == "print" and args.get("user_confirmed") is not True:
-        raise ApiError(0, "Druckstart braucht user_confirmed=true. Frag den Nutzer vorher ausdrücklich.")
+        raise ApiError(0, "Starting a print needs user_confirmed=true. Ask the user explicitly first.")
     body = {"slice_id": args["slice_id"], "action": action,
             "plate_confirmed": bool(args.get("plate_is_clear", False)), "options": args.get("options") or {}}
     j = api.call("POST", "/jobs", body)
@@ -206,7 +206,7 @@ def t_send(args):
 
 def t_printer_action(args):
     if args["action"] == "cancel" and args.get("user_confirmed") is not True:
-        raise ApiError(0, "Abbrechen braucht user_confirmed=true. Frag den Nutzer vorher ausdrücklich.")
+        raise ApiError(0, "Cancelling needs user_confirmed=true. Ask the user explicitly first.")
     api.call("POST", f"/printers/{args['printer_id']}/action", {"action": args["action"]})
     return {"ok": True}
 
@@ -218,16 +218,16 @@ def t_queue(args):
 
 
 TOOLS = {
-    "list_printers": (t_list_printers, "Alle Drucker mit Live-Zustand, geladenen Spulen (tools) und ob die Platte frei ist.",
+    "list_printers": (t_list_printers, "All printers with live state, loaded spools (tools) and whether the plate is clear.",
                       {"type": "object", "properties": {}}),
-    "list_files": (t_list_files, "Zuletzt hochgeladene Modelle in Plateful.",
+    "list_files": (t_list_files, "Recently uploaded models in Plateful.",
                    {"type": "object", "properties": {"limit": {"type": "integer", "default": 20}}}),
-    "upload_file": (t_upload_file, "Lokale STL-, 3MF- oder OBJ-Datei zu Plateful hochladen. Gibt die file_id und die Farben des Modells zurück.",
+    "upload_file": (t_upload_file, "Upload a local STL, 3MF or OBJ file to Plateful. Returns the file_id and the model's colours.",
                     {"type": "object", "required": ["path"], "properties": {"path": {"type": "string"}}}),
     "slice": (t_slice,
-              "Modell für einen Drucker vorbereiten (slicen) und auf das Ergebnis warten: Druckzeit, Gramm. "
-              "mapping = Werkzeug-/Slot-Index je Modellfarbe (leer = automatisch nach Farbe). "
-              "use_creator = Einstellungen aus der 3MF übernehmen.",
+              "Prepare (slice) a model for a printer and wait for the result: print time, grams. "
+              "mapping = tool/slot index per model colour (empty = automatic by colour). "
+              "use_creator = take the settings from the 3MF.",
               {"type": "object", "required": ["file_id", "printer_id"], "properties": {
                   "file_id": {"type": "integer"}, "printer_id": {"type": "integer"},
                   "plate": {"type": "integer", "default": 1},
@@ -240,9 +240,9 @@ TOOLS = {
                   "mapping": {"type": "array", "items": {"type": "integer"}},
                   "wait_seconds": {"type": "number", "default": 600}}}),
     "send_to_printer": (t_send,
-                        "Fertig geslicten Auftrag zum Drucker schicken. action: print (sofort drucken), queue (einreihen), "
-                        "upload (nur hochladen). Für print VORHER den Nutzer fragen und user_confirmed=true setzen. "
-                        "plate_is_clear=true nur, wenn der Nutzer bestätigt hat, dass die Druckplatte frei ist.",
+                        "Send a sliced job to the printer. action: print (print now), queue (add to the queue), "
+                        "upload (only upload). For print ask the user FIRST and set user_confirmed=true. "
+                        "plate_is_clear=true only if the user confirmed that the build plate is clear.",
                         {"type": "object", "required": ["slice_id"], "properties": {
                             "slice_id": {"type": "integer"},
                             "action": {"type": "string", "enum": ["print", "queue", "upload"], "default": "print"},
@@ -251,17 +251,17 @@ TOOLS = {
                             "options": {"type": "object", "properties": {
                                 "bed_level": {"type": "boolean"}, "flow_cali": {"type": "boolean"},
                                 "timelapse": {"type": "boolean"}}}}}),
-    "printer_action": (t_printer_action, "Laufenden Druck pausieren, fortsetzen oder abbrechen (abbrechen nur mit user_confirmed=true).",
+    "printer_action": (t_printer_action, "Pause, resume or cancel the running print (cancel only with user_confirmed=true).",
                        {"type": "object", "required": ["printer_id", "action"], "properties": {
                            "printer_id": {"type": "integer"},
                            "action": {"type": "string", "enum": ["pause", "resume", "cancel"]},
                            "user_confirmed": {"type": "boolean"}}}),
-    "list_jobs": (t_queue, "Warteschlange und letzte Aufträge, optional für einen Drucker.",
+    "list_jobs": (t_queue, "Queue and recent jobs, optionally for one printer.",
                   {"type": "object", "properties": {"printer_id": {"type": "integer"}}}),
 }
 
 
-# --- JSON-RPC über stdio ---------------------------------------------------------------
+# --- JSON-RPC over stdio ---------------------------------------------------------------
 
 def handle(msg: dict) -> dict | None:
     mid = msg.get("id")
@@ -273,8 +273,8 @@ def handle(msg: dict) -> dict | None:
             "protocolVersion": (msg.get("params") or {}).get("protocolVersion") or PROTOCOL,
             "capabilities": {"tools": {}},
             "serverInfo": {"name": "plateful", "version": VERSION},
-            "instructions": "Plateful steuert die 3D-Drucker des Nutzers. Drucke nur nach ausdrücklicher Zustimmung "
-                            "des Nutzers starten; vorher Druckzeit, Gramm und Farbzuordnung nennen."}}
+            "instructions": "Plateful controls the user's 3D printers. Only start prints with the user's explicit consent; "
+                            "before that, state print time, grams and colour mapping."}}
     if method == "ping":
         return {"jsonrpc": "2.0", "id": mid, "result": {}}
     if method == "tools/list":
@@ -284,7 +284,7 @@ def handle(msg: dict) -> dict | None:
         p = msg.get("params") or {}
         tool = TOOLS.get(p.get("name"))
         if not tool:
-            return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": "unbekanntes Werkzeug"}}
+            return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": "unknown tool"}}
         try:
             out = tool[0](p.get("arguments") or {})
             return {"jsonrpc": "2.0", "id": mid, "result": {
@@ -292,10 +292,10 @@ def handle(msg: dict) -> dict | None:
         except ApiError as e:
             text = json.dumps(e.detail, ensure_ascii=False) if not isinstance(e.detail, str) else e.detail
             return {"jsonrpc": "2.0", "id": mid, "result": {
-                "isError": True, "content": [{"type": "text", "text": f"Fehler ({e.status}): {text}"}]}}
+                "isError": True, "content": [{"type": "text", "text": f"Error ({e.status}): {text}"}]}}
         except (KeyError, ValueError, TypeError) as e:
             return {"jsonrpc": "2.0", "id": mid, "result": {
-                "isError": True, "content": [{"type": "text", "text": f"Ungültige Eingabe: {e}"}]}}
+                "isError": True, "content": [{"type": "text", "text": f"Invalid input: {e}"}]}}
     return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"unbekannt: {method}"}}
 
 

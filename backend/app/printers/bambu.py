@@ -1,10 +1,10 @@
-"""Bambu Lab im LAN-Modus (Developer Mode): MQTT über TLS (8883) für Zustand und Befehle,
-FTPS (990, implizites TLS) für den Upload auf die microSD.
+"""Bambu Lab in LAN mode (Developer Mode): MQTT over TLS (8883) for state and commands,
+FTPS (990, implicit TLS) for the upload to the microSD.
 
-Erkenntnisse aus M0 (PLAN): Der P1 schickt nur Änderungen, deshalb wird zusammengeführt und alle
-5 Minuten `pushall` angefordert. `mc_percent` zählt die Vorbereitung mit, Plateful rechnet den
-Fortschritt ab der ersten Schicht. Der FTPS-Datenkanal muss die TLS-Sitzung wiederverwenden, und das
-TLS-Ende darf nicht abgewartet werden.
+Findings from M0 (PLAN): the P1 only sends changes, so they are merged and `pushall` is requested
+every 5 minutes. `mc_percent` includes the preparation; Plateful counts the
+progress from the first layer. The FTPS data channel must reuse the TLS session. On
+upload send close_notify (otherwise the X1 reports "426"), but wait only briefly for the answer (the P1 sends none).
 """
 from __future__ import annotations
 
@@ -23,13 +23,16 @@ from pathlib import Path
 
 import paho.mqtt.client as mqtt
 
+from ..engine import catalog
 from .base import SPEED_LEVELS, Adapter, PrinterError, empty_state
 
 log = logging.getLogger("plateful.bambu")
 
 STATUS = {"IDLE": "idle", "PREPARE": "preparing", "SLICING": "preparing", "RUNNING": "printing",
           "PAUSE": "paused", "FINISH": "finished", "FAILED": "error", "INIT": "idle", "OFFLINE": "offline"}
-# Schritt vor/zwischen dem Druck (stg_cur) → Schlüssel für die WebApp
+NOZZLE_TYPES = ("brass", "stainless_steel", "hardened_steel")
+PRINT_CANCELLED = 0x0300400C  # print_error after a cancelled print ("The task was canceled")
+# Step before/between the print (stg_cur) → key for the web app
 STAGES = {1: "leveling", 2: "heating_bed", 3: "vibration", 4: "changing_filament", 6: "runout",
           7: "heating_nozzle", 8: "calibrating", 9: "scanning", 10: "inspecting", 11: "identifying_plate",
           13: "homing", 14: "cleaning", 16: "paused_user", 17: "paused_cover", 19: "calibrating",
@@ -42,7 +45,7 @@ EXTERNAL_SPOOL = 254
 def _tls() -> ssl.SSLContext:
     ctx = ssl.create_default_context()
     ctx.check_hostname = False
-    ctx.verify_mode = ssl.CERT_NONE  # selbst signiertes Zertifikat des Druckers
+    ctx.verify_mode = ssl.CERT_NONE  # the printer's self-signed certificate
     return ctx
 
 
@@ -55,8 +58,8 @@ def _merge(dst: dict, src: dict) -> None:
 
 
 def _chamber(p: dict) -> dict | None:
-    """Bauraumtemperatur. Neuere Firmware meldet sie nur noch unter device.ctc.info.temp,
-    dort gepackt: untere 16 Bit aktuell, obere 16 Bit Soll (0 = keins). Ältere unter chamber_temper."""
+    """Chamber temperature. Newer firmware only reports it under device.ctc.info.temp,
+    packed there: low 16 bits current, high 16 bits target (0 = none). Older ones under chamber_temper."""
     ctc = ((p.get("device") or {}).get("ctc") or {}).get("info") or {}
     v = ctc.get("temp")
     if isinstance(v, (int, float)) and v > 0:
@@ -70,6 +73,14 @@ def _chamber(p: dict) -> dict | None:
 
 class BambuAdapter(Adapter):
     protocol = "bambu"
+
+    def check_ready(self, mapping: list[int]) -> None:
+        """A Bambu takes a new print after a failed one (Bambu Studio allows it too); a fault that really
+        blocks it is refused by the printer itself."""
+        if self.state["status"] == "error":
+            self.ensure_idle()
+            return
+        super().check_ready(mapping)
 
     def __init__(self, printer, on_change):
         super().__init__(printer, on_change)
@@ -119,7 +130,7 @@ class BambuAdapter(Adapter):
 
     def _on_connect(self, c, userdata, flags, rc, props=None):
         if getattr(rc, "is_failure", False) or (isinstance(rc, int) and rc != 0):
-            log.warning("Bambu %s: Anmeldung abgelehnt (%s)", self.printer["host"], rc)
+            log.warning("Bambu %s: sign-in refused (%s)", self.printer["host"], rc)
             self.connected = False
             self._wake()
             return
@@ -151,7 +162,7 @@ class BambuAdapter(Adapter):
             self.client.publish(self._topic("request"), json.dumps(payload))
 
     async def _pump(self) -> None:
-        """Änderungen aus dem MQTT-Thread höchstens zweimal pro Sekunde weitergeben."""
+        """Pass on changes from the MQTT thread at most twice per second."""
         while True:
             try:
                 await asyncio.wait_for(self._dirty.wait(), timeout=30)
@@ -167,11 +178,16 @@ class BambuAdapter(Adapter):
                                 {**empty_state(), "error": None})
             await asyncio.sleep(0.5)
 
-    # --- Zustand -----------------------------------------------------------------
+    # --- State -----------------------------------------------------------------
     def _normalize(self, p: dict) -> dict:
         st = empty_state()
         gs = p.get("gcode_state") or "IDLE"
         status = STATUS.get(gs, "idle")
+        err = p.get("print_error") or 0
+        if gs == "FAILED" and err in (0, PRINT_CANCELLED):
+            # A cancelled print stays FAILED until the next start (the X1 also clears print_error);
+            # like Klipper's "cancelled", that's idle
+            status, err = "idle", 0
         layer, layers = p.get("layer_num"), p.get("total_layer_num")
         stg = p.get("stg_cur")
         if status == "printing" and (not layer) and stg not in (None, 0, 255, -1):
@@ -192,9 +208,12 @@ class BambuAdapter(Adapter):
                 st["progress"] = 0.0 if status == "preparing" else (p.get("mc_percent") or 0) / 100
             rem = p.get("mc_remaining_time")
             st["remaining"] = rem * 60 if isinstance(rem, (int, float)) and status != "finished" else None
-        err = p.get("print_error") or 0
         if status == "error" or (err and status in ("paused", "error")):
             st["error"] = f"bambu_{err:08X}" if err else "print_failed"
+        nd = p.get("nozzle_diameter")
+        if nd not in (None, "", 0, "0"):
+            nt = p.get("nozzle_type")
+            st["nozzle"] = {"diameter": _nozzle_str(nd), "type": nt if nt in NOZZLE_TYPES else None}
         hms = p.get("hms") or []
         if hms:
             st["message"] = ";".join(f"{h.get('attr', 0):08X}_{h.get('code', 0):08X}" for h in hms[:3])
@@ -202,8 +221,8 @@ class BambuAdapter(Adapter):
         st["temps"] = {
             "nozzle": [{"cur": round(p.get("nozzle_temper") or 0), "target": round(p.get("nozzle_target_temper") or 0)}],
             "bed": {"cur": round(p.get("bed_temper") or 0), "target": round(p.get("bed_target_temper") or 0)},
-            # P1 hat keinen Bauraumsensor und meldet trotzdem einen festen Wert
-            "chamber": _chamber(p) if self.printer.get("model") == "bambu_x1c" else None,
+            # P1 has no chamber sensor and still reports a fixed value
+            "chamber": _chamber(p) if self._x1_like() else None,
         }
         tools = []
         ams = (p.get("ams") or {}).get("ams") or []
@@ -240,14 +259,14 @@ class BambuAdapter(Adapter):
                 except (TypeError, ValueError):
                     pass
         st["fans"] = fans
-        st["homed"] = "xyz"  # Bambu verwaltet das selbst
+        st["homed"] = "xyz"  # Bambu handles this itself
         return st
 
     @staticmethod
     def _tool(index: int, label: str, tray: dict, ttype: str | None) -> dict:
         color = tray.get("tray_color")
         uuid = tray.get("tray_uuid") or ""
-        rfid = bool(uuid.strip("0"))  # Bambu-Spule mit Chip
+        rfid = bool(uuid.strip("0"))  # Bambu spool with a chip
         remain = tray.get("remain") if rfid else None
         return {
             "index": index,
@@ -266,7 +285,7 @@ class BambuAdapter(Adapter):
         }
 
     # --- Aktionen ----------------------------------------------------------------
-    # --- Zeitraffer: /timelapse auf der microSD (P1/A1: AVI, X1: MP4), Bilder in /timelapse/thumbnail ---
+    # --- Timelapse: /timelapse on the microSD (P1/A1: AVI, X1: MP4), images in /timelapse/thumbnail ---
     def _ftp_args(self) -> tuple[str, str]:
         if not self.printer.get("access_code"):
             raise PrinterError("printer_offline")
@@ -334,10 +353,21 @@ class BambuAdapter(Adapter):
             self._publish(cmd)
         return remote_name
 
+    def _x1_like(self) -> bool:
+        """X1 family (and newer models with a chamber sensor and an RTSPS camera) vs. P1/A1."""
+        mid = self.printer.get("model") or ""
+        if mid == "bambu_x1c":
+            return True
+        try:
+            name = catalog.model(mid)["machine"]
+        except KeyError:
+            return False
+        return any(k in name for k in ("X1", "H2", "P2S"))
+
     def camera(self) -> dict | None:
-        # P1/A1: JPEG-Strom auf Port 6000; X1: Videostrom RTSPS auf 322 (am Drucker „LAN Mode Liveview“ an)
+        # P1/A1: JPEG stream on port 6000; X1: RTSPS video stream on 322 ("LAN Mode Liveview" on at the printer)
         code = self.printer.get("access_code") or ""
-        if self.printer.get("model") == "bambu_x1c":
+        if self._x1_like():
             return {"kind": "rtsps", "code": code,
                     "url": f"rtsps://bblp:{quote(code, safe='')}@{self.printer['host']}:322/streaming/live/1"}
         return {"kind": "bambu", "host": self.printer["host"], "code": code}
@@ -418,10 +448,19 @@ def _num(v, lo: float, hi: float) -> float:
     return x
 
 
+def _nozzle_str(v) -> str:
+    """0.4 / "0.40" / "0.4" → "0.4" (as the profile names write it)."""
+    try:
+        return f"{float(v):g}"
+    except (TypeError, ValueError):
+        return str(v)
+
+
 # --- FTPS ------------------------------------------------------------------------------
 
 class _ImplicitFTPS(ftplib.FTP_TLS):
-    """Bambu: implizites TLS auf 990, Datenkanal mit derselben TLS-Sitzung, ohne close_notify abzuwarten."""
+    """Bambu: implicit TLS on 990, data channel reuses the TLS session; close_notify is sent but its answer
+    is only awaited briefly (see _send_close_notify)."""
 
     def __init__(self, *a, **k):
         super().__init__(*a, **k)
@@ -448,7 +487,19 @@ class _ImplicitFTPS(ftplib.FTP_TLS):
         with self.transfercmd(cmd, rest) as conn:
             while buf := fp.read(blocksize):
                 conn.sendall(buf)
+            _send_close_notify(conn)
         return self.voidresp()
+
+
+def _send_close_notify(conn: ssl.SSLSocket) -> None:
+    """End the TLS data channel properly. The X1 answers a channel closed without close_notify with
+    "426 Failure reading network stream", the P1 never answers with its own close_notify. So send ours
+    and wait only briefly for the reply."""
+    conn.settimeout(3)
+    try:
+        conn.unwrap()
+    except (OSError, ValueError):  # ssl.SSLError and timeouts are OSErrors
+        pass
 
 
 def ftps_upload(host: str, code: str, path: Path, remote_name: str) -> None:
@@ -486,7 +537,7 @@ _MONTHS = {m: i for i, m in enumerate(("Jan", "Feb", "Mar", "Apr", "May", "Jun",
 
 
 def parse_list(lines: list[str]) -> list[dict]:
-    """Unix-LIST-Zeilen des Bambu-FTP: [{"name", "size", "dir", "modified"}]."""
+    """Unix LIST lines of the Bambu FTP: [{"name", "size", "dir", "modified"}]."""
     import datetime as dt
     out = []
     now = dt.datetime.now()
@@ -512,7 +563,7 @@ def parse_list(lines: list[str]) -> list[dict]:
 
 
 def _video_time(name: str) -> float | None:
-    """video_2026-11-28_16-47-00.avi → Unix-Zeit."""
+    """video_2026-11-28_16-47-00.avi → Unix time."""
     import datetime as dt
     m = re.search(r"(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})-(\d{2})", name)
     if not m:
@@ -582,7 +633,7 @@ def ftps_delete(host: str, code: str, paths: list[str]) -> None:
 
 
 async def probe(host: str, serial: str, code: str, timeout: float = 8) -> dict:
-    """Zugang prüfen: MQTT-Anmeldung und eine Antwort auf pushall. Wirft PrinterError."""
+    """Check access: MQTT sign-in and an answer to pushall. Raises PrinterError."""
     done = threading.Event()
     result: dict = {}
 

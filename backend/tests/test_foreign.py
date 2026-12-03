@@ -1,4 +1,4 @@
-"""3MF mit Einstellungen eines anderen Druckers: nur die Form-Einstellungen übernehmen."""
+"""3MF with settings of another printer: only take the shape settings."""
 import json
 import zipfile
 from pathlib import Path

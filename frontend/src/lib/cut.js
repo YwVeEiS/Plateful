@@ -1,11 +1,11 @@
-// Schneiden: ein Objekt waagerecht bei Höhe z teilen, Schnittflächen schließen, als neue 3MF schreiben.
-// Läuft im Browser (Orca kann über die Kommandozeile nicht schneiden). Eingabe sind Dreiecke in Bettkoordinaten
-// (mm, Z oben). Unteres Teil bleibt stehen, oberes wird umgedreht (Schnittfläche nach unten) und daneben gestellt.
+// Cut: split an object horizontally at height z, close the cut faces, write as a new 3MF.
+// Runs in the browser (Orca can't cut from the command line). Input is triangles in bed coordinates
+// (mm, Z up). The lower part stays, the upper part is flipped (cut face down) and placed next to it.
 import { zipSync, strToU8 } from 'three/examples/jsm/libs/fflate.module.js';
 
-const KEY = 1e4; // Punkte auf 0,1 µm zusammenführen
+const KEY = 1e4; // merge points to 0.1 µm
 
-/** Alle Dreiecke eines Objekts (auch Kinder) in Koordinaten von `root` als flaches Float32Array (9 Zahlen je Dreieck). */
+/** All triangles of an object (children too) in coordinates of `root` as a flat Float32Array (9 numbers per triangle). */
 export function trianglesOf(THREE, obj, root) {
   const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
   const out = [];
@@ -25,8 +25,8 @@ export function trianglesOf(THREE, obj, root) {
   return new Float32Array(out);
 }
 
-// Schnittpunkt der Kante a–b mit z = h; die Endpunkte werden sortiert, damit beide Nachbardreiecke
-// genau denselben Punkt bekommen (sonst schließen sich die Schnittlinien nicht).
+// intersection of edge a–b with z = h; the end points are sorted so both neighbouring triangles
+// get exactly the same point (otherwise the cut lines don't close).
 function cross(a, b, h) {
   if (a[0] > b[0] || (a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && a[2] > b[2])))) [a, b] = [b, a];
   const t = (h - a[2]) / (b[2] - a[2]);
@@ -37,9 +37,9 @@ function key(p) {
   return `${Math.round(p[0] * KEY)},${Math.round(p[1] * KEY)}`;
 }
 
-/** Dreiecke bei z = h teilen. Liefert {lower, upper} (flache Arrays) und die Schnittstrecken. */
+/** Split triangles at z = h. Returns {lower, upper} (flat arrays) and the cut segments. */
 export function splitAt(pos, h) {
-  // Ecken genau auf der Ebene vermeiden
+  // avoid vertices exactly on the plane
   for (let i = 2; i < pos.length; i += 3) {
     if (Math.abs(pos[i] - h) < 1e-6) {
       h += 2e-5;
@@ -65,15 +65,15 @@ export function splitAt(pos, h) {
       upper.push(...p[0], ...p[1], ...p[2]);
       continue;
     }
-    // die eine Ecke, die allein auf ihrer Seite liegt, nach vorn drehen (Umlaufsinn bleibt)
+    // rotate the one vertex that is alone on its side to the front (winding stays)
     const lone = nb === 1 ? below.indexOf(true) : below.indexOf(false);
     const a = p[lone];
     const b = p[(lone + 1) % 3];
     const c = p[(lone + 2) % 3];
     const ab = cross(a, b, h);
     const ac = cross(a, c, h);
-    const single = [...a, ...ab, ...ac]; // Dreieck auf der Seite der einzelnen Ecke
-    const quad = [...ab, ...b, ...c, ...ab, ...c, ...ac]; // Viereck auf der anderen Seite
+    const single = [...a, ...ab, ...ac]; // triangle on the side of the single vertex
+    const quad = [...ab, ...b, ...c, ...ab, ...c, ...ac]; // quad on the other side
     if (nb === 1) {
       lower.push(...single);
       upper.push(...quad);
@@ -86,7 +86,7 @@ export function splitAt(pos, h) {
   return { lower, upper, segs, h };
 }
 
-/** Schnittstrecken zu geschlossenen Linienzügen verbinden. Offene Reste (undichtes Netz) zählen als `open`. */
+/** Join cut segments into closed polylines. Open leftovers (leaky mesh) count as `open`. */
 export function loops(segs) {
   const pts = new Map();
   const adj = new Map();
@@ -135,7 +135,7 @@ export function loops(segs) {
 function area(r) {
   let s = 0;
   for (let i = 0, j = r.length - 1; i < r.length; j = i++) s += (r[j][0] - r[i][0]) * (r[j][1] + r[i][1]);
-  return s / 2; // > 0: gegen den Uhrzeigersinn
+  return s / 2; // > 0: counter-clockwise
 }
 
 function inside(pt, r) {
@@ -148,8 +148,8 @@ function inside(pt, r) {
   return c;
 }
 
-/** Deckel aus den Linienzügen: Außenkonturen mit ihren Löchern triangulieren (Earcut aus three.js).
- *  up = true: Fläche zeigt nach oben (Deckel des unteren Teils). */
+/** Caps from the polylines: triangulate outer contours with their holes (Earcut from three.js).
+ *  up = true: the face points up (cap of the lower part). */
 export function cap(THREE, rings, h, up) {
   const rs = rings.filter((r) => Math.abs(area(r)) > 1e-8);
   const depth = rs.map((r, i) => rs.reduce((n, o, j) => n + (j !== i && inside(r[0], o) ? 1 : 0), 0));
@@ -163,7 +163,7 @@ export function cap(THREE, rings, h, up) {
     const all = [...contour, ...hs.flat()];
     for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(contour, hs)) {
       const [p, q, s] = up ? [all[a], all[b], all[c]] : [all[a], all[c], all[b]];
-      // Earcut liefert je nach Eingabe beide Umlaufsinne: auf die gewünschte Richtung bringen
+      // depending on the input Earcut returns either winding: bring it to the wanted direction
       const z = (q.x - p.x) * (s.y - p.y) - (q.y - p.y) * (s.x - p.x);
       const t = (z > 0) === up ? [p, q, s] : [p, s, q];
       for (const v of t) out.push(v.x, v.y, h);
@@ -172,7 +172,7 @@ export function cap(THREE, rings, h, up) {
   return out;
 }
 
-/** Ganzer Schnitt: {lower, upper} als flache Arrays (mit Deckeln), dazu Anzahl Konturen und offene Reste. */
+/** The whole cut: {lower, upper} as flat arrays (with caps), plus number of contours and open leftovers. */
 export function cutMesh(THREE, pos, z) {
   const s = splitAt(pos, z);
   const { rings, open } = loops(s.segs);
@@ -193,7 +193,7 @@ function bounds(pos) {
   return { min, max };
 }
 
-/** Oberes Teil umdrehen (180° um X): Schnittfläche nach unten. */
+/** Flip the upper part (180° about X): cut face down. */
 export function flipX(pos) {
   const out = new Float32Array(pos.length);
   for (let i = 0; i < pos.length; i += 3) {
@@ -204,7 +204,7 @@ export function flipX(pos) {
   return out;
 }
 
-/** Teile auf dem Bett nebeneinander stellen: [{name, pos}] → [{name, pos (um die eigene Mitte unten), m}]. */
+/** Place parts next to each other on the bed: [{name, pos}] → [{name, pos (around its own bottom centre), m}]. */
 export function layout(parts, bed, gap = 10) {
   const bs = parts.map((p) => bounds(p.pos));
   const total = bs.reduce((s, b) => s + (b.max[0] - b.min[0]), 0) + gap * (parts.length - 1);
@@ -231,7 +231,7 @@ function num(v) {
   return s === '-0' ? '0' : s;
 }
 
-/** 3MF (Kern-Format) mit je einem Objekt und Build-Item pro Teil. */
+/** 3MF (core format) with one object and build item per part. */
 export function write3mf(parts) {
   let objects = '';
   let items = '';

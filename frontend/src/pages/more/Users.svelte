@@ -1,5 +1,5 @@
 <script>
-  // Admin: Einladungen erstellen, Konten verwalten.
+  // Admin: create invitations, manage accounts.
   import Page from '../../components/Page.svelte';
   import List from '../../components/List.svelte';
   import Row from '../../components/Row.svelte';
@@ -16,20 +16,20 @@
   let users = $state([]);
   let invites = $state([]);
 
-  // neue Einladung
+  // new invitation
   let inviteOpen = $state(false);
   let note = $state('');
   let role = $state('user');
   let days = $state(7);
   let creating = $state(false);
 
-  // fertiger Link (Einladung oder Passwort zurücksetzen)
+  // finished link (invitation or password reset)
   let linkOpen = $state(false);
   let linkTitle = $state('');
   let linkText = $state('');
   let link = $state('');
 
-  // ausgewähltes Konto
+  // chosen account
   let selected = $state(null);
   let userOpen = $state(false);
 

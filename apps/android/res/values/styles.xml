@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <!-- hell/dunkel wie das System, ohne Titelleiste (die WebApp hat ihre eigene) -->
+  <!-- light/dark like the system, without a title bar (the web app has its own) -->
   <style name="Plateful" parent="android:Theme.DeviceDefault.DayNight">
     <item name="android:windowActionBar">false</item>
     <item name="android:windowNoTitle">true</item>

@@ -1,11 +1,11 @@
-"""Spulen über Spoolman (selbst gehostet): Liste, Restmenge, Preis, Verbrauch.
+"""Spools via Spoolman (self-hosted): list, remaining amount, price, usage.
 
-- Spulen mit Chip legt Plateful selbst an, sobald ein Drucker sie meldet: U1 mit OpenRFID-Karte (Karten-UID),
-  Bambu mit RFID (`tray_uuid`). Die Kennung landet im Spoolman-Feld `card_uids`, so wird keine Spule doppelt
-  angelegt. Beim U1 verknüpft Plateful sie per `SET_SPOOL_ID` (SpoolLink), danach bucht Moonraker selbst.
-- Spulen ohne Chip ordnet man in Plateful einem Werkzeug zu.
-- Den Verbrauch der Bambus bucht Plateful am Ende eines Auftrags (Gramm aus dem Slicen, bei Abbruch anteilig).
-- Jeder Auftrag hinterlässt seinen Verbrauch in `spool_usage` (Statistik, Kosten), auch beim U1.
+- Plateful creates spools with a chip itself as soon as a printer reports them: U1 with an OpenRFID card (card UID),
+  Bambu with RFID (`tray_uuid`). The id goes into the Spoolman field `card_uids`, so no spool is created
+  twice. On the U1 Plateful links them with `SET_SPOOL_ID` (SpoolLink), after that Moonraker books itself.
+- Spools without a chip are assigned to a tool in Plateful.
+- Plateful books the usage of the Bambus at the end of a job (grams from slicing, proportional on cancel).
+- Every job leaves its usage in `spool_usage` (statistics, costs), also on the U1.
 """
 from __future__ import annotations
 
@@ -58,7 +58,7 @@ def spoolman_url(conn: sqlite3.Connection | None = None) -> str:
 
 
 class Spoolman:
-    """Kleiner Client für die Spoolman-API (v1)."""
+    """Small client for the Spoolman API (v1)."""
 
     def __init__(self, base: str):
         if not base:
@@ -104,7 +104,7 @@ class Spoolman:
             return None
 
 
-# --- Spulen lesen -------------------------------------------------------------------------
+# --- Read spools -------------------------------------------------------------------------
 
 _cache: dict = {"at": 0.0, "base": "", "spools": []}
 _lock = asyncio.Lock()
@@ -124,7 +124,7 @@ def _forget() -> None:
 
 
 def card_uids(spool: dict) -> set[str]:
-    """Kennungen aus dem Spoolman-Feld `card_uids` (JSON-Text, mehrere durch Komma)."""
+    """Ids from the Spoolman field `card_uids` (JSON text, several separated by commas)."""
     raw = (spool.get("extra") or {}).get("card_uids") or ""
     try:
         raw = json.loads(raw)
@@ -142,7 +142,7 @@ def by_uid(spools: list[dict], uid: str) -> dict | None:
 
 
 def price_per_gram(spool: dict | None, fallback_per_kg: float) -> float:
-    """Preis je Gramm: Preis der Spule, sonst des Filaments, sonst der Standardpreis."""
+    """Price per gram: price of the spool, otherwise of the filament, otherwise the default price."""
     if spool:
         if spool.get("price") and (spool.get("initial_weight") or 0) > 0:
             return spool["price"] / spool["initial_weight"]
@@ -186,7 +186,7 @@ def _meta(conn) -> dict[int, dict]:
 
 
 def loaded_where() -> dict[int, list[dict]]:
-    """Welche Spule steckt gerade in welchem Drucker (Werkzeug)?"""
+    """Which spool is in which printer (tool) right now?"""
     out: dict[int, list[dict]] = {}
     for p in manager.all_public():
         for t in (p.get("state") or {}).get("tools") or []:
@@ -196,8 +196,8 @@ def loaded_where() -> dict[int, list[dict]]:
                                                      "tool": t["index"], "label": t.get("label"),
                                                      "card": bool(t.get("card_uid") or t.get("uuid"))})
     for sid, places in out.items():
-        # Eine Spule steckt nur an einer Stelle. Meldet ein Drucker sie mehrfach (alte Zuordnung im U1),
-        # gilt das Fach, das ihren Chip liest.
+        # A spool sits in one place only. If a printer reports it more than once (old assignment in the U1),
+        # the slot that reads its chip wins.
         for pid in {x["printer_id"] for x in places}:
             mine = [x for x in places if x["printer_id"] == pid]
             if len(mine) > 1 and any(x["card"] for x in mine):
@@ -207,7 +207,7 @@ def loaded_where() -> dict[int, list[dict]]:
     return out
 
 
-# --- Automatisch anlegen und verknüpfen -----------------------------------------------------
+# --- Create and link automatically -----------------------------------------------------
 
 def _hex(color: str | None) -> str | None:
     c = (color or "").lstrip("#").upper()
@@ -232,7 +232,7 @@ async def _ensure_filament(sm: Spoolman, vendor: str, material: str, name: str, 
 
 
 async def create_for_tool(sm: Spoolman, tool: dict, uid: str, protocol: str) -> dict:
-    """Spule für ein erkanntes Werkzeug anlegen (Chip-Kennung in card_uids)."""
+    """Create a spool for a recognised tool (chip id in card_uids)."""
     material = (tool.get("type") or "PLA").upper()
     sub = (tool.get("sub_type") or "").strip()
     vendor = tool.get("vendor") or ("Bambu Lab" if protocol == "bambu" else "Unbekannt")
@@ -241,20 +241,20 @@ async def create_for_tool(sm: Spoolman, tool: dict, uid: str, protocol: str) -> 
     weight = float(tool.get("weight") or DEFAULT_WEIGHT)
     fil = await _ensure_filament(sm, vendor, material, name, _hex(tool.get("color")), weight)
     data = {"filament_id": fil["id"], "initial_weight": weight, "extra": {"card_uids": json.dumps(uid)},
-            "comment": "von Plateful angelegt"}
+            "comment": "created by Plateful"}
     if isinstance(tool.get("remain"), int) and 0 <= tool["remain"] <= 100:
         data["remaining_weight"] = round(weight * tool["remain"] / 100, 1)
     spool = await sm.create("spool", data)
     conn = db.connect()
     try:
-        # Bambu meldet den Rest selbst (AMS), dann muss niemand nachsehen
+        # Bambu reports the remaining amount itself (AMS), then nobody needs to check
         checked = "datetime('now')" if "remaining_weight" in data else "NULL"
         conn.execute(f"INSERT OR REPLACE INTO spool_meta(spool_id, auto, checked_at) VALUES (?, 1, {checked})",
                      (spool["id"],))
         conn.commit()
     finally:
         conn.close()
-    log.info("Spule %s angelegt (%s %s, Kennung %s)", spool["id"], vendor, name, uid)
+    log.info("Spool %s created (%s %s, id %s)", spool["id"], vendor, name, uid)
     return spool
 
 
@@ -263,7 +263,7 @@ def _fingerprint(tool: dict) -> str:
 
 
 async def sync_printer(printer_id: int, tools: list[dict]) -> None:
-    """Spulen der Werkzeuge erkennen, fehlende anlegen, U1-Kanäle verknüpfen, Zuordnung merken."""
+    """Recognise the tools' spools, create missing ones, link U1 channels, remember the assignment."""
     base = spoolman_url()
     row_ = manager.rows.get(printer_id)
     if not base or not row_:
@@ -293,7 +293,7 @@ async def sync_printer(printer_id: int, tools: list[dict]) -> None:
                 links[idx] = s["id"]
                 continue
             if t.get("spool_id"):
-                continue  # U1: per Hand am Drucker verknüpft
+                continue  # U1: linked by hand at the printer
             m = manual.get(str(idx))
             if m and m.get("fp") == _fingerprint(t):
                 links[idx] = int(m["id"])
@@ -305,17 +305,17 @@ async def on_tools(printer_id: int, tools: list[dict]) -> None:
         await sync_printer(printer_id, tools)
     except SpoolmanError as e:
         if e.code != "spoolman_off":
-            log.warning("Spulen abgleichen (%s): %s", printer_id, e.code)
+            log.warning("Syncing spools (%s): %s", printer_id, e.code)
         return
     await manager._send(printer_id)
-    await hub.broadcast({"type": "spools"})  # „Im Drucker“ hat sich geändert
+    await hub.broadcast({"type": "spools"})  # "In the printer" has changed
 
 
 manager.tool_listeners.append(on_tools)
 
 
 async def sync_loop() -> None:
-    """Regelmäßig abgleichen (neue Spoolman-Spulen, geänderte Einstellungen)."""
+    """Sync regularly (new Spoolman spools, changed settings)."""
     await asyncio.sleep(5)
     while True:
         for pid, a in list(manager.adapters.items()):
@@ -323,10 +323,10 @@ async def sync_loop() -> None:
         await asyncio.sleep(300)
 
 
-# --- Verbrauch je Auftrag ---------------------------------------------------------------------
+# --- Usage per job ---------------------------------------------------------------------
 
 async def record_job(job_id: int, fraction: float) -> None:
-    """Verbrauch eines beendeten Auftrags festhalten; bei den Bambus auch in Spoolman buchen."""
+    """Record the usage of a finished job; for the Bambus also book it in Spoolman."""
     fraction = max(0.0, min(1.0, fraction))
     conn = db.connect()
     try:
@@ -381,7 +381,7 @@ async def record_job(job_id: int, fraction: float) -> None:
                     await sm.use(e["spool_id"], e["grams"])
                     booked_ids.add(id(e))
                 except SpoolmanError as err:
-                    log.warning("Verbrauch buchen (Spule %s): %s", e["spool_id"], err.code)
+                    log.warning("Booking usage (spool %s): %s", e["spool_id"], err.code)
         _forget()
     conn = db.connect()
     try:
@@ -490,8 +490,8 @@ class AssignIn(BaseModel):
 
 @router.put("/assign")
 async def assign_spool(body: AssignIn, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
-    """Spule ohne Chip einem Werkzeug zuordnen (oder lösen). U1: SpoolLink, Bambu: in Plateful gemerkt,
-    bis eine andere Spule (Typ/Farbe) im Fach steckt."""
+    """Assign a spool without a chip to a tool (or unassign it). U1: SpoolLink, Bambu: remembered in Plateful
+    until another spool (type/colour) is in the slot."""
     a = manager.adapters.get(body.printer_id)
     r = manager.rows.get(body.printer_id)
     if not a or not r:

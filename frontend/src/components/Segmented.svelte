@@ -1,5 +1,5 @@
 <script>
-  // Segment-Schalter (wie UISegmentedControl): options = [{value, label}]
+  // Segmented control (like UISegmentedControl): options = [{value, label}]
   let { options = [], value = $bindable(), onchange, label = '' } = $props();
 
   const index = $derived(Math.max(0, options.findIndex((o) => o.value === value)));

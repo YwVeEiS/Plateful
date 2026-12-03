@@ -1,8 +1,8 @@
-"""Modelle hochladen, slicen und drucken: Dateien, Slice-Aufträge, Druckaufträge mit Warteschlange.
+"""Upload, slice and print models: files, slice jobs, print jobs with a queue.
 
-Ablauf: Datei hochladen → Slice-Auftrag (läuft im Hintergrund, ein neuer ersetzt den alten derselben
-Datei) → Druckauftrag: sofort drucken (nach „Platte ist frei“), einreihen oder nur hochladen.
-Fortschritt kommt über den Live-Kanal (`slice`, `job`).
+Flow: upload a file → slice job (runs in the background, a new one replaces the old one of the same
+file) → print job: print now (after "Plate is clear"), queue or only upload.
+Progress comes over the live channel (`slice`, `job`).
 """
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ from pydantic import BaseModel, Field
 from . import config, db, spools, stats, userprofiles
 from .auth import current_user
 from .db import get_db, row, rows, transaction
-from .engine import catalog, device, files3d, layers, scene, slicer
+from .engine import catalog, device, files3d, layers, nozzle, scene, slicer
 from .live import hub
 from .printers.base import PrinterError
 from .printers.manager import load_row, manager
@@ -45,7 +45,7 @@ def _now() -> str:
     return iso(now_utc())
 
 
-# --- Dateien ----------------------------------------------------------------------------
+# --- Files ----------------------------------------------------------------------------
 
 def file_dir(file_id: int) -> Path:
     return config.FILES_DIR / str(file_id)
@@ -68,7 +68,7 @@ def model_path(r: dict) -> Path:
 
 
 async def store_model(conn, user: dict, tmp: Path, name: str) -> dict:
-    """Fertig geladene Datei als Modell übernehmen (Upload und Öffnen per Link). Verschiebt oder löscht tmp."""
+    """Take a fully downloaded file as a model (upload and open from link). Moves or deletes tmp."""
     ext = Path(name).suffix.lower()
     if ext not in files3d.EXTENSIONS:
         raise HTTPException(400, {"code": "file_type"})
@@ -97,7 +97,7 @@ async def store_model(conn, user: dict, tmp: Path, name: str) -> dict:
 
 
 def refresh_analyses() -> int:
-    """3MF-Dateien mit älterer Analyse neu auswerten (z. B. Filamente je Platte). Läuft beim Start im Hintergrund."""
+    """Re-evaluate 3MF files with an older analysis (e.g. filaments per plate). Runs in the background on start."""
     conn = db.connect()
     n = 0
     try:
@@ -140,7 +140,7 @@ async def upload_file(file: UploadFile = File(...), user: dict = Depends(current
         tmp.unlink(missing_ok=True)
 
 
-# Bibliothek: je Datei, wann sie zuletzt gedruckt wurde, wie oft fertig und welcher Slice „Nochmal drucken“ vorbelegt
+# Library: per file when it was last printed, how often it finished and which slice "Print again" preselects
 _LIBRARY_SQL = """
 SELECT f.*,
   (SELECT MAX(COALESCE(j.started_at, j.created_at)) FROM jobs j JOIN slices s ON s.id = j.slice_id
@@ -210,7 +210,7 @@ def get_plate_png(file_id: int, plate: int, user: dict = Depends(current_user),
 
 @router.get("/files/{file_id}/thumb.png")
 def get_file_thumb(file_id: int, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
-    """Vorschaubild für die Bibliothek: erste Platte der 3MF, sonst das Bild des letzten Slice."""
+    """Preview image for the library: first plate of the 3MF, otherwise the image of the last slice."""
     r = _get_file(conn, file_id, user)
     if r["ext"] == ".3mf":
         plates = json.loads(r["analysis"] or "{}").get("plates") or [{}]
@@ -232,7 +232,7 @@ class FileRename(BaseModel):
 @router.patch("/files/{file_id}")
 def rename_file(file_id: int, body: FileRename, user: dict = Depends(current_user),
                 conn: sqlite3.Connection = Depends(get_db)):
-    """Umbenennen; die Endung bleibt (sie bestimmt, wie die Datei gelesen wird)."""
+    """Rename; the extension stays (it determines how the file is read)."""
     r = _get_file(conn, file_id, user)
     stem = Path(body.name.strip().replace("/", "-").replace("\\", "-")).name
     if stem.lower().endswith(r["ext"]):
@@ -247,8 +247,8 @@ def rename_file(file_id: int, body: FileRename, user: dict = Depends(current_use
 
 @router.delete("/files/{file_id}")
 def delete_file(file_id: int, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
-    """Aus der Bibliothek löschen: Modell und Slice-Ordner weg, Verlauf (Aufträge) bleibt.
-    Nicht, solange ein Auftrag damit wartet, gesendet wird oder druckt."""
+    """Delete from the library: model and slice folders go, the history (jobs) stays.
+    Not while a job with it is waiting, being sent or printing."""
     r = _get_file(conn, file_id, user)
     busy = conn.execute(
         "SELECT 1 FROM jobs j JOIN slices s ON s.id = j.slice_id WHERE s.file_id = ? "
@@ -272,7 +272,7 @@ def delete_file(file_id: int, user: dict = Depends(current_user), conn: sqlite3.
 @router.get("/files/{file_id}/scene")
 def get_scene(file_id: int, plate: int = 1, user: dict = Depends(current_user),
               conn: sqlite3.Connection = Depends(get_db)):
-    """Objekte einer Platte mit ihrer Lage (für Bearbeiten in 3D). STL/OBJ: ein Netz ohne Lage."""
+    """Objects of a plate with their placement (for editing in 3D). STL/OBJ: one mesh without placement."""
     r = _get_file(conn, file_id, user)
     if r["ext"] != ".3mf":
         return {"bed": None, "origin": [0, 0], "plates": 1, "items": [{"index": 0, "m": None, "name": ""}],
@@ -291,21 +291,24 @@ class SliceIn(BaseModel):
     plate: int = Field(default=1, ge=1, le=200)
     use_creator: bool = False
     basic: dict = Field(default_factory=dict)
-    advanced: dict = Field(default_factory=dict)        # Orca-Werte (catalog.ADVANCED), nur Geändertes
+    advanced: dict = Field(default_factory=dict)        # Orca values (catalog.ADVANCED), only what changed
     plate_type: str | None = None
-    mapping: list[int] = Field(default_factory=list)   # Werkzeug/Slot je Filament des Modells
+    mapping: list[int] = Field(default_factory=list)   # tool/slot per filament of the model
     thumbnail: str | None = None                        # data:image/png;base64,…
-    edit: list[dict] | None = None                      # Bearbeitung in 3D (engine/scene.py)
-    extra_plates: list[int] = Field(default_factory=list, max_length=50)  # weitere Platten aus demselben Lauf
-    # viele Kopien: je weitere Platte eine eigene Bearbeitung (nur mit edit), gleiche werden einmal gesliced
+    edit: list[dict] | None = None                      # edit in 3D (engine/scene.py)
+    extra_plates: list[int] = Field(default_factory=list, max_length=50)  # further plates from the same run
+    # many copies: one edit of its own per further plate (only with edit), identical ones are sliced once
     extra_edits: list[list[dict]] = Field(default_factory=list, max_length=50)
-    paint: list[dict] | None = None                     # Malerei (engine/scene.py clean_paint); STL/OBJ nur mit edit
-    parts: dict | None = None                           # Teile und Höhenbereiche je Quelle (scene.clean_parts), nur mit edit
+    paint: list[dict] | None = None                     # painting (engine/scene.py clean_paint); STL/OBJ only with edit
+    parts: dict | None = None                           # parts and height ranges per source (scene.clean_parts), only with edit
     mixes: list[dict] = Field(default_factory=list, max_length=8)  # Mischfarben [{a, b, ratio}] (scene.clean_mixes)
-    base_filament: str | int | None = None              # ganzes Modell in Filament n oder Mischung „m1“ …, nur mit edit
-    device: bool = False                                # auf dem Gerät des Nutzers slicen (App, engine/device.py)
-    process_profile: int | None = None                  # eigenes Prozessprofil (userprofiles) statt der Qualität
-    filament_profiles: list[int | None] = Field(default_factory=list, max_length=32)  # je Filament, None = passend
+    base_filament: str | int | None = None              # whole model in filament n or mix "m1" …, only with edit
+    device: bool = False                                # slice on the user's device (app, engine/device.py)
+    process_profile: int | None = None                  # own process profile (userprofiles) instead of the quality
+    filament_profiles: list[int | None] = Field(default_factory=list, max_length=32)  # per filament, None = matching
+    # Orca's own profiles picked by name (GET /printers/{id}/system-profiles); own profiles above win
+    process_name: str | None = Field(default=None, max_length=300)
+    filament_names: list[str | None] = Field(default_factory=list, max_length=32)
 
 
 def public_slice(r: dict) -> dict:
@@ -328,7 +331,7 @@ def _decode_png(data: str | None) -> bytes | None:
 
 
 def filament_colors(tools: list[dict], mapping: list[int], wanted: list[dict]) -> list[str]:
-    """Farbe je Modell-Filament: die der Spule im zugeordneten Werkzeug/Slot, sonst die aus der Datei."""
+    """Colour per model filament: that of the spool in the mapped tool/slot, otherwise the one from the file."""
     by_index = {t["index"]: t for t in tools}
     out = []
     for i, w in enumerate(wanted):
@@ -338,7 +341,7 @@ def filament_colors(tools: list[dict], mapping: list[int], wanted: list[dict]) -
 
 
 def filament_profiles(model_id: str, tools: list[dict], mapping: list[int], wanted: list[dict]) -> list[str]:
-    """Filamentprofil je Modell-Filament aus dem, was im zugeordneten Werkzeug/Slot steckt."""
+    """Filament profile per model filament from what is loaded in the mapped tool/slot."""
     lib = slicer.library()
     by_index = {t["index"]: t for t in tools}
     out = []
@@ -357,9 +360,10 @@ def filament_profiles(model_id: str, tools: list[dict], mapping: list[int], want
 def advanced_fields(printer_id: int, quality: str = "standard", plate_type: str | None = None, tool: int = 0,
                     supports: str = "off", adhesion: str = "auto", strength: str = "normal",
                     process_profile: int | None = None, filament_profile: int | None = None,
+                    process_name: str | None = None, filament_name: str | None = None,
                     user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
-    """Advanced-Felder mit den Werten, die ohne Änderung gelten (Prozessprofil mit den Basic-Einstellungen
-    + Filament im Werkzeug)."""
+    """Advanced fields with the values that apply without changes (process profile with the basic settings
+    + filament in the tool)."""
     prow = load_row(conn, printer_id)
     if not prow:
         raise HTTPException(404, {"code": "printer_not_found"})
@@ -373,6 +377,8 @@ def advanced_fields(printer_id: int, quality: str = "standard", plate_type: str 
     try:
         if process_profile:
             process = userprofiles.resolve(conn, process_profile, "process", prow["model"])[0]
+        elif process_name and process_name in {p["name"] for p in catalog.system_processes(lib, m)}:
+            process = lib.flat("process", process_name, m["vendor"])
         else:
             process = lib.flat("process", m["quality"][quality], m["vendor"])
         basic = catalog.clean_basic({"supports": supports, "adhesion": adhesion, "strength": strength})
@@ -380,12 +386,15 @@ def advanced_fields(printer_id: int, quality: str = "standard", plate_type: str 
         if filament_profile:
             filament, info = userprofiles.resolve(conn, filament_profile, "filament", prow["model"])
             name = info["name"]
+        elif filament_name and filament_name in {x["name"] for x in catalog.system_filaments(lib, m)}:
+            name = filament_name
+            filament = lib.flat("filament", name)
         else:
             name = filament_profiles(prow["model"], tools, [tool], [{}])[0]
             filament = lib.flat("filament", name)
     except HTTPException:
         raise
-    except Exception as e:  # noqa: BLE001 – Profile fehlen (z. B. Engine nicht installiert)
+    except Exception as e:  # noqa: BLE001 – profiles missing (e.g. engine not installed)
         raise HTTPException(503, {"code": "profile_missing", "detail": str(e)}) from None
     return {"fields": catalog.ADVANCED, "defaults": catalog.advanced_defaults(process, filament, plate_type),
             "filament": name}
@@ -414,7 +423,7 @@ async def create_slice(body: SliceIn, user: dict = Depends(current_user), conn: 
         parts = scene.clean_parts(body.parts, n_src) if body.parts else None
         if parts and not edit:
             raise scene.EditError("parts_invalid")
-        # STL/OBJ werden nur mit edit als 3MF geschrieben (Schlüssel „mesh“); 3MF-Projekte nennen ihre Netze
+        # STL/OBJ are only written as 3MF with edit (key "mesh"); 3MF projects name their meshes
         if paint and (("mesh" in paint) != (f["ext"] != ".3mf") or (f["ext"] != ".3mf" and not edit)):
             raise scene.EditError("paint_invalid")
     except scene.EditError as e:
@@ -422,10 +431,10 @@ async def create_slice(body: SliceIn, user: dict = Depends(current_user), conn: 
     except (KeyError, zipfile.BadZipFile):
         raise HTTPException(400, {"code": "file_broken"}) from None
     wanted = list(analysis.get("filaments") or [{}])
-    # gemalte Farben über die der Datei hinaus: weitere Filamente (Zuordnung aus mapping)
+    # painted colours beyond the file's: more filaments (assignment from mapping)
     while len(wanted) < max(scene.paint_colors(paint), scene.parts_extruders(parts)):
         wanted.append({})
-    # Mischfarben: Orca zählt sie nach den echten Filamenten (Filament len(wanted) + k)
+    # mixed colours: Orca counts them after the real filaments (filament len(wanted) + k)
     try:
         mix_defs = scene.clean_mixes(body.mixes, len(wanted))
         n_mix = len(body.mixes) if mix_defs else 0
@@ -452,7 +461,22 @@ async def create_slice(body: SliceIn, user: dict = Depends(current_user), conn: 
         filaments = filament_profiles(model_id, tools, mapping, wanted)
     except KeyError as e:
         raise HTTPException(400, {"code": "profile_missing", "detail": str(e)}) from None
-    # eigene Profile für diesen Drucker auflösen
+    # Orca profiles the user picked (only ones that fit the printer)
+    sys_info = {}
+    process_name = None
+    if body.process_name and not body.process_profile:
+        if body.process_name not in {p["name"] for p in catalog.system_processes(slicer.library(), m)}:
+            raise HTTPException(400, {"code": "profile_unknown"})
+        process_name = sys_info["process"] = body.process_name
+    if any(body.filament_names):
+        allowed = {x["name"] for x in catalog.system_filaments(slicer.library(), m)}
+        for i, name in enumerate(body.filament_names[:len(filaments)]):
+            if name:
+                if name not in allowed:
+                    raise HTTPException(400, {"code": "profile_unknown"})
+                filaments[i] = name
+                sys_info.setdefault("filaments", {})[str(i)] = name
+    # resolve own profiles for this printer
     own_process, own_fils, own_info = None, [], {}
     if body.process_profile:
         own_process, info = userprofiles.resolve(conn, body.process_profile, "process", model_id)
@@ -469,6 +493,8 @@ async def create_slice(body: SliceIn, user: dict = Depends(current_user), conn: 
               "mapping": mapping, "filaments": filaments}
     if own_info:
         params["profiles"] = own_info
+    if sys_info:
+        params["system_profiles"] = sys_info
     if body.device:
         params["device"] = True
     if advanced:
@@ -484,13 +510,13 @@ async def create_slice(body: SliceIn, user: dict = Depends(current_user), conn: 
     if parts:
         params["parts"] = {str(k): {"parts": [{"kind": p["kind"], "name": p["name"]} for p in v["parts"]],
                                     "ranges": len(v["ranges"])} for k, v in parts.items()}
-    # Druckplatte je Drucker merken
+    # remember the build plate per printer
     if prow["settings"].get("plate") != plate_type:
         prow["settings"]["plate"] = plate_type
         conn.execute("UPDATE printers SET settings = ? WHERE id = ?", (json.dumps(prow["settings"]), prow["id"]))
         manager.update_settings(prow["id"], prow["settings"])
     with transaction(conn):
-        # ältere, noch laufende Aufträge derselben Datei ablösen
+        # replace older, still running jobs of the same file
         old = [r["id"] for r in conn.execute(
             "SELECT id FROM slices WHERE file_id = ? AND user_id = ? AND status IN ('queued', 'slicing', 'device')",
             (f["id"], user["id"]))]
@@ -499,7 +525,7 @@ async def create_slice(body: SliceIn, user: dict = Depends(current_user), conn: 
         cur = conn.execute("INSERT INTO slices(file_id, user_id, printer_id, model, params) VALUES (?,?,?,?,?)",
                            (f["id"], user["id"], prow["id"], model_id, json.dumps(params)))
         sid = cur.lastrowid
-        # weitere Platten: eigene Einträge, gesliced im selben Orca-Lauf
+        # further plates: entries of their own, sliced in the same Orca run
         extras: list[tuple[int, int]] = []
         if f["ext"] == ".3mf" and not edit:
             known = {p.get("index") for p in analysis.get("plates") or []}
@@ -509,7 +535,7 @@ async def create_slice(body: SliceIn, user: dict = Depends(current_user), conn: 
                         "INSERT INTO slices(file_id, user_id, printer_id, model, params) VALUES (?,?,?,?,?)",
                         (f["id"], user["id"], prow["id"], model_id, json.dumps({**params, "plate": p, "group": sid})))
                     extras.append((c2.lastrowid, p))
-        # viele Kopien: weitere Platten mit eigener Bearbeitung, eigener Orca-Lauf je verschiedener Anordnung
+        # many copies: further plates with their own edit, one Orca run per distinct arrangement
         more: list[tuple[int, list]] = []
         copies: list[tuple[int, int]] = [(sid, 1)]
         seen = {json.dumps(edit): sid}
@@ -532,9 +558,10 @@ async def create_slice(body: SliceIn, user: dict = Depends(current_user), conn: 
                           creator_foreign=bool(use_creator) and not catalog.same_printer(model_id, analysis.get("creator_printer")),
                           thumbnail=_decode_png(body.thumbnail), edit=edit, paint=paint, parts=parts, mixes=mix_defs, base_extruder=base_ext,
                           colors=filament_colors(tools, mapping, wanted),
-                          process_profile=own_process, filament_data=own_fils)
+                          process_profile=own_process, filament_data=own_fils, process_name=process_name,
+                          nozzle_type=nozzle.effective_type(prow["settings"], a.state if a else None))
     if edit:
-        job.plate = 1  # bearbeitete Projekte haben nur noch eine Platte
+        job.plate = 1  # edited projects only have one plate left
     more_jobs = [(i, dataclasses.replace(job, workdir=config.SLICES_DIR / str(i), edit=e)) for i, e in more]
     _slice_tasks[sid] = asyncio.create_task(_run_slice(sid, job, extras, more_jobs, body.device))
     out = public_slice(row(conn.execute("SELECT * FROM slices WHERE id = ?", (sid,))))
@@ -560,8 +587,8 @@ async def _set_slice(sid: int, **values) -> dict | None:
 
 async def _run_slice(sid: int, job: slicer.SliceJob, extras: list[tuple[int, int]] | None = None,
                      more: list[tuple[int, slicer.SliceJob]] | None = None, on_device: bool = False) -> None:
-    """extras: weitere Platten aus demselben Lauf; more: weitere Platten mit eigener Bearbeitung (eigener Lauf).
-    on_device: Orca läuft auf dem Gerät des Nutzers (engine/device.py), der Server bereitet vor und wertet aus."""
+    """extras: further plates from the same run; more: further plates with their own edit (own run).
+    on_device: Orca runs on the user's device (engine/device.py), the server prepares and evaluates."""
     extras = extras or []
     runner = device.runner(_set_slice) if on_device else None
     more = more or []
@@ -620,7 +647,7 @@ def get_slice(sid: int, user: dict = Depends(current_user), conn: sqlite3.Connec
     return public_slice(_get_slice(conn, sid, user))
 
 
-# --- Slicen auf dem Gerät (engine/device.py) ---
+# --- Slicing on the device (engine/device.py) ---
 
 def _device_slice(conn, sid: int, user: dict) -> Path:
     r = _get_slice(conn, sid, user)
@@ -670,8 +697,8 @@ def slice_thumbnail(sid: int, user: dict = Depends(current_user), conn: sqlite3.
 
 
 def _gcode_from_3mf(res3mf: Path, plate: int, dest: Path) -> bool:
-    """G-Code der Platte aus dem Ergebnis holen. Orca legt ihn auch einzeln ab, aber nicht, wenn auf dem Gerät
-    gesliced wurde (engine/device.py schickt nur das Ergebnis zurück)."""
+    """Get the plate's G-code from the result. Orca also stores it separately, but not when it was sliced
+    on the device (engine/device.py only sends the result back)."""
     try:
         with zipfile.ZipFile(res3mf) as z:
             name = f"Metadata/plate_{plate}.gcode"
@@ -689,7 +716,7 @@ def _gcode_from_3mf(res3mf: Path, plate: int, dest: Path) -> bool:
 @router.get("/slices/{sid}/layers.bin")
 async def slice_layers(sid: int, request: Request, user: dict = Depends(current_user),
                        conn: sqlite3.Connection = Depends(get_db)):
-    """Schichtvorschau (Format siehe engine/layers.py), gzip, im Slice-Ordner zwischengespeichert."""
+    """Layer preview (format see engine/layers.py), gzip, cached in the slice folder."""
     r = _get_slice(conn, sid, user)
     if r["status"] != "done":
         raise HTTPException(409, {"code": "slice_not_ready"})
@@ -708,8 +735,8 @@ async def slice_layers(sid: int, request: Request, user: dict = Depends(current_
     return Response(data, media_type="application/octet-stream", headers=headers)
 
 
-# --- Druckaufträge ----------------------------------------------------------------------
-# --- Druckaufträge ----------------------------------------------------------------------
+# --- Print jobs ----------------------------------------------------------------------
+# --- Print jobs ----------------------------------------------------------------------
 
 class JobIn(BaseModel):
     slice_id: int
@@ -836,7 +863,7 @@ async def _send(job_id: int, start: bool) -> None:
         _set_job(conn, job_id, status="failed", error=json.dumps({"code": e.code, "detail": e.detail[:300]}),
                  finished_at=_now())
     except Exception as e:  # noqa: BLE001
-        log.exception("Auftrag %s", job_id)
+        log.exception("Job %s", job_id)
         _set_job(conn, job_id, status="failed", error=json.dumps({"code": "send_failed", "detail": str(e)[:300]}),
                  finished_at=_now())
     finally:
@@ -882,7 +909,7 @@ async def start_job(job_id: int, body: StartIn, user: dict = Depends(current_use
 
 @router.post("/jobs/{job_id}/cancel")
 async def cancel_job(job_id: int, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
-    """Wartenden Auftrag aus der Warteschlange nehmen. Laufende Drucke bricht man am Drucker ab."""
+    """Take a waiting job out of the queue. Running prints are cancelled at the printer."""
     j = row(conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)))
     if not j:
         raise HTTPException(404, {"code": "job_not_found"})
@@ -893,7 +920,7 @@ async def cancel_job(job_id: int, user: dict = Depends(current_user), conn: sqli
     return {"ok": True}
 
 
-# --- Zustandswechsel der Drucker → Aufträge ---------------------------------------------
+# --- Printer state changes → jobs ---------------------------------------------
 
 def _matches(job: dict, state: dict) -> bool:
     remote = job.get("remote_file") or ""
@@ -905,13 +932,13 @@ def _matches(job: dict, state: dict) -> bool:
 async def on_printer_change(printer_id: int, prev: dict, cur: dict) -> None:
     conn = db.connect()
     changed = []
-    ended: list[tuple[int, float]] = []  # (Auftrag, gedruckter Anteil) für den Verbrauch
+    ended: list[tuple[int, float]] = []  # (job, printed share) for the usage
     try:
         done_rows = rows(conn.execute("SELECT * FROM jobs WHERE printer_id = ? AND status IN ('printing')",
                                       (printer_id,)))
         for j in done_rows:
             if not _matches(j, cur):
-                # Drucker druckt etwas anderes und unser Auftrag ist nicht mehr dran → abgebrochen
+                # printer prints something else and our job is no longer on → cancelled
                 if cur.get("status") in ("printing", "preparing") and prev.get("status") not in (None, "offline"):
                     _set_job(conn, j["id"], status="cancelled", finished_at=_now())
                     changed.append(j["id"])
@@ -940,24 +967,24 @@ async def on_printer_change(printer_id: int, prev: dict, cur: dict) -> None:
         try:
             stats.keep_thumb(jid, next(j["slice_id"] for j in done_rows if j["id"] == jid))
         except Exception:  # noqa: BLE001
-            log.exception("Vorschaubild für Auftrag %s", jid)
+            log.exception("Preview image for job %s", jid)
         try:
             await spools.record_job(jid, part)
         except Exception:  # noqa: BLE001
-            log.exception("Verbrauch für Auftrag %s", jid)
+            log.exception("Usage for job %s", jid)
 
 
 manager.listeners.append(on_printer_change)
 
 
-# --- Aufräumen --------------------------------------------------------------------------
+# --- Cleanup --------------------------------------------------------------------------
 
 SLICE_KEEP_HOURS = 48
 
 
 def cleanup_slices(conn) -> int:
-    """Alte Slice-Ordner löschen, außer sie gehören zu einem Auftrag, der noch starten kann.
-    Nach einem Neustart hängende Slices als abgebrochen markieren."""
+    """Delete old slice folders unless they belong to a job that can still start.
+    After a restart mark hanging slices as cancelled."""
     running = ",".join(str(i) for i in _slice_tasks) or "0"
     conn.execute("UPDATE slices SET status = 'failed', error = ?, finished_at = ? "
                  f"WHERE status IN ('queued', 'slicing', 'device') AND id NOT IN ({running})",
@@ -974,7 +1001,7 @@ def cleanup_slices(conn) -> int:
         if d.exists():
             shutil.rmtree(d, ignore_errors=True)
             removed += 1
-    # Ordner ohne Datenbankeintrag (z. B. nach Zurücksetzen)
+    # folders without a database entry (e.g. after a reset)
     if config.SLICES_DIR.exists():
         ids = {r[0] for r in conn.execute("SELECT id FROM slices")}
         for d in config.SLICES_DIR.iterdir():
@@ -991,9 +1018,9 @@ async def cleanup_loop() -> None:
         try:
             n = cleanup_slices(conn)
             if n:
-                log.info("Aufgeräumt: %d alte Slice-Ordner", n)
+                log.info("Cleaned up: %d old slice folders", n)
         except Exception:  # noqa: BLE001
-            log.exception("Aufräumen")
+            log.exception("Cleanup")
         finally:
             conn.close()
         await asyncio.sleep(6 * 3600)

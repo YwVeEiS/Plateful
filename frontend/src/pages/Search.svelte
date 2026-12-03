@@ -1,6 +1,6 @@
 <script>
-  // Modellsuche auf Printables (öffentliche API). Antippen öffnet das Modell wie ein eingefügter Link.
-  // MakerWorld und Thingiverse sperren Server-Abfragen; für sie gibt es Knöpfe, die ihre Suche im Browser öffnen.
+  // Model search on Printables (public API). Tapping opens the model like a pasted link.
+  // MakerWorld and Thingiverse block server queries; for them there are buttons that open their search in the browser.
   import Page from '../components/Page.svelte';
   import Icon from '../components/Icon.svelte';
   import Button from '../components/Button.svelte';
@@ -61,7 +61,7 @@
       return;
     }
     if (query === searched) run();
-    else go(`/search?q=${encodeURIComponent(query)}&order=${order}`, { replace: true }); // lädt die Seite neu
+    else go(`/search?q=${encodeURIComponent(query)}&order=${order}`, { replace: true }); // reloads the page
   }
 
   function setOrder(v) {

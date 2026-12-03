@@ -1,5 +1,5 @@
 <script>
-  // Eigene Filament- und Prozessprofile: Liste, Import (Datei) und neues Profil auf Basis eines Systemprofils.
+  // Own filament and process profiles: list, import (file) and a new profile based on a system profile.
   import Page from '../../components/Page.svelte';
   import List from '../../components/List.svelte';
   import Row from '../../components/Row.svelte';
@@ -12,6 +12,7 @@
   import { go } from '../../lib/router.svelte.js';
   import { t, errorText } from '../../lib/i18n.svelte.js';
   import { toast } from '../../lib/ui.svelte.js';
+  import { refreshCatalog } from '../../lib/printers.svelte.js';
 
   let profiles = $state([]);
   let loaded = $state(false);
@@ -29,6 +30,7 @@
 
   const filaments = $derived(profiles.filter((p) => p.kind === 'filament'));
   const processes = $derived(profiles.filter((p) => p.kind === 'process'));
+  const printerProfiles = $derived(profiles.filter((p) => p.kind === 'machine'));
   const kindOpts = $derived([
     { value: 'filament', label: t('profiles.filament') },
     { value: 'process', label: t('profiles.process') },
@@ -49,7 +51,7 @@
   }
   load();
 
-  // Systemprofile der eingerichteten Drucker für „Neu“
+  // system profiles of the set-up printers for "New"
   $effect(() => {
     if (!creating) return;
     const k = kind;
@@ -71,6 +73,7 @@
       form.append('file', file);
       result = await api('/profiles/import', { method: 'POST', form });
       load();
+      if ([...result.imported, ...result.updated].some((x) => x.kind === 'machine')) refreshCatalog();
     } catch (err) {
       toast(errorText(err), { kind: 'error' });
     } finally {
@@ -131,6 +134,13 @@
     <List header={t('profiles.processes')}>
       {#each processes as p (p.id)}
         <Row icon="sliders" tint="#34c759" title={p.name} subtitle={sub(p)} href={`#/more/profiles/${p.id}`} />
+      {/each}
+    </List>
+  {/if}
+  {#if printerProfiles.length}
+    <List header={t('profiles.machines')} footer={t('profiles.machine_hint')}>
+      {#each printerProfiles as p (p.id)}
+        <Row icon="printer" tint="#0a84ff" title={p.name} subtitle={sub(p)} href={`#/more/profiles/${p.id}`} />
       {/each}
     </List>
   {/if}

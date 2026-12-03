@@ -1,15 +1,16 @@
-"""SQLite-Zugriff und Schema-Migrationen."""
+"""SQLite access and schema migrations."""
 import json
 import os
+import logging
 import sqlite3
 from contextlib import contextmanager
 from typing import Any, Iterator
 
 from . import config
 
-# Neue Migrationen nur hinten anhängen, nie bestehende ändern.
+# Only append new migrations at the end, never change existing ones.
 MIGRATIONS: list[str] = [
-    # 1: Konten, Sitzungen, Einladungen, Einstellungen der Installation
+    # 1: accounts, sessions, invitations, settings of the installation
     """
     CREATE TABLE users (
         id            INTEGER PRIMARY KEY,
@@ -53,7 +54,7 @@ MIGRATIONS: list[str] = [
         value TEXT NOT NULL
     );
     """,
-    # 2: Drucker, Modelldateien, Slice-Ergebnisse, Druckaufträge (Warteschlange)
+    # 2: printers, model files, slice results, print jobs (queue)
     """
     CREATE TABLE printers (
         id          INTEGER PRIMARY KEY,
@@ -114,7 +115,7 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX jobs_printer ON jobs(printer_id, status, position);
     """,
-    # 3: Zugangsschlüssel (andere Programme, MCP) und Push-Abos
+    # 3: access tokens (other programs, MCP) and push subscriptions
     """
     CREATE TABLE api_tokens (
         id          INTEGER PRIMARY KEY,
@@ -137,11 +138,11 @@ MIGRATIONS: list[str] = [
         last_ok     TEXT
     );
     """,
-    # 4: Bibliothek: gelöschte Modelle behalten ihren Verlauf (Datei weg, Eintrag bleibt)
+    # 4: library: deleted models keep their history (file gone, entry stays)
     """
     ALTER TABLE files ADD COLUMN deleted_at TEXT;
     """,
-    # 5: Zugangsdaten je Konto für andere Dienste (MakerWorld-Token), werden nie ausgeliefert
+    # 5: credentials per account for other services (MakerWorld token), never sent out
     """
     CREATE TABLE user_secrets (
         user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -151,7 +152,7 @@ MIGRATIONS: list[str] = [
         PRIMARY KEY (user_id, key)
     );
     """,
-    # 6: Spulen: Verbrauch je Auftrag (für Statistik und Kosten), von Plateful angelegte Spulen
+    # 6: spools: usage per job (for statistics and costs), spools created by Plateful
     """
     CREATE TABLE spool_usage (
         id          INTEGER PRIMARY KEY,
@@ -176,7 +177,7 @@ MIGRATIONS: list[str] = [
         checked_at  TEXT
     );
     """,
-    # 7: eigene Slicer-Profile (Filament, Prozess): Werte über einem Systemprofil, für alle sichtbar
+    # 7: own slicer profiles (filament, process): values on top of a system profile, visible to everyone
     """
     CREATE TABLE user_profiles (
         id          INTEGER PRIMARY KEY,
@@ -189,6 +190,45 @@ MIGRATIONS: list[str] = [
         updated_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
     CREATE INDEX user_profiles_kind ON user_profiles(kind, name);
+    """,
+    # printer profiles (kind 'machine') next to filament and process
+    """
+    CREATE TABLE user_profiles_new (
+        id          INTEGER PRIMARY KEY,
+        user_id     INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        kind        TEXT NOT NULL CHECK (kind IN ('filament', 'process', 'machine')),
+        name        TEXT NOT NULL,
+        inherits    TEXT NOT NULL DEFAULT '',
+        data        TEXT NOT NULL DEFAULT '{}',
+        created_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    INSERT INTO user_profiles_new SELECT id, user_id, kind, name, inherits, data, created_at, updated_at
+        FROM user_profiles;
+    DROP TABLE user_profiles;
+    ALTER TABLE user_profiles_new RENAME TO user_profiles;
+    CREATE INDEX user_profiles_kind ON user_profiles(kind, name);
+    """,
+    # Prusa printers (PrusaLink) next to Klipper and Bambu. Runs with foreign keys off (see migrate()),
+    # otherwise dropping the old table would delete the jobs and slices that point to it.
+    """
+    CREATE TABLE printers_new (
+        id          INTEGER PRIMARY KEY,
+        name        TEXT NOT NULL,
+        model       TEXT NOT NULL,
+        protocol    TEXT NOT NULL CHECK (protocol IN ('moonraker', 'bambu', 'prusalink')),
+        host        TEXT NOT NULL,
+        port        INTEGER,
+        serial      TEXT,
+        access_code TEXT,
+        settings    TEXT NOT NULL DEFAULT '{}',
+        sort        INTEGER NOT NULL DEFAULT 0,
+        created_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    INSERT INTO printers_new SELECT id, name, model, protocol, host, port, serial, access_code, settings, sort,
+        created_at FROM printers;
+    DROP TABLE printers;
+    ALTER TABLE printers_new RENAME TO printers;
     """,
 ]
 
@@ -207,14 +247,21 @@ def migrate() -> None:
     try:
         conn.execute("PRAGMA journal_mode = WAL")
         version = conn.execute("PRAGMA user_version").fetchone()[0]
+        # tables are rebuilt to change CHECK constraints; foreign keys off so ON DELETE doesn't fire
+        # (can only be switched outside a transaction)
+        conn.execute("PRAGMA foreign_keys = OFF")
         for i, sql in enumerate(MIGRATIONS[version:], start=version + 1):
             conn.executescript("BEGIN;" + sql + f"; PRAGMA user_version = {i}; COMMIT;")
+        bad = conn.execute("PRAGMA foreign_key_check").fetchall()
+        if bad:
+            logging.getLogger("plateful.db").warning("foreign key check after migration: %s", bad[:5])
+        conn.execute("PRAGMA foreign_keys = ON")
     finally:
         conn.close()
 
 
 def get_db() -> Iterator[sqlite3.Connection]:
-    """FastAPI-Dependency: eine Verbindung pro Anfrage."""
+    """FastAPI dependency: one connection per request."""
     conn = connect()
     try:
         yield conn
@@ -242,18 +289,18 @@ def row(cur) -> dict | None:
     return dict(r) if r else None
 
 
-# --- Einstellungen der Installation (Schlüssel/Wert, Werte als JSON) ----------
+# --- Settings of the installation (key/value, values as JSON) ----------
 
 APP_DEFAULTS: dict[str, Any] = {
     "instance_name": "Plateful",
     "default_language": "auto",  # auto | de | en
     "accent": "blue",
-    "spoolman_url": os.environ.get("SPOOLMAN_URL", "").strip(),  # leer = keine Spulenverwaltung
-    "price_per_kg": 20.0,  # Kosten, wenn eine Spule keinen Preis hat
+    "spoolman_url": os.environ.get("SPOOLMAN_URL", "").strip(),  # empty = no spool management
+    "price_per_kg": 20.0,  # cost when a spool has no price
     "currency": "EUR",
-    "detect_url": os.environ.get("DETECT_URL", "").strip(),  # Obico-ML-API, leer = keine Fehlererkennung
+    "detect_url": os.environ.get("DETECT_URL", "").strip(),  # Obico ML API, empty = no failure detection
     "detect_token": "",
-    "detect_base": "",  # Adresse von Plateful für die ML-API, leer = automatisch
+    "detect_base": "",  # Plateful's address for the ML API, empty = automatic
 }
 SECRET_SETTINGS = ("detect_token",)
 
@@ -267,7 +314,7 @@ def get_app_settings(conn: sqlite3.Connection) -> dict[str, Any]:
 
 
 def shown_app_settings(s: dict[str, Any]) -> dict[str, Any]:
-    """Für die Ausgabe: geheime Werte nur als „gesetzt“."""
+    """For output: secret values only as "set"."""
     out = {k: v for k, v in s.items() if k not in SECRET_SETTINGS}
     for k in SECRET_SETTINGS:
         out[f"{k}_set"] = bool(s.get(k))

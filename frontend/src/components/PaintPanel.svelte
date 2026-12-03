@@ -1,6 +1,6 @@
 <script>
-  // Werkzeuge fürs Malen (unter der Modellansicht). Befehle gehen über viewer.paintAct(…) an lib/painter.js.
-  // tools: Werkzeuge/AMS-Slots des Druckers; colorOf(toolIndex) → Filament-Nummer zum Malen (legt sie bei Bedarf an).
+  // Tools for painting (below the model view). Commands go through viewer.paintAct(…) to lib/painter.js.
+  // tools: the printer's tools/AMS slots; colorOf(toolIndex) → filament number for painting (creates it if needed).
   import { t } from '../lib/i18n.svelte.js';
   import { onColor } from '../lib/printers.svelte.js';
   import Icon from './Icon.svelte';
@@ -10,14 +10,14 @@
   let layer = $state('color'); // color | supports | seam
   let tool = $state('brush'); // brush | fill | erase
   let size = $state(3);
-  let pick = $state(null); // gewähltes Werkzeug/Slot für Farbe
-  let mark = $state(1); // 1 erzwingen, 2 verbieten
+  let pick = $state(null); // chosen tool/slot for the colour
+  let mark = $state(1); // 1 enforce, 2 block
 
   function act(name, ...args) {
     return viewer?.paintAct(name, ...args);
   }
 
-  // Anfangsfarbe: das erste Werkzeug, das nicht die Grundfarbe ist
+  // initial colour: the first tool that isn't the base colour
   $effect(() => {
     if (pick == null && tools.length) {
       const other = tools.find((x) => x.index !== baseTool);

@@ -1,5 +1,5 @@
 <script>
-  // Karte eines Druckers: Zustand live, Fortschritt, Spulen, Steuerung und Warteschlange.
+  // A printer's card: live state, progress, spools, controls and queue.
   import Icon from './Icon.svelte';
   import Button from './Button.svelte';
   import Sheet from './Sheet.svelte';
@@ -27,7 +27,7 @@
 
   let busy = $state('');
   let confirmCancel = $state(false);
-  let confirmPlate = $state(null); // Auftrag, der nach „Platte frei“ starten soll
+  let confirmPlate = $state(null); // job that should start after "Plate is clear"
 
   function prettyName(n) {
     if (!n) return '';

@@ -1,4 +1,4 @@
-// Service Worker von Plateful: nur für Push-Mitteilungen (kein Offline-Cache).
+// Plateful's service worker: only for push notifications (no offline cache).
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 

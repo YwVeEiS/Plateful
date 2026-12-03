@@ -1,5 +1,5 @@
 <script>
-  // Push-Mitteilungen für dieses Gerät ein- und ausschalten, Arten wählen, Test schicken.
+  // Switch push notifications on and off for this device, choose kinds, send a test.
   import Page from '../../components/Page.svelte';
   import List from '../../components/List.svelte';
   import Row from '../../components/Row.svelte';

@@ -1,19 +1,19 @@
-"""Gemeinsame Form für alle Drucker-Anbindungen.
+"""Common shape for all printer connections.
 
-Jeder Adapter hält eine Verbindung zum Drucker und liefert einen einheitlichen Zustand:
+Each adapter holds a connection to the printer and delivers a uniform state:
 
     status     offline | idle | preparing | printing | paused | finished | error
-    stage      Schritt vor dem Druck (heating_bed, leveling, …) oder None
-    progress   0..1 oder None
-    remaining  Restzeit in Sekunden oder None
+    stage      step before the print (heating_bed, leveling, …) or None
+    progress   0..1 or None
+    remaining  remaining time in seconds or None
     layer, layers, job_file, job_name
     temps      {"nozzle": [{"cur", "target"}], "bed": {...}, "chamber": {...}}
     tools      [{"index", "label", "type", "sub_type", "vendor", "color", "loaded", "empty", "remain", "bambu_id"}]
-    error      Klartext-Schlüssel oder Meldung des Druckers
-    light      Bauraum-Licht an/aus oder None (unbekannt)
-    speed      Geschwindigkeitsstufe 1..4 (leise, normal, sport, turbo) oder None
-    fans       {"part": 0..1, "aux": …, "chamber": …} je nach Drucker
-    active_tool  index des Werkzeugs bzw. AMS-Fachs, das gerade druckt (oder None)
+    error      plain-text key or message from the printer
+    light      chamber light on/off or None (unknown)
+    speed      speed level 1..4 (silent, normal, sport, turbo) or None
+    fans       {"part": 0..1, "aux": …, "chamber": …} depending on the printer
+    active_tool  index of the tool or AMS slot that is printing right now (or None)
 """
 from __future__ import annotations
 
@@ -35,10 +35,11 @@ def empty_state() -> dict:
     return {"status": "offline", "stage": None, "progress": None, "remaining": None, "elapsed": None,
             "layer": None, "layers": None, "job_file": None, "job_name": None,
             "temps": {}, "tools": [], "error": None, "message": None, "updated": None,
-            "light": None, "speed": None, "fans": {}, "active_tool": None}
+            "light": None, "speed": None, "fans": {}, "active_tool": None,
+            "nozzle": None}  # what the printer reports: {"diameter": "0.4", "type": "hardened_steel" | None}
 
 
-# Geschwindigkeitsstufen wie bei Bambu (Prozent der normalen Geschwindigkeit)
+# Speed levels as on Bambu (percent of normal speed)
 SPEED_LEVELS = {1: 50, 2: 100, 3: 124, 4: 166}
 BUSY = ("printing", "paused", "preparing")
 
@@ -55,7 +56,7 @@ class Adapter:
     def id(self) -> int:
         return self.printer["id"]
 
-    async def start(self) -> None:  # Verbindung aufbauen, Schleife starten
+    async def start(self) -> None:  # connect, start the loop
         raise NotImplementedError
 
     async def stop(self) -> None:
@@ -71,8 +72,8 @@ class Adapter:
 
     # --- Aktionen --------------------------------------------------------------
     async def send_job(self, path, remote_name: str, mapping: list[int], start: bool, options: dict) -> str:
-        """Datei übertragen und (falls start) drucken. mapping[i] = Werkzeug/Slot für Filament i (-1 = unbenutzt).
-        Gibt den Dateinamen zurück, unter dem der Drucker den Auftrag meldet."""
+        """Transfer the file and (if start) print. mapping[i] = tool/slot for filament i (-1 = unused).
+        Returns the file name under which the printer reports the job."""
         raise NotImplementedError
 
     async def command(self, action: str) -> None:  # pause | resume | cancel
@@ -84,19 +85,19 @@ class Adapter:
         raise PrinterError("not_supported")
 
     async def link_spool(self, index: int, spool_id: int | None) -> None:
-        """Spule am Drucker verknüpfen (nur wo der Drucker selbst bucht, z. B. U1 mit SpoolLink)."""
+        """Link a spool at the printer (only where the printer books usage itself, e.g. U1 with SpoolLink)."""
         return None
 
     async def macros(self) -> list[dict]:
         return []
 
-    # --- Zeitraffer (Dateien auf dem Drucker) ---
+    # --- Timelapse (files on the printer) ---
     async def timelapses(self) -> list[dict]:
-        """[{"name", "size", "modified" (Unix-Zeit), "thumb": Name des Vorschaubilds oder None}]"""
+        """[{"name", "size", "modified" (Unix time), "thumb": name of the preview image or None}]"""
         raise PrinterError("not_supported")
 
     async def timelapse_fetch(self, name: str, dest) -> None:
-        """Video nach `dest` (Path) laden."""
+        """Download a video to `dest` (Path)."""
         raise PrinterError("not_supported")
 
     async def timelapse_thumb(self, thumb: str) -> bytes | None:
@@ -106,11 +107,11 @@ class Adapter:
         raise PrinterError("not_supported")
 
     async def console(self) -> list[dict]:
-        """Letzte Zeilen der Konsole: [{"time", "type": command|response, "text"}]."""
+        """Last lines of the console: [{"time", "type": command|response, "text"}]."""
         return []
 
     def camera(self) -> dict | None:
-        """Eingebaute Kamera: {"kind": "snapshot"|"bambu", ...} oder None."""
+        """Built-in camera: {"kind": "snapshot"|"bambu", ...} or None."""
         return None
 
     def ensure_idle(self) -> None:
@@ -120,7 +121,7 @@ class Adapter:
             raise PrinterError("printer_offline")
 
     def check_ready(self, mapping: list[int]) -> None:
-        """Vor dem Start: ist der Drucker frei, sind die Werkzeuge geladen? Wirft PrinterError."""
+        """Before starting: is the printer free, are the tools loaded? Raises PrinterError."""
         st = self.state["status"]
         if st == "offline":
             raise PrinterError("printer_offline")

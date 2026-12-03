@@ -27,13 +27,13 @@ import java.nio.charset.StandardCharsets;
 import java.util.function.Consumer;
 
 /**
- * Anmeldung bei MakerWorld in einem eigenen Fenster der App (Mehr → Konten → „Bei MakerWorld anmelden“).
+ * Sign-in to MakerWorld in a window of the app (More → Accounts → "Sign in to MakerWorld").
  *
- * MakerWorld legt nach der Anmeldung den Token des Bambu-Kontos als Cookie „token“ ab; den liest das Fenster aus
- * und gibt ihn an Plateful weiter (wie das Einfügen von Hand, nur ohne Entwicklertools). Die Cookies von
- * MakerWorld werden vorher und nachher gelöscht: Die App behält keine Bambu-Anmeldung, und ein alter Token wird
- * nicht versehentlich übernommen. Google lässt keine Anmeldung in eingebetteten Fenstern zu, darauf weist die
- * Leiste oben hin.
+ * After sign-in MakerWorld stores the Bambu account's token as the cookie "token"; the window reads it
+ * and passes it to Plateful (like pasting it by hand, just without developer tools). MakerWorld's cookies
+ * are deleted before and after: the app keeps no Bambu sign-in, and an old token isn't
+ * taken over by accident. Google doesn't allow sign-in in embedded windows; the bar at the top
+ * points that out.
  */
 final class MakerWorldLogin {
     static final String START = "https://makerworld.com/de";
@@ -55,7 +55,7 @@ final class MakerWorldLogin {
         LinearLayout box = new LinearLayout(c);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setBackgroundColor(bg);
-        box.setClickable(true); // nichts an die WebApp darunter durchlassen
+        box.setClickable(true); // let nothing through to the web app underneath
 
         LinearLayout bar = new LinearLayout(c);
         bar.setOrientation(LinearLayout.HORIZONTAL);
@@ -80,7 +80,7 @@ final class MakerWorldLogin {
         s.setDomStorageEnabled(true);
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
-        s.setSupportMultipleWindows(false); // Anmelde-Popups im selben Fenster
+        s.setSupportMultipleWindows(false); // sign-in pop-ups in the same window
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -106,7 +106,7 @@ final class MakerWorldLogin {
         poll();
     }
 
-    /** Zurück im Anmeldefenster; false = schon auf der ersten Seite */
+    /** Back in the sign-in window; false = already on the first page */
     boolean back() {
         if (web.canGoBack()) {
             web.goBack();
@@ -151,7 +151,7 @@ final class MakerWorldLogin {
         return null;
     }
 
-    /** Cookies von MakerWorld und Bambu Lab löschen (CookieManager kann das nur je Name) */
+    /** Delete the cookies of MakerWorld and Bambu Lab (CookieManager can only do that per name) */
     private static void clearCookies() {
         CookieManager cm = CookieManager.getInstance();
         for (String site : SITES) {
@@ -172,7 +172,7 @@ final class MakerWorldLogin {
         cm.flush();
     }
 
-    /** PUT /api/import/accounts/makerworld mit der Anmeldung der WebApp; HTTP-Status */
+    /** PUT /api/import/accounts/makerworld with the web app's sign-in; HTTP status */
     static int save(String base, String cookie, String agent, String token) throws IOException {
         HttpURLConnection con = (HttpURLConnection) new URL(base + "api/import/accounts/makerworld").openConnection();
         try {

@@ -52,12 +52,12 @@ LOCAL_HOSTS = ("127.0.0.1", "localhost", "[::1]")
 
 @app.middleware("http")
 async def csrf_and_cache(request: Request, call_next):
-    # Lokaler Modus: nur Anfragen an 127.0.0.1/localhost. Eine fremde Webseite, deren Name auf 127.0.0.1 zeigt
-    # (DNS-Rebinding), schickt ihren eigenen Host-Namen mit und kommt so nicht an die API.
+    # Local mode: only requests to 127.0.0.1/localhost. A foreign web page whose name points to 127.0.0.1
+    # (DNS rebinding) sends its own host name along and so can't reach the API.
     if config.LOCAL_KEY and request.headers.get("host", "").rsplit(":", 1)[0] not in LOCAL_HOSTS:
         return JSONResponse({"detail": {"code": "host_not_allowed"}}, status_code=421)
-    # Schreibende API-Aufrufe nur mit eigenem Header: ein fremdes Formular (Cross-Site) kann ihn nicht setzen.
-    # Zugangsschlüssel (Bearer) schickt kein Browser von selbst mit, die brauchen den Header nicht.
+    # Writing API calls only with our own header: a foreign form (cross-site) can't set it.
+    # No browser sends access tokens (Bearer) on its own, so they don't need the header.
     if request.method in UNSAFE_METHODS and request.url.path.startswith("/api/"):
         bearer = request.headers.get("authorization", "").lower().startswith("bearer ")
         if not bearer and request.headers.get(config.CSRF_HEADER) != "1":
@@ -68,8 +68,8 @@ async def csrf_and_cache(request: Request, call_next):
     return response
 
 
-# Startzeit dieses Prozesses: ein Update-Skript erkennt daran, ob uvicorn den Code wirklich neu geladen hat
-# (die Version liest /api/health bei jeder Anfrage frisch aus der Datei, die sagt darüber nichts)
+# Start time of this process: an update script uses it to tell whether uvicorn really reloaded the code
+# (/api/health reads the version fresh from the file on every request, so that says nothing)
 STARTED = round(time.time(), 3)
 
 
@@ -97,7 +97,7 @@ app.include_router(userprofiles.router)
 manager.listeners.append(push.on_printer_change)
 
 
-# --- Nur für Entwicklung: WebApp direkt ausliefern (im Betrieb macht das der nginx-Container)
+# --- Development only: serve the web app directly (in production the nginx container does this)
 if config.STATIC_DIR and (config.STATIC_DIR / "index.html").exists():
     app.mount("/assets", StaticFiles(directory=config.STATIC_DIR / "assets"), name="assets")
 

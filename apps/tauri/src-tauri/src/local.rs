@@ -1,12 +1,12 @@
-// Lokaler Modus: Die App bringt das Plateful-Backend (gepackt mit PyInstaller), die WebApp und Snapmaker Orca mit
-// und startet das Backend selbst, nur auf 127.0.0.1. Daten liegen im App-Datenordner unter „local“.
-// Gebaut wird das Paket mit apps/tauri/local/build-mac.sh; ohne das Paket gibt es den lokalen Modus nicht
-// (local_available = false) und die Startseite zeigt nur die Server-Adresse.
+// Local mode: the app bundles the Plateful backend (packed with PyInstaller), the web app and Snapmaker Orca
+// and starts the backend itself, on 127.0.0.1 only. Data lives in the app data folder under "local".
+// The bundle is built with apps/tauri/local/build-mac.sh; without it there is no local mode
+// (local_available = false) and the start page only shows the server address.
 //
-// Aufbau im Ressourcen-Ordner der App:
+// Layout in the app's resource folder:
 //   local/server/plateful-server[.exe]   Backend (PyInstaller, onedir)
 //   local/web/                           WebApp (frontend/dist)
-//   local/orca/                          nur mit ORCA_BUNDLE=1, sonst lädt die App Orca bei Bedarf (orca.rs)
+//   local/orca/                          only with ORCA_BUNDLE=1, otherwise the app downloads Orca when needed (orca.rs)
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use tauri::Manager;
 
-/// Fester Port, damit Einstellungen der WebApp (localStorage je Adresse) erhalten bleiben; belegt → freier Port
+/// Fixed port so the web app's settings (localStorage per address) are kept; taken → free port
 const PORT: u16 = 38321;
 
 struct Running {
@@ -42,13 +42,13 @@ fn server_bin(dir: &Path) -> PathBuf {
     dir.join("server").join(if cfg!(windows) { "plateful-server.exe" } else { "plateful-server" })
 }
 
-/// Ist der lokale Modus in dieser App enthalten?
+/// Is local mode included in this app?
 #[tauri::command]
 pub fn local_available<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> bool {
     local_dir(&app).is_some_and(|d| server_bin(&d).is_file() && d.join("web").join("index.html").is_file())
 }
 
-/// Zufälliger Schlüssel aus dem Zufall des Systems (RandomState wird vom OS geseedet), 256 Bit als Hex
+/// Random key from the system's randomness (RandomState is seeded by the OS), 256 bits as hex
 fn random_key() -> String {
     use std::collections::hash_map::RandomState;
     use std::hash::{BuildHasher, Hasher};
@@ -69,7 +69,7 @@ fn free_port() -> Option<u16> {
     TcpListener::bind(("127.0.0.1", 0)).ok()?.local_addr().ok().map(|a| a.port())
 }
 
-/// Antwortet das Backend auf /api/health?
+/// Does the backend answer on /api/health?
 fn healthy(port: u16) -> bool {
     let Ok(mut s) = TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(500)) else {
         return false;
@@ -83,7 +83,7 @@ fn healthy(port: u16) -> bool {
     buf.starts_with("HTTP/1.1 200") || buf.starts_with("HTTP/1.0 200")
 }
 
-/// Backend starten (oder das laufende nehmen) und warten, bis es antwortet
+/// Start the backend (or use the running one) and wait until it answers
 #[tauri::command]
 pub async fn local_start<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<Started, String> {
     tauri::async_runtime::spawn_blocking(move || start(&app)).await.map_err(|e| e.to_string())?
@@ -126,7 +126,7 @@ fn start<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<Started, String
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: kein Konsolenfenster
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: no console window
     }
     let mut child = cmd.spawn().map_err(|e| format!("spawn: {e}"))?;
     let deadline = Instant::now() + Duration::from_secs(90);
@@ -147,11 +147,11 @@ fn start<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<Started, String
     Ok(Started { port, key })
 }
 
-/// Slicen auf dem Gerät (backend/app/engine/device.py) für die WebApp vom Server: WebKit lässt eine HTTPS-Seite
-/// nicht auf http://127.0.0.1 zugreifen (gemischte Inhalte). Deshalb reicht die App das Paket selbst an ihr
-/// Backend weiter. Das Backend prüft Befehl und Pfade des Pakets; den Schlüssel setzt die App, die Seite kennt ihn nicht.
-// Paket und Ergebnis gehen als Base64-Text: Seiten vom Server können Tauris eigenes Protokoll (ipc://) nicht
-// nutzen, Tauri weicht dann auf postMessage mit JSON aus, und Binärdaten würden zu Zahlenlisten.
+/// Slicing on the device (backend/app/engine/device.py) for the web app from the server: WebKit doesn't let an HTTPS page
+/// access http://127.0.0.1 (mixed content). So the app hands the package to its
+/// backend itself. The backend checks the package's command and paths; the app sets the key, the page doesn't know it.
+// Package and result travel as Base64 text: pages from the server can't use Tauri's own protocol (ipc://),
+// Tauri then falls back to postMessage with JSON, and binary data would turn into number lists.
 #[tauri::command]
 pub async fn device_slice<R: tauri::Runtime>(app: tauri::AppHandle<R>, zip: String) -> Result<String, String> {
     use base64::Engine;
@@ -170,9 +170,9 @@ pub async fn device_slice<R: tauri::Runtime>(app: tauri::AppHandle<R>, zip: Stri
 fn post_device(port: u16, key: &str, body: &[u8]) -> Result<Vec<u8>, String> {
     let fail = |e: std::io::Error| format!(r#"{{"code":"device_unreachable","detail":"{e}"}}"#);
     let mut s = TcpStream::connect(("127.0.0.1", port)).map_err(fail)?;
-    // Orca darf dauern; der Server wartet höchstens 15 Minuten
+    // Orca may take a while; the server waits at most 15 minutes
     let _ = s.set_read_timeout(Some(Duration::from_secs(900)));
-    // HTTP/1.0: Antwort ohne chunked, Ende = Verbindungsende
+    // HTTP/1.0: answer without chunking, end = connection close
     let head = format!(
         "POST /api/device/slice HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nX-Plateful: 1\r\nX-Plateful-Local: {key}\r\n\
          Content-Type: application/zip\r\nContent-Length: {}\r\n\r\n",
@@ -188,12 +188,12 @@ fn post_device(port: u16, key: &str, body: &[u8]) -> Result<Vec<u8>, String> {
     if status_ok {
         Ok(rest)
     } else {
-        // Fehler des Backends ({"detail": {...}}) an die WebApp durchreichen
+        // pass backend errors ({"detail": {...}}) on to the web app
         Err(String::from_utf8_lossy(&rest).into_owned())
     }
 }
 
-/// Beim Beenden der App das Backend mit beenden
+/// Stop the backend together with the app
 pub fn stop() {
     if let Ok(mut guard) = SERVER.lock() {
         if let Some(mut r) = guard.take() {

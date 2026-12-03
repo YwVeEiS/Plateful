@@ -1,4 +1,4 @@
-"""Verlauf, Statistik und Kostenschätzung."""
+"""History, statistics and cost estimate."""
 import json
 
 from app import db
@@ -26,7 +26,7 @@ def _seed():
             jobs.append(conn.execute(
                 "INSERT INTO jobs(slice_id, printer_id, user_id, name, status, started_at, finished_at) "
                 "VALUES (?, ?, 1, ?, ?, ?, ?)", (sid, pid, name, status, start, end)).lastrowid)
-        # erster Auftrag hat echten Verbrauch mit Spulenpreis
+        # first job has real usage with a spool price
         conn.execute("INSERT INTO spool_usage(job_id, printer_id, spool_id, tool, filament, material, color, grams, "
                      "cost, booked) VALUES (?, ?, 7, 0, 0, 'PLA', '#FF0000', 10, 0.25, 1)", (jobs[0], pid))
         conn.execute("INSERT INTO spool_usage(job_id, printer_id, spool_id, tool, filament, material, color, grams, "
@@ -40,11 +40,11 @@ def _seed():
 def test_history_and_stats(client, admin):
     pid, sid, jobs = _seed()
     h = client.get("/api/history").json()
-    assert [i["name"] for i in h["items"]] == ["Clip", "Clip", "Haken"]  # nie gestartet zählt nicht
+    assert [i["name"] for i in h["items"]] == ["Clip", "Clip", "Haken"]  # never started doesn't count
     first = h["items"][0]
     assert first["status"] == "failed" and first["seconds"] == 1800 and first["grams"] == 3
     haken = h["items"][2]
-    assert haken["estimated"] and haken["grams"] == 15 and haken["cost"] == 0.3  # 20 €/kg Standard
+    assert haken["estimated"] and haken["grams"] == 15 and haken["cost"] == 0.3  # 20 €/kg default
     page = client.get("/api/history", params={"limit": 1}).json()
     assert page["more"] and len(page["items"]) == 1
     nxt = client.get("/api/history", params={"limit": 5, "before": page["items"][0]["id"]}).json()

@@ -1,4 +1,4 @@
-"""Modelldateien prüfen (STL, OBJ, 3MF, STEP) und 3MF-Projekte für die Engine vorbereiten."""
+"""Check model files (STL, OBJ, 3MF, STEP) and prepare 3MF projects for the engine."""
 from __future__ import annotations
 
 import json
@@ -8,13 +8,13 @@ import zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-# STEP kann die Orca-CLI nicht lesen (nur STL, OBJ, AMF, 3MF)
+# The Orca CLI can't read STEP (only STL, OBJ, AMF, 3MF)
 EXTENSIONS = {".stl", ".3mf", ".obj"}
 PROJECT_CFG = "Metadata/project_settings.config"
 MODEL_CFG = "Metadata/model_settings.config"
 RANGES_CFG = "Metadata/layer_config_ranges.xml"
 ROOT_MODEL = "3D/3dmodel.model"
-# Version der Analyse: bei Änderungen erhöhen, ältere Dateien werden beim Start neu analysiert
+# Version of the analysis: raise it on changes, older files are analysed again on start
 ANALYSIS_VERSION = 2
 FILAMENT_INDEX_KEYS = ("solid_infill_filament", "sparse_infill_filament", "wall_filament",
                        "support_filament", "support_interface_filament")
@@ -27,7 +27,7 @@ class FileError(Exception):
 
 
 def analyze(path: Path, name: str) -> dict:
-    """Was steckt in der Datei? Platten, Farben, eingebettetes Profil, Größe (für STL)."""
+    """What's in the file? Plates, colours, embedded profile, size (for STL)."""
     ext = Path(name).suffix.lower()
     if ext not in EXTENSIONS:
         raise FileError("file_type")
@@ -44,7 +44,7 @@ def analyze(path: Path, name: str) -> dict:
 
 
 def stl_size(path: Path) -> list[float] | None:
-    """Abmessungen einer STL (binär oder ASCII), ohne numpy."""
+    """Dimensions of an STL (binary or ASCII), without numpy."""
     try:
         with open(path, "rb") as fh:
             head = fh.read(84)
@@ -116,7 +116,7 @@ def analyze_3mf(path: Path) -> dict:
             out["layer_height"] = cfg.get("layer_height")
         else:
             out["filaments"] = [{"color": None, "type": None}]
-        # Platten aus model_settings.config (Bambu Studio / Orca)
+        # plates from model_settings.config (Bambu Studio / Orca)
         plates = []
         if MODEL_CFG in names:
             try:
@@ -126,7 +126,7 @@ def analyze_3mf(path: Path) -> dict:
                     oname = next((m.get("value") for m in obj.findall("metadata") if m.get("key") == "name"), "")
                     objects[obj.get("id")] = oname
                 uses = _object_filaments(z, root, len(out["filaments"]))
-                # Filamente für Wände, Füllung, Stützen … aus den Projekteinstellungen (0 = Objekt-Filament)
+                # Filaments for walls, infill, supports … from the project settings (0 = object filament)
                 extra = set()
                 for k in FILAMENT_INDEX_KEYS:
                     try:
@@ -148,7 +148,7 @@ def analyze_3mf(path: Path) -> dict:
                     used: set[int] = set()
                     for oid in ids:
                         u = uses.get(oid)
-                        if u is None:  # bemalt oder unbekannt: alle Filamente zeigen
+                        if u is None:  # painted or unknown: show all filaments
                             used = None
                             break
                         used |= u
@@ -168,8 +168,8 @@ def _painted(data: bytes) -> bool:
 
 
 def _object_filaments(z: zipfile.ZipFile, cfg_root, n_fil: int) -> dict[str, set[int] | None]:
-    """Welche Filamente (0-basiert) nutzt jedes Objekt? Objekt-Filament, Teile, Modifier und Höhenbereiche.
-    None = bemalt (Farben stecken in den Dreiecken), dann lässt sich das ohne Auswertung der Bemalung nicht sagen."""
+    """Which filaments (0-based) does each object use? Object filament, parts, modifiers and height ranges.
+    None = painted (colours live in the triangles); then it can't be told without evaluating the painting."""
     def ext(v) -> int | None:
         try:
             n = int(v)
@@ -177,7 +177,7 @@ def _object_filaments(z: zipfile.ZipFile, cfg_root, n_fil: int) -> dict[str, set
             return None
         return n - 1 if 1 <= n <= n_fil else None
 
-    # bemalte Objekte: Objekt im Hauptmodell, Netz direkt dort oder in 3D/Objects/*.model (Komponenten)
+    # painted objects: object in the main model, mesh right there or in 3D/Objects/*.model (components)
     painted: set[str] = set()
     names = set(z.namelist())
     if ROOT_MODEL in names:
@@ -257,12 +257,12 @@ def plate_thumbnail(path: Path, plate: int) -> bytes | None:
 
 
 def project_values(src: Path) -> dict:
-    """Projektwerte (project_settings.config) einer 3MF, leer wenn keine da sind."""
+    """Project values (project_settings.config) of a 3MF, empty if there are none."""
     with zipfile.ZipFile(src) as z:
         return dict(_cfg(z) or {})
 
 
-# Filament-Werte ohne „filament_“ im Namen, die Bambu Studio je Filament und Düsenvariante speichert
+# Filament values without "filament_" in the name that Bambu Studio stores per filament and nozzle variant
 _PER_FILAMENT = {"flush_volumes_vector", "long_retractions_when_ec", "retraction_distances_when_ec",
                  "volumetric_speed_coefficients", "override_process_overhang_speed", "nozzle_temperature",
                  "nozzle_temperature_initial_layer", "slow_down_min_speed"}
@@ -270,10 +270,10 @@ _PER_FILAMENT = {"flush_volumes_vector", "long_retractions_when_ec", "retraction
 
 def grow_filaments(cfg: dict, total: int, skip: set[str], fil_keys: set[str] = frozenset(),
                    colors: list[str] | None = None) -> None:
-    """Projekt auf `total` Filamente erweitern, sonst verwirft Orca beim Laden gemalte Flächen in Filamenten,
-    die das Projekt nicht kennt (Snapmaker Orca 2.4.1). Listen mit einem Eintrag je Filament bekommen den letzten
-    Wert dazu, Listen mit k Einträgen je Filament (Bambu: je Düsenvariante) den letzten Block, die Spülmatrix
-    neue Zeilen und Spalten. Maschinenwerte (skip), die zufällig gleich lang sind, bleiben."""
+    """Extend the project to `total` filaments, otherwise Orca drops painted areas in filaments
+    the project doesn't know when loading (Snapmaker Orca 2.4.1). Lists with one entry per filament get the last
+    value added, lists with k entries per filament (Bambu: per nozzle variant) the last block, the flush matrix
+    new rows and columns. Machine values (skip) that happen to have the same length stay."""
     n = len(cfg.get("filament_settings_id", []) or cfg.get("filament_colour", []))
     if not n or total <= n:
         return
@@ -318,12 +318,12 @@ def _num(x) -> bool:
 
 def prepare_project(src: Path, dst: Path, overrides: dict | None = None,
                     grow: tuple | None = None) -> int:
-    """Bambu-Studio-Projekt für Orca lesbar machen; optional Werte im Projekt setzen.
+    """Make a Bambu Studio project readable for Orca; optionally set values in the project.
 
-    Bambu Studio schreibt z. B. `wall_filament = 0` („Standard“), Orca erwartet ≥ 1.
-    grow = (Anzahl, Maschinen-Schlüssel, Filament-Schlüssel, Farben): Projekt auf mehr Filamente erweitern
+    Bambu Studio writes e.g. `wall_filament = 0` ("default"), Orca expects ≥ 1.
+    grow = (count, machine keys, filament keys, colours): extend the project to more filaments
     (grow_filaments).
-    Gibt die Anzahl der Filamente zurück.
+    Returns the number of filaments.
     """
     with zipfile.ZipFile(src) as zin:
         cfg = _cfg(zin)
@@ -346,20 +346,20 @@ def prepare_project(src: Path, dst: Path, overrides: dict | None = None,
     return max(n, 1)
 
 
-# Orca meldet beim Laden: „Param values in 3mf/config error:“, dann je Wert „key: -1 not in range [0,2]“
+# When loading, Orca reports "Param values in 3mf/config error:", then per value "key: -1 not in range [0,2]"
 _RANGE_ERR = re.compile(r"^\s*([A-Za-z0-9_]+): (\S+) not in range \[(-?[\d.]+),\s*(-?[\d.]+)\]", re.M)
 
 
 def range_errors(logtext: str) -> dict[str, tuple[float, float]]:
-    """Werte aus der Projektdatei, die Orca wegen ihres Bereichs ablehnt: {key: (min, max)}."""
+    """Values from the project file that Orca rejects because of their range: {key: (min, max)}."""
     return {m[1]: (float(m[3]), float(m[4])) for m in _RANGE_ERR.finditer(logtext)}
 
 
 def clamp_project(path: Path, ranges: dict[str, tuple[float, float]]) -> list[str]:
-    """Abgelehnte Werte in der 3MF auf den nächsten erlaubten setzen (Datei wird ersetzt).
+    """Set rejected values in the 3MF to the nearest allowed one (the file is replaced).
 
-    Bambu Studio speichert z. B. `tree_support_wall_count = -1` („automatisch“), Orca erlaubt nur 0 bis 2.
-    Gibt die geänderten Schlüssel zurück, leer wenn nichts zu ändern war.
+    Bambu Studio stores e.g. `tree_support_wall_count = -1` ("automatic"), Orca only allows 0 to 2.
+    Returns the changed keys, empty if there was nothing to change.
     """
     def fix(v, lo, hi):
         try:
@@ -398,7 +398,7 @@ def clamp_project(path: Path, ranges: dict[str, tuple[float, float]]) -> list[st
 
 
 def safe_stem(name: str, limit: int = 60) -> str:
-    """Dateiname ohne Sonderzeichen, für Drucker (Klipper-Befehle, microSD)."""
+    """File name without special characters, for printers (Klipper commands, microSD)."""
     stem = Path(name).stem
     stem = re.sub(r"\.(gcode|3mf|stl|obj|step|stp)$", "", stem, flags=re.I)
     stem = stem.translate(str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "Ä": "Ae", "Ö": "Oe", "Ü": "Ue", "ß": "ss"}))

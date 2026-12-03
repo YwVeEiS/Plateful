@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
-# Baut Plateful für Android (arm64) als APK, ohne Gradle: javac, d8, aapt2, zipalign und apksigner aus dem
-# Android-SDK (build-tools 35, platform android-35) und ein JDK 17+.
+# Builds Plateful for Android (arm64) as an APK without Gradle: javac, d8, aapt2, zipalign and apksigner from the
+# Android SDK (build-tools 35, platform android-35) and a JDK 17+.
 #
-# Aufruf: apps/android/build.sh [--install [Gerät]]
-#   --install            danach per adb installieren (Gerät: Seriennummer bzw. IP:Port, sonst das einzige)
+# Usage: apps/android/build.sh [--install [device]]
+#   --install            install via adb afterwards (device: serial or IP:port, otherwise the only one)
 #   DEBUG=1              WebView per chrome://inspect untersuchbar
-#   PLATEFUL_APP_ID      App-Kennung (applicationId). Vor dem Bauen auf eine eigene setzen, z. B.
-#                        org.example.plateful; Standard ist der Platzhalter com.example.plateful
-#   PLATEFUL_VERSION_CODE   versionCode (Standard: Zahl der Git-Commits); muss bei jedem Update steigen
-#   ANDROID_HOME, JAVA_HOME   Standard: Homebrew (android-commandlinetools, openjdk@21)
-# Ergebnis: apps/android/build/Plateful.apk
+#   PLATEFUL_APP_ID      app id (applicationId). Set your own before building, e.g.
+#                        org.example.plateful; the default is the placeholder com.example.plateful
+#   PLATEFUL_VERSION_CODE   versionCode (default: number of Git commits); must grow with every update
+#   ANDROID_HOME, JAVA_HOME   default: Homebrew (android-commandlinetools, openjdk@21)
+# Result: apps/android/build/Plateful.apk
 #
-# Die Laufzeit (Orca + Python, runtime/build.sh, braucht Docker) wird nur gebaut, wenn sie fehlt oder sich
-# backend/requirements.txt geändert hat. Signiert wird mit ~/.android/plateful.keystore (wird beim ersten Mal
-# angelegt, Passwort daneben in plateful.keystore.pass). Gut aufheben: Ein Update muss mit demselben Schlüssel
-# signiert sein, sonst lässt es sich nur nach Deinstallieren installieren, und dann sind die lokalen Daten weg.
+# The runtime (Orca + Python, runtime/build.sh, needs Docker) is only built when it is missing or
+# backend/requirements.txt has changed. Signed with ~/.android/plateful.keystore (created the first time,
+# password next to it in plateful.keystore.pass). Keep it safe: an update must be signed with the same key,
+# otherwise it only installs after uninstalling, and then the local data is gone.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
@@ -29,13 +29,13 @@ APP_ID="${PLATEFUL_APP_ID:-com.example.plateful}"
 step() { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
 
 for f in "$BT/aapt2" "$BT/d8" "$JAR" "$JAVA_HOME/bin/javac"; do
-  [ -e "$f" ] || { echo "Fehlt: $f (README: Android-App bauen)" >&2; exit 1; }
+  [ -e "$f" ] || { echo "Missing: $f (README: building the Android app)" >&2; exit 1; }
 done
 
 RT="$B/runtime"
 REQ=$(shasum -a 256 "$ROOT/backend/requirements.txt" | cut -d' ' -f1)
 if ! grep -qs "requirements_sha256=$REQ" "$RT/runtime.txt"; then
-  step "Laufzeit bauen (Orca + Python, Docker)"
+  step "Build the runtime (Orca + Python, Docker)"
   "$HERE/runtime/build.sh"
 fi
 ORCA_VERSION=$(sed -n 's/^orca=//p' "$RT/runtime.txt")
@@ -52,27 +52,27 @@ step "Plateful $NAME ($APP_ID, versionCode $CODE, Orca $ORCA_VERSION)"
 [ "$APP_ID" = com.example.plateful ] && echo "Hinweis: Platzhalter-Kennung com.example.plateful, eigene per PLATEFUL_APP_ID setzen."
 rm -rf "$B/apk" && mkdir -p "$B/apk/assets/start" "$B/apk/res" "$B/apk/gen/app/plateful" "$B/apk/classes"
 
-step "WebApp bauen"
+step "Build the web app"
 (cd "$ROOT/frontend" && VITE_APP_VERSION="$NAME" npm run build >/dev/null)
 (cd "$ROOT/frontend/dist" && zip -qr -9 "$B/apk/assets/web.zip" .)
 
-step "Backend und Startseite"
+step "Backend and start page"
 (cd "$ROOT/backend" && zip -qr -9 "$B/apk/assets/backend.zip" app local_main.py -x '*/__pycache__/*' '*.pyc')
 cp "$ROOT/apps/tauri/src/connect.js" "$ROOT/apps/tauri/src/icon.png" "$HERE/start/android.js" "$B/apk/assets/start/"
-# android.js vor connect.js: ersetzt die Tauri-Aufrufe
+# android.js before connect.js: replaces the Tauri calls
 perl -pe 's#<script src="connect.js"></script>#<script src="android.js"></script><script src="connect.js"></script>#' \
   "$ROOT/apps/tauri/src/index.html" > "$B/apk/assets/start/index.html"
 grep -q 'android.js' "$B/apk/assets/start/index.html"
 cp "$RT"/assets/* "$B/apk/assets/"
 
-step "Symbole"
+step "Icons"
 cp -R "$HERE/res/." "$B/apk/res/"
 for d in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
   mkdir -p "$B/apk/res/mipmap-${d%%:*}"
   sips -z "${d##*:}" "${d##*:}" "$ROOT/docs/icon-full-1024.png" --out "$B/apk/res/mipmap-${d%%:*}/ic_launcher.png" >/dev/null
 done
 
-step "Java übersetzen"
+step "Compile Java"
 cat > "$B/apk/gen/app/plateful/BuildInfo.java" <<JAVA
 package app.plateful;
 
@@ -92,7 +92,7 @@ javac -nowarn -Xlint:-options --release 17 -cp "$JAR" -d "$B/apk/classes" \
   $(find "$HERE/java" "$B/apk/gen" -name '*.java')
 "$BT/d8" --release --min-api 29 --lib "$JAR" --output "$B/apk" $(find "$B/apk/classes" -name '*.class')
 
-step "APK packen und signieren"
+step "Pack and sign the APK"
 cp "$B/apk/base.apk" "$B/apk/unsigned.apk"
 (cd "$B/apk" && zip -q unsigned.apk classes.dex)
 (cd "$RT" && zip -qr -9 "$B/apk/unsigned.apk" lib)
@@ -102,12 +102,12 @@ if [ ! -f "$KS" ]; then
   (umask 077 && head -c 24 /dev/urandom | base64 | tr -d '/+=' > "$KS.pass")
   keytool -genkeypair -keystore "$KS" -storepass:file "$KS.pass" -keypass:file "$KS.pass" -alias plateful \
     -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=Plateful" >/dev/null
-  echo "Neuer Signierschlüssel: $KS (Passwort in $KS.pass) – bitte sichern."
+  echo "New signing key: $KS (password in $KS.pass) – please back it up."
 fi
 "$BT/apksigner" sign --ks "$KS" --ks-pass "file:$KS.pass" --ks-key-alias plateful --out "$B/Plateful.apk" "$B/apk/aligned.apk"
-ls -lh "$B/Plateful.apk" | awk '{print "Fertig: '"$B"'/Plateful.apk (" $5 ")"}'
+ls -lh "$B/Plateful.apk" | awk '{print "Done: '"$B"'/Plateful.apk (" $5 ")"}'
 
 if [ "${1:-}" = "--install" ]; then
-  step "Installieren"
+  step "Install"
   adb ${2:+-s "$2"} install -r "$B/Plateful.apk"
 fi

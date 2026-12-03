@@ -1,4 +1,4 @@
-"""Slicen auf dem Gerät: Paket vom Server, Lauf im eingebauten Backend, Ergebnis zurück."""
+"""Slicing on the device: package from the server, run in the built-in backend, result back."""
 import asyncio
 import io
 import json
@@ -82,18 +82,18 @@ def test_args_checked():
     assert device._args_ok(ok)
     assert device._args_ok(["--slice", "2", "--outputdir", "{W}", "--orient", "1", "--arrange", "1", "{W}/Teil (2).stl"])
     for bad in (
-        ok[:3] + ["/tmp"] + ok[4:],                       # Ausgabe woanders
-        ok[:-1] + ["{W}/../x.3mf"],                       # aus dem Ordner heraus
+        ok[:3] + ["/tmp"] + ok[4:],                       # output elsewhere
+        ok[:-1] + ["{W}/../x.3mf"],                       # out of the folder
         ok[:-1] + ["/etc/passwd"],
-        ok[:8] + ["/Users/x/a.json"] + ok[9:],            # Profil von außerhalb
-        ok[:-1] + ["--datadir", "{W}", "{W}/input.3mf"],  # unbekannter Schalter
+        ok[:8] + ["/Users/x/a.json"] + ok[9:],            # profile from outside
+        ok[:-1] + ["--datadir", "{W}", "{W}/input.3mf"],  # unknown switch
         ["--slice", "0"],
     ):
         assert not device._args_ok(bad), bad
 
 
 def test_device_endpoint_prefix_and_app_key(client, tmp_path, monkeypatch):
-    """Android startet Orca über einen Loader (ORCA_PREFIX); die Desktop-App schickt den Startschlüssel."""
+    """Android starts Orca through a loader (ORCA_PREFIX); the desktop app sends the start key."""
     orca = tmp_path / "orca.sh"
     orca.write_text('for a; do last="$a"; done\ncd "$(dirname "$last")" && printf gcode > result.gcode.3mf\n')
     monkeypatch.setattr(config, "ORCA_BIN", str(orca))
@@ -129,7 +129,7 @@ def test_runner_with_prefix(tmp_path):
 
 
 def test_device_errors_keep_cors(client, tmp_path, monkeypatch):
-    """Auch Fehler tragen die CORS-Kopfzeilen, sonst sieht die Seite nur einen Netzwerkfehler."""
+    """Errors carry the CORS headers too, otherwise the page only sees a network error."""
     orca = tmp_path / "orca.sh"
     orca.write_text("")
     monkeypatch.setattr(config, "ORCA_BIN", str(orca))
@@ -147,7 +147,7 @@ def test_device_errors_keep_cors(client, tmp_path, monkeypatch):
 
 
 def test_layers_gcode_from_result(tmp_path):
-    """Auf dem Gerät gesliced: kein plate_N.gcode im Ordner, die Schichtvorschau holt ihn aus dem Ergebnis."""
+    """Sliced on the device: no plate_N.gcode in the folder, the layer preview takes it from the result."""
     from app import printing
     res = tmp_path / "result.gcode.3mf"
     with zipfile.ZipFile(res, "w") as z:

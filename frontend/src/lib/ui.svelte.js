@@ -1,4 +1,4 @@
-// Kurze Hinweise unten im Bild („Gesichert“, Fehler).
+// Short notices at the bottom of the screen ("Saved", errors).
 export const toasts = $state([]);
 let nextId = 1;
 
@@ -16,7 +16,7 @@ export async function copyText(text) {
     await navigator.clipboard.writeText(text);
     return true;
   } catch {
-    // Fallback ohne Clipboard-API (http:// im LAN)
+    // fallback without the Clipboard API (http:// in the LAN)
     const ta = document.createElement('textarea');
     ta.value = text;
     ta.style.position = 'fixed';

@@ -1,19 +1,20 @@
-"""Druckermodelle, die Plateful kennt: welche Engine-Profile, Druckplatten und Qualitätsstufen dazugehören.
+"""Printer models Plateful knows: which engine profiles, build plates and quality levels belong to them.
 
-Basic-Einstellungen (Qualität, Stützen, Haftung, Festigkeit, Druckplatte) werden hier in Orca-Werte
-übersetzt. Advanced (M4) setzt später einzelne Werte direkt.
+Basic settings (quality, supports, adhesion, strength, build plate) are translated into Orca values
+here. Advanced (M4) later sets single values directly.
 """
 from __future__ import annotations
 
 import re
 
-from .profiles import Library, first_value
+from . import machines
+from .profiles import Library, ProfileError, first_value
 
-# Druckplatten, wie Plateful sie nennt → Orca-Name (`curr_bed_type`)
+# Build plates as Plateful calls them → Orca name (`curr_bed_type`)
 PLATES = {
     "textured": "Textured PEI Plate",
     "smooth": "High Temp Plate",
-    "shimmer": "Textured PEI Plate",   # Effektplatte, Temperaturen wie texturiert
+    "shimmer": "Textured PEI Plate",   # effect plate, temperatures like textured
     "supertack": "Supertack Plate",
     "cool": "Cool Plate",
     "engineering": "Engineering Plate",
@@ -72,11 +73,13 @@ MODELS: dict[str, dict] = {
 
 # Bambu meldet Modellcodes per SSDP/MQTT
 BAMBU_MODEL_CODES = {
-    "C11": "bambu_p1s",   # P1P (beim Nutzer ein P1P mit P1S-Umbau)
+    "C11": "bambu_p1s",   # P1P (often a P1P with the P1S upgrade)
     "C12": "bambu_p1s",   # P1S
     "BL-P001": "bambu_x1c",
     "BL-P002": "bambu_x1c",  # X1
     "C13": "bambu_x1c",   # X1E
+    "N1": "orca:Bambu Lab A1 mini 0.4 nozzle",
+    "N2S": "orca:Bambu Lab A1 0.4 nozzle",
 }
 
 QUALITIES = ("fast", "standard", "fine")
@@ -88,9 +91,68 @@ BASIC_DEFAULTS = {"quality": "standard", "supports": "off", "adhesion": "auto", 
 
 
 def model(model_id: str) -> dict:
-    if model_id not in MODELS:
-        raise KeyError(model_id)
-    return MODELS[model_id]
+    """Built-in model, any system printer of the engine (`orca:…`) or an imported printer profile (`user:…`).
+    Raises KeyError for unknown ids."""
+    if model_id in MODELS:
+        return MODELS[model_id]
+    if isinstance(model_id, str) and model_id.startswith(machines.USER):
+        return machines.user_model(model_id)
+    if isinstance(model_id, str) and model_id.startswith(machines.ORCA):
+        from .slicer import library  # slicer imports catalog
+        return machines.orca_model(library(), model_id)
+    raise KeyError(model_id)
+
+
+def known(model_id: str) -> bool:
+    try:
+        model(model_id)
+        return True
+    except (KeyError, ProfileError):
+        return False
+
+
+def compatible_profiles(lib: Library, kind: str, m: dict) -> list[str]:
+    """Process/filament profiles for a model (built-in: explicit compatible_printers; others like Orca)."""
+    if m.get("generic"):
+        return machines.compatible(lib, kind, m["machine"], m["machine_flat"])
+    return lib.compatible(kind, m["machine"])
+
+
+def system_processes(lib: Library, m: dict) -> list[dict]:
+    """Orca process profiles for this model: [{name, layer_height}], sorted by layer height."""
+    out = []
+    for name in compatible_profiles(lib, "process", m):
+        try:
+            lh = first_value(lib.flat("process", name, m["vendor"]).get("layer_height"))
+        except ProfileError:
+            continue
+        out.append({"name": name, "layer_height": lh})
+    def key(x):
+        try:
+            return (float(x["layer_height"]), x["name"].lower())
+        except (TypeError, ValueError):
+            return (99.0, x["name"].lower())
+    return sorted(out, key=key)
+
+
+def system_filaments(lib: Library, m: dict) -> list[dict]:
+    """Orca filament profiles for this model: [{name, type, vendor}] (generic models also get the universal ones)."""
+    out = _filaments_for(lib, m["machine"], m.get("machine_flat") if m.get("generic") else None)
+    if m.get("generic"):
+        seen = {f["name"] for f in out}
+        out = out + [f for f in _filaments_named(lib, machines.universal(lib, "filament")) if f["name"] not in seen]
+    return [{"name": f["name"], "type": f["type"], "vendor": f["vendor"]} for f in out]
+
+
+def fits(flat: dict, m: dict) -> bool:
+    """Is a flat process/filament profile meant for this model?"""
+    cp = flat.get("compatible_printers") or []
+    if m["machine"] in cp:
+        return True
+    if m.get("generic") and not cp:
+        cond = flat.get("compatible_printers_condition") or ""
+        return machines.condition_matches(str(cond), m["machine_flat"]) if cond else True
+    return False
 
 
 def _norm(s: str) -> str:
@@ -98,18 +160,18 @@ def _norm(s: str) -> str:
 
 
 def same_printer(model_id: str, creator: str | None) -> bool:
-    """Wurden die Einstellungen einer 3MF für dieses Druckermodell gemacht? creator = printer_model bzw.
-    printer_settings_id aus der Datei („Bambu Lab P2S“, „Snapmaker U1 (0.4 nozzle)“). Unbekannt zählt als gleich."""
-    if not creator or model_id not in MODELS:
+    """Were a 3MF's settings made for this printer model? creator = printer_model or
+    printer_settings_id from the file ("Bambu Lab P2S", "Snapmaker U1 (0.4 nozzle)"). Unknown counts as the same."""
+    if not creator or not known(model_id):
         return True
-    m = MODELS[model_id]
+    m = model(model_id)
     c = _norm(creator)
     return any(_norm(n) and (c.startswith(_norm(n)) or _norm(n).startswith(c)) for n in (m["label"], m["machine"]))
 
 
-# Einstellungen, die zur Form gehören (Schichten, Wände, Füllung, Stützen, Brim, Naht …). Kommen die Einstellungen
-# einer 3MF von einem anderen Drucker, übernimmt Plateful nur diese; Geschwindigkeiten, Beschleunigungen,
-# Temperaturen, Lüfter und Rückzug kommen vom Profil des eigenen Druckers.
+# Settings that belong to the shape (layers, walls, infill, supports, brim, seam …). If the settings
+# of a 3MF come from another printer, Plateful only takes these; speeds, accelerations,
+# temperatures, fans and retraction come from the own printer's profile.
 DESIGN_KEYS = (
     "layer_height", "initial_layer_print_height", "wall_loops", "top_shell_layers", "bottom_shell_layers",
     "top_shell_thickness", "bottom_shell_thickness", "sparse_infill_density", "sparse_infill_pattern",
@@ -128,7 +190,7 @@ DESIGN_KEYS = (
 
 
 def basic_overrides(basic: dict, plate: str) -> dict:
-    """Basic-Einstellungen → Orca-Prozesswerte (ohne die Qualität, die wählt das Prozessprofil)."""
+    """Basic settings → Orca process values (without the quality, the process profile picks that)."""
     o: dict = {"curr_bed_type": PLATES.get(plate, PLATES["textured"])}
     s = basic.get("supports", "off")
     if s == "off":
@@ -157,15 +219,15 @@ def basic_overrides(basic: dict, plate: str) -> dict:
     return o
 
 
-# --- Advanced: die häufigsten Orca-Werte -----------------------------------------------
-# key = Orca-Schlüssel; scope process (Prozessprofil) bzw. filament (jedes Filamentprofil).
-# bed_temperature ist ein eigener Name: er setzt die Betttemperatur der gewählten Druckplatte.
+# --- Advanced: the most common Orca values -----------------------------------------------
+# key = Orca key; scope process (process profile) or filament (every filament profile).
+# bed_temperature is a name of its own: it sets the bed temperature of the chosen build plate.
 _INFILL = ["grid", "gyroid", "cubic", "crosshatch", "honeycomb", "3dhoneycomb", "lightning", "triangles",
            "adaptivecubic", "line", "rectilinear", "concentric"]
 _TOP = ["monotonicline", "monotonic", "rectilinear", "concentric", "alignedrectilinear", "hilbertcurve",
         "archimedeanchords", "octagramspiral"]
 ADVANCED: list[dict] = [
-    # Qualität
+    # Quality
     {"key": "layer_height", "group": "quality", "type": "float", "min": 0.04, "max": 0.4, "step": 0.02, "unit": "mm"},
     {"key": "initial_layer_print_height", "group": "quality", "type": "float", "min": 0.1, "max": 0.4, "step": 0.02,
      "unit": "mm"},
@@ -194,7 +256,7 @@ ADVANCED: list[dict] = [
     {"key": "top_surface_speed", "group": "speed", "type": "int", "min": 10, "max": 1000, "step": 10,
      "unit": "mm/s"},
     {"key": "initial_layer_speed", "group": "speed", "type": "int", "min": 5, "max": 500, "step": 5, "unit": "mm/s"},
-    # Stützen und Haftung
+    # Supports and adhesion
     {"key": "support_type", "group": "support", "type": "enum",
      "options": ["tree(auto)", "normal(auto)", "tree(manual)", "normal(manual)"]},
     {"key": "support_threshold_angle", "group": "support", "type": "int", "min": 0, "max": 90, "step": 5,
@@ -219,7 +281,7 @@ ADVANCED: list[dict] = [
 ]
 ADVANCED_BY_KEY = {f["key"]: f for f in ADVANCED}
 
-# Betttemperatur der Druckplatte → Orca-Schlüssel im Filamentprofil
+# Bed temperature of the build plate → Orca key in the filament profile
 PLATE_TEMP_KEYS = {
     "Textured PEI Plate": ("textured_plate_temp", "textured_plate_temp_initial_layer"),
     "High Temp Plate": ("hot_plate_temp", "hot_plate_temp_initial_layer"),
@@ -230,7 +292,7 @@ PLATE_TEMP_KEYS = {
 
 
 def clean_value(f: dict, v):
-    """Wert für ein Feld (ADVANCED oder Profil-Editor) prüfen; None, wenn ungültig."""
+    """Check a value for a field (ADVANCED or profile editor); None if invalid."""
     if v is None or v == "":
         return None
     t = f["type"]
@@ -248,7 +310,7 @@ def clean_value(f: dict, v):
 
 
 def clean_advanced(values: dict | None) -> dict:
-    """Nur bekannte Schlüssel mit gültigen Werten; alles andere fällt weg."""
+    """Only known keys with valid values; everything else is dropped."""
     out: dict = {}
     for k, v in (values or {}).items():
         f = ADVANCED_BY_KEY.get(k)
@@ -268,14 +330,14 @@ def orca_value(f: dict, v) -> str:
 
 
 def _set(d: dict, key: str, value: str) -> None:
-    """Wert setzen; Listenwerte (je Filament bzw. Druckervariante) bekommen ihn in jedem Eintrag."""
+    """Set a value; list values (per filament or printer variant) get it in every entry."""
     old = d.get(key)
     d[key] = [value] * len(old) if isinstance(old, list) and old else value
 
 
 def apply_advanced(advanced: dict, plate_type: str, process: dict | None = None,
                    filaments: list[dict] | None = None) -> None:
-    """Advanced-Werte in Prozess- bzw. Filamentprofile (oder die Projektwerte einer 3MF) schreiben."""
+    """Write advanced values into process or filament profiles (or a 3MF's project values)."""
     bed_keys = PLATE_TEMP_KEYS.get(PLATES.get(plate_type, PLATES["textured"]), ())
     for k, v in advanced.items():
         f = ADVANCED_BY_KEY[k]
@@ -290,7 +352,7 @@ def apply_advanced(advanced: dict, plate_type: str, process: dict | None = None,
 
 
 def field_value(f: dict, raw):
-    """Profilwert (Orca-Text, oft Liste) → Wert für die WebApp; None, wenn er fehlt oder nicht passt."""
+    """Profile value (Orca text, often a list) → value for the web app; None if missing or not fitting."""
     raw = first_value(raw)
     if raw is None:
         raw = f.get("default")
@@ -308,7 +370,7 @@ def field_value(f: dict, raw):
 
 
 def advanced_defaults(process: dict, filament: dict, plate_type: str) -> dict:
-    """Werte aus den Profilen, damit die WebApp zeigt, was ohne Änderung gilt."""
+    """Values from the profiles so the web app shows what applies without changes."""
     out: dict = {}
     bed_keys = PLATE_TEMP_KEYS.get(PLATES.get(plate_type, PLATES["textured"]), ())
     for f in ADVANCED:
@@ -328,19 +390,36 @@ def clean_basic(values: dict | None) -> dict:
     return v
 
 
-# --- Filamentprofile wählen ---------------------------------------------------------
+# --- Choose filament profiles ---------------------------------------------------------
 
 _filament_cache: dict[tuple[int, str], list[dict]] = {}
 
 
-def _filaments_for(lib: Library, machine: str) -> list[dict]:
+def _filaments_named(lib: Library, names: list[str]) -> list[dict]:
+    key = (id(lib), "\0universal")
+    if key not in _filament_cache:
+        out = []
+        for name in names:
+            try:
+                d = lib.flat("filament", name)
+            except Exception:  # noqa: BLE001
+                continue
+            out.append({"name": name, "type": _norm_type(first_value(d.get("filament_type"))),
+                        "vendor": str(first_value(d.get("filament_vendor")) or ""), "id": str(d.get("filament_id") or "")})
+        _filament_cache[key] = out
+    return _filament_cache[key]
+
+
+def _filaments_for(lib: Library, machine: str, machine_flat: dict | None = None) -> list[dict]:
     key = (id(lib), machine)
     if key not in _filament_cache:
         out = []
-        for name in lib.compatible("filament", machine):
+        names = (machines.compatible(lib, "filament", machine, machine_flat) if machine_flat is not None
+                 else lib.compatible("filament", machine))
+        for name in names:
             try:
                 d = lib.flat("filament", name)
-            except Exception:  # noqa: BLE001 – kaputte Profile überspringen
+            except Exception:  # noqa: BLE001 – skip broken profiles
                 continue
             out.append({
                 "name": name,
@@ -366,17 +445,20 @@ def _words(s: str) -> set[str]:
 
 def pick_filament(lib: Library, model_id: str, material: str | None, sub_type: str | None = None,
                   vendor: str | None = None, bambu_id: str | None = None) -> str:
-    """Passendes Filamentprofil für ein eingelegtes Material (Typ wie „PLA“, Untertyp wie „Silk“)."""
+    """Matching filament profile for a loaded material (type like "PLA", subtype like "Silk")."""
     m = model(model_id)
-    candidates = _filaments_for(lib, m["machine"])
+    candidates = _filaments_for(lib, m["machine"], m.get("machine_flat") if m.get("generic") else None)
     material = TYPE_ALIASES.get((material or "PLA").upper().strip(), (material or "PLA").upper().strip())
     if bambu_id:
         for c in candidates:
             if c["id"] == bambu_id:
                 return c["name"]
+    if m.get("generic") and not any(c["type"] == material for c in candidates):
+        # the printer's own list lacks this material: fall back to the unrestricted profiles
+        candidates = candidates + _filaments_named(lib, machines.universal(lib, "filament"))
     same_type = [c for c in candidates if c["type"] == material] or [c for c in candidates if c["type"] == "PLA"]
     if not same_type:
-        raise KeyError(f"Kein Filamentprofil für {material} auf {m['label']}")
+        raise KeyError(f"No filament profile for {material} on {m['label']}")
     sub = _words(sub_type or "") - {"basic", "none"}
     vend = (vendor or "").lower()
 
@@ -387,13 +469,13 @@ def pick_filament(lib: Library, model_id: str, material: str | None, sub_type: s
             s += 4
         elif not sub and not (words - {"generic", "bambu", "snapmaker", "lab", "basic", material.lower(), "bbl", "x1c",
                                         "p1s", "u1", "0", "4", "nozzle"}):
-            s += 2  # schlichtes Profil, wenn kein Untertyp gefragt ist
+            s += 2  # plain profile when no subtype is asked for
         if vend and (vend in c["vendor"].lower() or vend.split()[0] in words):
             s += 3
         if "generic" in words:
             s += 1
         if words & {"support", "esd", "translucent", "glow", "metal", "marble", "sparkle", "galaxy", "wood", "aero"} - sub:
-            s -= 5  # Spezialfilamente nur, wenn danach gefragt wird
+            s -= 5  # special filaments only when asked for
         if "basic" in words and not sub:
             s += 1
         return (s, -len(c["name"]))

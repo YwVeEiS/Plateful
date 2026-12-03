@@ -1,11 +1,11 @@
 <script>
-  // Advanced: die häufigsten Orca-Werte. Zeigt, was das Profil ohne Änderung nimmt;
-  // in `values` stehen nur die geänderten Werte (gehen so an /api/slices).
+  // Advanced: the most common Orca values. Shows what the profile takes without changes;
+  // `values` only holds the changed values (sent like that to /api/slices).
   import FieldList from './FieldList.svelte';
   import { t } from '../lib/i18n.svelte.js';
   import { get } from '../lib/api.js';
 
-  let { printerId, basic = {}, plateType = null, tool = 0, processProfile = null, filamentProfile = null, values = $bindable({}) } = $props();
+  let { printerId, basic = {}, plateType = null, tool = 0, processProfile = null, filamentProfile = null, processName = null, filamentName = null, values = $bindable({}) } = $props();
 
   const GROUPS = ['quality', 'strength', 'speed', 'support', 'filament', 'other'];
   let fields = $state([]);
@@ -13,7 +13,7 @@
   let filament = $state('');
   let error = $state(null);
 
-  // Standardwerte hängen an Drucker, Qualität bzw. eigenem Profil, Platte und Filament
+  // default values depend on printer, quality or own profile, plate and filament
   $effect(() => {
     if (!printerId) return;
     const q = new URLSearchParams({
@@ -27,6 +27,8 @@
     if (plateType) q.set('plate_type', plateType);
     if (processProfile) q.set('process_profile', String(processProfile));
     if (filamentProfile) q.set('filament_profile', String(filamentProfile));
+    if (processName) q.set('process_name', processName);
+    if (filamentName) q.set('filament_name', filamentName);
     let gone = false;
     error = null;
     get(`/advanced?${q}`)

@@ -1,4 +1,4 @@
-// Deutsch und Englisch müssen dieselben Schlüssel und Platzhalter haben.
+// German and English must have the same keys and placeholders.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import de from './locales/de.js';
