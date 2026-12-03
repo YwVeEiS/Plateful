@@ -67,7 +67,7 @@ class Scheduler:
         while True:
             try:
                 daily_job()
-            except Exception:  # noqa: BLE001 – Sicherung darf die App nie beenden
+            except Exception:  # noqa: BLE001 – a backup must never stop the app
                 log.exception("Sicherung fehlgeschlagen")
             if self._stop.wait(self.interval):
                 return

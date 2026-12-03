@@ -1,8 +1,8 @@
 """Failure detection ("spaghetti detection") with the Obico ML API (self-hosted, e.g. container
 `thespaghettidetective/ml_api`).
 
-Die ML-API holt das Bild selbst per URL: `GET <url>/p/?img=<Bild-URL>` (optional `Authorization: Bearer <Token>`),
-Antwort `{"detections": [[Name, Konfidenz, [x, y, b, h]], …]}`, Gesundheit unter `GET <url>/hc/`.
+The ML API fetches the frame itself by URL: `GET <url>/p/?img=<frame URL>` (optional `Authorization: Bearer <token>`),
+answer `{"detections": [[name, confidence, [x, y, w, h]], …]}`, health at `GET <url>/hc/`.
 So Plateful briefly provides each camera frame under a one-time address (`/api/detect/frame/<token>.jpg`).
 
 Scoring simplified as in Obico: sum of the confidences per frame, smoothed (EWMA). Above the warning threshold
@@ -51,7 +51,7 @@ class Watch:
     job: str | None = None
     since: float = 0.0
     ewm: float = 0.0
-    last: float = 0.0          # letzte Summe
+    last: float = 0.0          # last sum
     at: float = 0.0            # time of the last scoring
     frames: int = 0
     warned: bool = False

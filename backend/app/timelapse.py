@@ -181,7 +181,7 @@ async def video(printer_id: int, name: str, download: bool = False, user: dict =
     p = _video_path(printer_id, name)
     if not p.exists():
         raise HTTPException(404, {"code": "timelapse_not_ready"})
-    p.touch()  # zuletzt genutzt
+    p.touch()  # last used
     fname = name.rsplit(".", 1)[0] + ".mp4"
     return FileResponse(p, media_type="video/mp4", filename=fname if download else None,
                         content_disposition_type="attachment" if download else "inline")

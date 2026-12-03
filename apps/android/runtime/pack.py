@@ -7,7 +7,7 @@ folder is not executable). Everything executable therefore goes there, under fix
   libzN.so    all libraries and Python extensions
 libmap.txt says for each libzN.so under which name the app creates a link (o/… Orca, p/… Python,
 py/… extension in the Python tree). The rest goes into assets/ as a ZIP.
-Aufruf: python3 pack.py <Bauordner> <Ausgabe>
+Usage: python3 pack.py <build folder> <output>
 """
 import pathlib
 import shutil

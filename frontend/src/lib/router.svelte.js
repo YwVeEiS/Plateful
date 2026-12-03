@@ -1,4 +1,4 @@
-// Minimaler Hash-Router: #/pfad/teil?x=1
+// Minimal hash router: #/path/part?x=1
 // Hash instead of real paths: that way it runs without server rules, also in the Tauri app and behind any proxy.
 function parse() {
   const hash = location.hash.replace(/^#/, '') || '/';

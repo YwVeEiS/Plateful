@@ -80,7 +80,7 @@
 
   // Slicer link → file address (with #name=… if the link carries a file name), otherwise null.
   //   bambustudioopen://<encoded address>&name=<file>   (MakerWorld, this is how Bambu Studio reads it)
-  //   prusaslicer://open?file=<kodierte Adresse>           (Printables, OrcaSlicer genauso)
+  //   prusaslicer://open?file=<encoded address>           (Printables, OrcaSlicer the same)
   function slicerLink(raw) {
     let url = '';
     let name = '';
@@ -111,7 +111,7 @@
     try {
       name = decodeURIComponent(name);
     } catch {
-      /* so lassen */
+      /* leave as is */
     }
     name = name.split(/[\\/]/).pop().trim();
     return name ? `${url.split('#')[0]}#name=${encodeURIComponent(name)}` : url;

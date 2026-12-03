@@ -411,7 +411,7 @@ def edit_project(src: Path, dst: Path, edit: list[dict]) -> None:
             it = re.sub(r"(<item\b)", rf'\1 transform="{_fmt(e["m"])}"', it, count=1)
             it = re.sub(r'\bprintable="[^"]*"', 'printable="1"', it)
             seen[e["src"]] = seen.get(e["src"], 0) + 1
-            if seen[e["src"]] > 1:  # Kopie: eigene UUID
+            if seen[e["src"]] > 1:  # copy: own UUID
                 it = re.sub(r'(p:UUID=")[^"]*(")', rf'\g<1>{0xC0000000 + k:08x}-c0de-4000-8000-{k:012x}\2', it)
             new.append(it)
         text = text[:build.start(2)] + "\n  " + "\n  ".join(new) + "\n " + text[build.end(2):]

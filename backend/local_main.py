@@ -1,7 +1,7 @@
 """Entry point for the local mode of the apps: desktop (packed with PyInstaller, see apps/tauri/local/) and
 Android (Python through the bundled glibc loader, see apps/android/).
 
-Die App setzt die Umgebung (DATA_DIR, STATIC_DIR, ORCA_BIN, ORCA_PROFILES, PLATEFUL_LOCAL_KEY,
+The app sets the environment (DATA_DIR, STATIC_DIR, ORCA_BIN, ORCA_PROFILES, PLATEFUL_LOCAL_KEY,
 PLATEFUL_LOCAL_PORT, PLATEFUL_PARENT_PID, on Android also ORCA_PREFIX and PLATEFUL_RESOLV) and starts
 this program. It listens on 127.0.0.1 only
 and exits as soon as the app is no longer running.

@@ -12,7 +12,7 @@
 
   let items = $state(null);
   let error = $state(null);
-  let current = $state(null); // angesehenes Video
+  let current = $state(null); // video being watched
   let status = $state(null); // working | ready | failed
   let url = $state('');
   let busy = $state(false);

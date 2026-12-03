@@ -5,7 +5,7 @@ It is built with BIND_NOW: all symbols must resolve at load time. A stub therefo
 SONAME and exactly the symbols other libraries need from it. Functions end in a trap
 (never called while slicing), data is zeros. Their own dependencies drop out that way.
 
-Aufruf: python3 stub_libs.py <Orca-Programm> <Bibliotheksordner> <Ausgabeordner> <SONAME,…>
+Usage: python3 stub_libs.py <Orca program> <library folder> <output folder> <SONAME,…>
 Result: output folder with the stubs and keep.txt (the real libraries that are still needed).
 """
 import os
@@ -70,7 +70,7 @@ def main(exe: str, libdir: str, out: str, stubs: str) -> None:
         subprocess.run(["gcc", "-shared", "-fPIC", "-nostdlib", "-O1", "-fno-builtin", "-w",
                         "-Wl,-soname," + soname(libs[s]), "-o", str(o / s), str(c)], check=True)
         c.unlink()
-        print(f"Stummel {s}: {nf} Funktionen, {nd} Daten")
+        print(f"Stub {s}: {nf} functions, {nd} data")
     for s in sorted(stub - seen):
         print(f"not needed: {s}")
     keep = [n for n in order if n not in stub]

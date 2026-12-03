@@ -241,7 +241,7 @@ async def create_for_tool(sm: Spoolman, tool: dict, uid: str, protocol: str) -> 
     weight = float(tool.get("weight") or DEFAULT_WEIGHT)
     fil = await _ensure_filament(sm, vendor, material, name, _hex(tool.get("color")), weight)
     data = {"filament_id": fil["id"], "initial_weight": weight, "extra": {"card_uids": json.dumps(uid)},
-            "comment": "von Plateful angelegt"}
+            "comment": "created by Plateful"}
     if isinstance(tool.get("remain"), int) and 0 <= tool["remain"] <= 100:
         data["remaining_weight"] = round(weight * tool["remain"] / 100, 1)
     spool = await sm.create("spool", data)

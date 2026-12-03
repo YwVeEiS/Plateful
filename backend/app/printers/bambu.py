@@ -259,7 +259,7 @@ class BambuAdapter(Adapter):
                 except (TypeError, ValueError):
                     pass
         st["fans"] = fans
-        st["homed"] = "xyz"  # Bambu verwaltet das selbst
+        st["homed"] = "xyz"  # Bambu handles this itself
         return st
 
     @staticmethod

@@ -11,7 +11,7 @@
   let tool = $state('brush'); // brush | fill | erase
   let size = $state(3);
   let pick = $state(null); // chosen tool/slot for the colour
-  let mark = $state(1); // 1 erzwingen, 2 verbieten
+  let mark = $state(1); // 1 enforce, 2 block
 
   function act(name, ...args) {
     return viewer?.paintAct(name, ...args);

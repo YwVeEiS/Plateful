@@ -47,7 +47,7 @@ export function decodeTree(hex) {
   return node;
 }
 
-// Knoten → Hex-Text ('' = ungemalt)
+// node → hex text ('' = unpainted)
 export function encodeTree(node) {
   if (node === 0) return '';
   const nib = [];

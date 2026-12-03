@@ -310,7 +310,7 @@ export function createEditor(THREE, { root, bed, camera, dom, controls, sources,
     const it = items[h.index];
     selected = h.index;
     const n = h.hit.face.normal.clone().transformDirection(h.hit.object.matrixWorld);
-    // Welt → Bett: (X, Y, Z) → (X, −Z, Y)
+    // world → bed: (X, Y, Z) → (X, −Z, Y)
     const local = new THREE.Vector3(n.x, -n.z, n.y).normalize();
     const q = new THREE.Quaternion().setFromUnitVectors(local, new THREE.Vector3(0, 0, -1));
     around(it, new THREE.Matrix4().makeRotationFromQuaternion(q));

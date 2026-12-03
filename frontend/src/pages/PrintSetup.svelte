@@ -66,7 +66,7 @@
   let viewer = $state();
   let viewerSettled = $state(false);
   let view = $state('model'); // model | layers
-  let editing = $state(false); // Bearbeiten in 3D
+  let editing = $state(false); // editing in 3D
   let edit = $state(null); // [{src, m}] or null (unchanged)
   let extraEdits = $state([]); // many copies: edit per further plate (only applies with edit)
   let editInfo = $state({});

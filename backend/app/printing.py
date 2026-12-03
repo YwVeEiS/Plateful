@@ -295,7 +295,7 @@ class SliceIn(BaseModel):
     plate_type: str | None = None
     mapping: list[int] = Field(default_factory=list)   # tool/slot per filament of the model
     thumbnail: str | None = None                        # data:image/png;base64,…
-    edit: list[dict] | None = None                      # Bearbeitung in 3D (engine/scene.py)
+    edit: list[dict] | None = None                      # edit in 3D (engine/scene.py)
     extra_plates: list[int] = Field(default_factory=list, max_length=50)  # further plates from the same run
     # many copies: one edit of its own per further plate (only with edit), identical ones are sliced once
     extra_edits: list[list[dict]] = Field(default_factory=list, max_length=50)

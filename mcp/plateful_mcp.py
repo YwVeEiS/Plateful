@@ -4,15 +4,15 @@
 With it an AI assistant can view printers, upload models, slice and – after asking –
 print. It talks to the server through the normal Plateful API, with an account of its own.
 
-Umgebung:
-    PLATEFUL_URL       z. B. https://plateful.example.com
+Environment:
+    PLATEFUL_URL       e.g. https://plateful.example.com
     PLATEFUL_TOKEN     access token (in Plateful under More → Access tokens, starts with plf_)
     or instead of the token:
     PLATEFUL_USER      user name (best an account of its own with the role "user")
-    PLATEFUL_PASSWORD  Passwort
+    PLATEFUL_PASSWORD  password
 
-Einbinden (Claude Code):
-    claude mcp add plateful -e PLATEFUL_URL=… -e PLATEFUL_TOKEN=… -- python3 /pfad/zu/plateful_mcp.py
+Add it (Claude Code):
+    claude mcp add plateful -e PLATEFUL_URL=… -e PLATEFUL_TOKEN=… -- python3 /path/to/plateful_mcp.py
 """
 from __future__ import annotations
 
@@ -220,7 +220,7 @@ def t_queue(args):
 TOOLS = {
     "list_printers": (t_list_printers, "All printers with live state, loaded spools (tools) and whether the plate is clear.",
                       {"type": "object", "properties": {}}),
-    "list_files": (t_list_files, "Zuletzt hochgeladene Modelle in Plateful.",
+    "list_files": (t_list_files, "Recently uploaded models in Plateful.",
                    {"type": "object", "properties": {"limit": {"type": "integer", "default": 20}}}),
     "upload_file": (t_upload_file, "Upload a local STL, 3MF or OBJ file to Plateful. Returns the file_id and the model's colours.",
                     {"type": "object", "required": ["path"], "properties": {"path": {"type": "string"}}}),

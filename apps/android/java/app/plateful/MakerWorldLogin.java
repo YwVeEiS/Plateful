@@ -32,8 +32,8 @@ import java.util.function.Consumer;
  * After sign-in MakerWorld stores the Bambu account's token as the cookie "token"; the window reads it
  * and passes it to Plateful (like pasting it by hand, just without developer tools). MakerWorld's cookies
  * are deleted before and after: the app keeps no Bambu sign-in, and an old token isn't
- * taken over by accident. Google doesn't allow sign-in in embedded windows; the
- * Leiste oben hin.
+ * taken over by accident. Google doesn't allow sign-in in embedded windows; the bar at the top
+ * points that out.
  */
 final class MakerWorldLogin {
     static final String START = "https://makerworld.com/de";
@@ -55,7 +55,7 @@ final class MakerWorldLogin {
         LinearLayout box = new LinearLayout(c);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setBackgroundColor(bg);
-        box.setClickable(true); // nichts an die WebApp darunter durchlassen
+        box.setClickable(true); // let nothing through to the web app underneath
 
         LinearLayout bar = new LinearLayout(c);
         bar.setOrientation(LinearLayout.HORIZONTAL);
@@ -80,7 +80,7 @@ final class MakerWorldLogin {
         s.setDomStorageEnabled(true);
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
-        s.setSupportMultipleWindows(false); // Anmelde-Popups im selben Fenster
+        s.setSupportMultipleWindows(false); // sign-in pop-ups in the same window
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
         web.setWebViewClient(new WebViewClient() {
             @Override

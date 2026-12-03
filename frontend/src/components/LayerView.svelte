@@ -29,9 +29,9 @@
   let layer = $state(0);
   let mode = $state('type');
   let zs = $state([]);
-  let present = $state([]); // welche Arten vorkommen
+  let present = $state([]); // which features occur
   let ctl = null;
-  let ready = $state(false); // Ansicht aufgebaut: Effekte laufen danach erneut
+  let ready = $state(false); // view built: effects run again after that
 
   onMount(() => {
     let disposed = false;

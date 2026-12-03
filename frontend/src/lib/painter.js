@@ -19,7 +19,7 @@ export const KEEP = 255;
 export { TREE };
 const TOP = { color: MAX_COLORS, supports: 2, seam: 2 };
 const MARKS = {
-  supports: ['#30d158', '#ff453a'], // erzwingen, verbieten
+  supports: ['#30d158', '#ff453a'], // enforce, block
   seam: ['#0a84ff', '#ff9f0a'],
 };
 const FILL_ANGLE = 30; // degrees: fill crosses edges that are flatter
@@ -457,7 +457,7 @@ export function createPainter(THREE, { sources, objects, camera, dom, controls, 
   // paint a node with vertices a, b, c under the brush sphere; returns the same node if nothing changes
   function paintNode(node, a, b, c, depth) {
     const { r2, lim2, v } = brushState;
-    if (d2(a) <= r2 && d2(b) <= r2 && d2(c) <= r2) return v; // ganz drin
+    if (d2(a) <= r2 && d2(b) <= r2 && d2(c) <= r2) return v; // completely inside
     tri.a.fromArray(a);
     tri.b.fromArray(b);
     tri.c.fromArray(c);
@@ -564,7 +564,7 @@ export function createPainter(THREE, { sources, objects, camera, dom, controls, 
       return;
     }
     const found = hit(e);
-    if (!found) return; // daneben: Ansicht drehen
+    if (!found) return; // missed: rotate the view
     controls.enabled = false;
     try {
       dom.setPointerCapture?.(e.pointerId);

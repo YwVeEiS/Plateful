@@ -49,7 +49,7 @@ def test_list_search_sort(client, admin):
     assert names(q="_") == ["Haken_100%.stl"]  # _ is not a wildcard
     sid = _slice_and_job(a["id"], "done")
     files = client.get("/api/files").json()["files"]
-    assert files[0]["name"] == "Becher.stl"  # zuletzt gedruckt zuerst
+    assert files[0]["name"] == "Becher.stl"  # last printed first
     assert files[0]["prints"] == 1 and files[0]["last_printed"] and files[0]["again_slice"] == sid
     assert names(sort="printed")[0] == "Becher.stl"
     assert c["id"] and b["id"]
@@ -67,7 +67,7 @@ def test_rename_keeps_extension(client, admin):
 def test_delete_keeps_history(client, admin):
     f = _upload(client, "weg.stl")
     sid = _slice_and_job(f["id"], "printing")
-    assert client.delete(f"/api/files/{f['id']}").status_code == 409  # druckt gerade
+    assert client.delete(f"/api/files/{f['id']}").status_code == 409  # printing right now
     conn = db.connect()
     conn.execute("UPDATE jobs SET status = 'done'")
     conn.close()
@@ -77,7 +77,7 @@ def test_delete_keeps_history(client, admin):
     assert not (config.SLICES_DIR / str(sid)).exists()
     assert client.get(f"/api/files/{f['id']}").status_code == 404
     assert client.get("/api/files").json()["files"] == []
-    # Verlauf bleibt
+    # history stays
     conn = db.connect()
     assert conn.execute("SELECT COUNT(*) FROM jobs").fetchone()[0] == 1
     conn.close()

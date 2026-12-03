@@ -44,7 +44,7 @@ def test_history_and_stats(client, admin):
     first = h["items"][0]
     assert first["status"] == "failed" and first["seconds"] == 1800 and first["grams"] == 3
     haken = h["items"][2]
-    assert haken["estimated"] and haken["grams"] == 15 and haken["cost"] == 0.3  # 20 €/kg Standard
+    assert haken["estimated"] and haken["grams"] == 15 and haken["cost"] == 0.3  # 20 €/kg default
     page = client.get("/api/history", params={"limit": 1}).json()
     assert page["more"] and len(page["items"]) == 1
     nxt = client.get("/api/history", params={"limit": 5, "before": page["items"][0]["id"]}).json()
