@@ -7,7 +7,10 @@
   import { api } from '../lib/api.js';
   import Segmented from './Segmented.svelte';
 
-  let { sliceId, bed = 256 } = $props();
+  // spoolColors: colour per filament of the spool it was mapped to. The G-code only knows Orca's default colour
+  // (single-colour STL) or the colours saved in the 3MF, not what is loaded in the printer.
+  let { sliceId, bed = 256, spoolColors = [] } = $props();
+  const hex = (c) => (typeof c === 'string' && /^#?[0-9a-f]{6}/i.test(c) ? '#' + c.replace('#', '').slice(0, 6) : null);
 
   // Farben je Art wie in Orca (Reihenfolge = TYPES im Backend)
   const TYPE_COLORS = [
@@ -119,7 +122,8 @@
 
     const palette = (list) => list.map((c) => new THREE.Color(c || '#c9ccd1'));
     const typeCols = palette(TYPE_COLORS);
-    const toolCols = palette(colors.length ? colors : ['#c9ccd1']);
+    const n = Math.max(colors.length, spoolColors.length, 1);
+    const toolCols = palette(Array.from({ length: n }, (_, i) => hex(spoolColors[i]) || colors[i] || '#c9ccd1'));
     function paint() {
       for (let i = 0; i < N; i++) {
         const c = mode === 'type' ? typeCols[kinds[i]] ?? typeCols[13] : toolCols[tools[i]] ?? toolCols[0];
