@@ -1,6 +1,6 @@
 <script>
-  // Zeitraffer eines Druckers: Liste (Vorschaubild, Datum, Größe), antippen = ansehen.
-  // Das Backend lädt das Video erst beim Ansehen vom Drucker (Bambu-AVI wird zu MP4), das dauert etwas.
+  // A printer's timelapses: list (preview image, date, size), tap = view.
+  // The backend only downloads the video from the printer when viewing (Bambu AVI becomes MP4), that takes a moment.
   import Sheet from './Sheet.svelte';
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
@@ -46,7 +46,7 @@
   }
 
   function title(it) {
-    // Drucker benennen Videos oft „Modell_PLA_1h25m_20260313152041.mp4“ bzw. „video_2026-…avi“
+    // printers often name videos "Model_PLA_1h25m_20260313152041.mp4" or "video_2026-…avi"
     const base = it.name.replace(/\.[^.]+$/, '');
     if (/^video_\d{4}-/.test(base)) return t('timelapse.untitled');
     return base.replace(/_\d{14}$/, '').replace(/_/g, ' ');

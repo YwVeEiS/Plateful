@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 
-// Entwicklung: npm run dev, Backend lokal auf :8321 (siehe README)
+// Development: npm run dev, backend locally on :8321 (see README)
 export default defineConfig({
   plugins: [svelte()],
   build: { outDir: 'dist', emptyOutDir: true, chunkSizeWarningLimit: 900 },

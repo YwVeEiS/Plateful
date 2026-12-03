@@ -1,8 +1,8 @@
-"""Live-Kanal (WebSocket /ws): Druckerzustand, Slice- und Warteschlangen-Fortschritt.
+"""Live channel (WebSocket /ws): printer state, slice and queue progress.
 
-In M1 nur das Gerüst: Anmeldung über das Sitzungs-Cookie, Begrüßung mit der Server-Version
-(die WebApp lädt sich neu, wenn sie älter ist) und ein Herzschlag. Nach einem Neuladen des
-Backends bricht die Verbindung ab, die WebApp verbindet sich neu und sieht die neue Version.
+In M1 only the skeleton: sign-in via the session cookie, a greeting with the server version
+(the web app reloads if it is older) and a heartbeat. After the backend reloads
+the connection drops, the web app reconnects and sees the new version.
 """
 import asyncio
 import json
@@ -27,7 +27,7 @@ class Hub:
         for ws in list(self.clients):
             try:
                 await ws.send_text(data)
-            except Exception:  # noqa: BLE001 – Verbindung ist weg
+            except Exception:  # noqa: BLE001 – the connection is gone
                 self.clients.discard(ws)
 
 

@@ -1,13 +1,13 @@
-"""Kamera-Relay: je Kamera höchstens eine Verbindung zum Drucker, die Bilder gehen an alle Zuschauer.
+"""Camera relay: at most one connection to the printer per camera, the frames go to all viewers.
 
 Quellen:
-    snapshot  Standbild-URL, wird abgefragt, solange jemand zusieht (U1, beliebige Snapshot-URL)
-    bambu     JPEG-Strom der P1/A1-Kamera auf Port 6000 (TLS, 80-Byte-Anmeldung)
-    mjpeg     MJPEG-Strom (z. B. zusätzliche Webcam)
-    rtsps     Videostrom (X1-Kamera auf Port 322), ffmpeg macht daraus JPEG-Bilder
+    snapshot  still image URL, polled while someone is watching (U1, any snapshot URL)
+    bambu     JPEG stream of the P1/A1 camera on port 6000 (TLS, 80-byte sign-in)
+    mjpeg     MJPEG stream (e.g. an additional webcam)
+    rtsps     video stream (X1 camera on port 322), ffmpeg turns it into JPEG frames
 
-Ohne Zuschauer schläft die Verbindung nach IDLE_STOP Sekunden ein (die Bambu-Kamera verträgt kaum
-mehrere Verbindungen, die U1-Kamera soll nicht dauernd laufen).
+Without viewers the connection goes to sleep after IDLE_STOP seconds (the Bambu camera barely copes with
+several connections, the U1 camera shouldn't run all the time).
 """
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ IDLE_STOP = 20.0
 SNAPSHOT_EVERY = 1.0
 FRAME_TIMEOUT = 10.0
 MAX_FRAME = 8_000_000
-RTSP_FPS = 2  # Bilder pro Sekunde aus dem Videostrom (spart CPU)
+RTSP_FPS = 2  # frames per second from the video stream (saves CPU)
 
 
 class CameraError(Exception):
@@ -80,7 +80,7 @@ class Feed:
             while True:
                 self.last_use = time.monotonic()
                 if self._task and self._task.done():
-                    # Quelle abgebrochen (Kamera weg): kurz warten, neu verbinden
+                    # source dropped (camera gone): wait briefly, reconnect
                     await asyncio.sleep(3)
                     self.error = None
                     self._ensure()
@@ -136,7 +136,7 @@ class Feed:
         except asyncio.CancelledError:
             raise
         except Exception as e:  # noqa: BLE001
-            log.info("Kamera %s: %s", self.key, e)
+            log.info("Camera %s: %s", self.key, e)
             await self._fail("camera_unavailable")
 
     async def _run_snapshot(self) -> None:
@@ -155,7 +155,7 @@ class Feed:
         host, code = self.source["host"], self.source.get("code") or ""
         ctx = ssl.create_default_context()
         ctx.check_hostname = False
-        ctx.verify_mode = ssl.CERT_NONE  # selbst signiertes Zertifikat des Druckers
+        ctx.verify_mode = ssl.CERT_NONE  # the printer's self-signed certificate
         reader, writer = await asyncio.wait_for(asyncio.open_connection(host, 6000, ssl=ctx), 10)
         try:
             auth = (struct.pack("<IIII", 0x40, 0x3000, 0, 0) + b"bblp".ljust(32, b"\0")
@@ -210,8 +210,8 @@ class Feed:
                 chunk = await asyncio.wait_for(proc.stdout.read(65536), 20)
                 if not chunk:
                     err = (await proc.stderr.read()).decode(errors="ignore").strip().splitlines()
-                    # Zugangsdaten stehen in der URL: nicht ins Log
-                    log.info("Kamera %s: ffmpeg beendet (%s)", self.key,
+                    # credentials are in the URL: keep it out of the log
+                    log.info("Camera %s: ffmpeg ended (%s)", self.key,
                              (err[-1] if err else "").replace(self.source.get("code") or "\0", "***")[:200])
                     await self._fail("camera_unavailable")
                     return

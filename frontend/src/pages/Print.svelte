@@ -1,6 +1,6 @@
 <script>
-  // Druck-Ablauf, Schritt 1: Datei ablegen oder auswählen (oder eine der letzten nehmen).
-  // Mit Datei (#/print/<id>) geht es in PrintSetup weiter.
+  // Print flow, step 1: drop or choose a file (or take one of the recent ones).
+  // With a file (#/print/<id>) it goes on in PrintSetup.
   import Page from '../components/Page.svelte';
   import Icon from '../components/Icon.svelte';
   import Button from '../components/Button.svelte';
@@ -18,13 +18,13 @@
 
   let input = $state();
   let over = $state(false);
-  let progress = $state(null); // 0..1 beim Hochladen, 1 = Server analysiert
+  let progress = $state(null); // 0..1 while uploading, 1 = server is analysing
   let recent = $state([]);
   let link = $state(''); // Eingabefeld
-  let openLink = $state(null); // Link, der gerade geöffnet wird (Dialog)
-  let packed = $state(null); // abgelegte ZIP mit mehreren Modellen
+  let openLink = $state(null); // link being opened right now (dialog)
+  let packed = $state(null); // dropped ZIP with several models
 
-  // Link aus der Adresse (Teilen an die App, Lesezeichen): #/print?link=…
+  // link from the address (share to the app, bookmark): #/print?link=…
   $effect(() => {
     if (!fileId && route.query.link) {
       openLink = findUrl(route.query.link) || route.query.link;
@@ -32,7 +32,7 @@
     }
   });
 
-  // irgendwo im Text einen Link finden (Teilen liefert oft „Titel https://…“)
+  // find a link anywhere in the text (sharing often delivers "Title https://…")
   function findUrl(text) {
     const m = (text || '').match(/https?:\/\/\S+/i);
     return m ? m[0] : null;
@@ -43,7 +43,7 @@
     const u = link.trim();
     if (!u) return;
     const found = findUrl(u);
-    // Ohne Link, aber mit Punkt und ohne Leerzeichen (printables.com/model/…) auch als Link nehmen; sonst suchen
+    // no link, but with a dot and without spaces (printables.com/model/…): take it as a link too; otherwise search
     if (found || /^[^\s]+\.[a-z]{2,}\/\S+/i.test(u)) openLink = found || u;
     else go(`/search?q=${encodeURIComponent(u)}`);
   }
@@ -74,7 +74,7 @@
     progress = 0;
     try {
       if (/\.zip$/i.test(file.name)) {
-        // ZIP (z. B. von Thingiverse): ein Modell → direkt weiter, mehrere → Auswahl
+        // ZIP (e.g. from Thingiverse): one model → straight on, several → choice
         const r = await uploadFile(file, (p) => (progress = p), '/api/import/upload');
         if (r.file) go(`/print/${r.file.id}`);
         else packed = r;

@@ -1,6 +1,6 @@
 <script>
-  // Kamerabild eines Druckers über das Relay im Backend.
-  // live: MJPEG-Strom (Detailseite), sonst ein Standbild alle `every` Sekunden, nur solange sichtbar.
+  // A printer's camera image through the relay in the backend.
+  // live: MJPEG stream (detail page), otherwise a still image every `every` seconds, only while visible.
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
   import { t } from '../lib/i18n.svelte.js';
@@ -30,7 +30,7 @@
   $effect(() => {
     const on = visible && pageVisible;
     if (!on) {
-      if (live) src = ''; // Strom schließen, damit das Relay einschlafen kann
+      if (live) src = ''; // close the stream so the relay can go to sleep
       return;
     }
     failed = false;

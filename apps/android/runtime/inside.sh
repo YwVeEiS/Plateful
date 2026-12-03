@@ -1,28 +1,28 @@
 #!/usr/bin/env bash
-# Baut die Laufzeit der Android-App: Snapmaker Orca und Python für Linux arm64, lauffähig in einer Android-App.
-# Läuft im Container ubuntu:24.04 (arm64), gestartet von build.sh. Eingaben: /src (dieser Ordner),
-# /req/requirements.txt (Backend), Ergebnis: /out (lib/arm64-v8a/*.so und assets/, von pack.py).
+# Builds the runtime of the Android app: Snapmaker Orca and Python for Linux arm64, runnable inside an Android app.
+# Runs in an ubuntu:24.04 (arm64) container, started by build.sh. Inputs: /src (this folder),
+# /req/requirements.txt (backend), result: /out (lib/arm64-v8a/*.so and assets/, from pack.py).
 set -euo pipefail
 ORCA_VERSION=2.4.1
 ORCA_URL="https://github.com/Snapmaker/OrcaSlicer/releases/download/v$ORCA_VERSION/Snapmaker_Orca-Linux-flatpak_V${ORCA_VERSION}_aarch64.flatpak"
 ORCA_SHA256=ec11c4b59ae59783b20b79e0d9ea1c9b373644764e6d99fa4d56535891f0f204
-# Nur für die Oberfläche nötig (beim Slicen nie aufgerufen), werden durch Stummel ersetzt (stub_libs.py)
+# Only needed by the user interface (never called while slicing), replaced by stubs (stub_libs.py)
 STUBS=libwebkit2gtk-4.1.so.0,libjavascriptcoregtk-4.1.so.0,libgstreamer-1.0.so.0,libgstbase-1.0.so.0,libicuuc.so.77,libglycin-2.so.0,libsystemd.so.0
-# Profile: nur die Hersteller, die Plateful nutzt (backend/app/engine/catalog.py), plus Orcas Filamentbibliothek
+# Profiles: only the vendors Plateful uses (backend/app/engine/catalog.py), plus Orca's filament library
 W=/build
 step() { printf '\n==> %s\n' "$*"; }
 
-step "Pakete"
+step "Packages"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y -qq --no-install-recommends flatpak curl ca-certificates binutils gcc libc6-dev \
   python3 python3-venv tzdata >/dev/null
 
-step "Snapmaker Orca $ORCA_VERSION (Flatpak) und GNOME-Runtime"
+step "Snapmaker Orca $ORCA_VERSION (Flatpak) and GNOME runtime"
 curl -fsSL --retry 3 -o /tmp/orca.flatpak "$ORCA_URL"
 echo "$ORCA_SHA256  /tmp/orca.flatpak" | sha256sum -c -
 flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-# Die Trigger am Ende brauchen bwrap (geht im Container nicht), installiert ist trotzdem alles
+# The triggers at the end need bwrap (doesn't work in the container), everything is installed anyway
 flatpak install --user -y --noninteractive /tmp/orca.flatpak >/dev/null 2>&1 || true
 F=~/.local/share/flatpak
 A=$(echo "$F"/app/io.github.Snapmaker.Snapmaker_Orca/aarch64/master/active/files)
@@ -43,7 +43,7 @@ mkdir -p $W/profiles
 # profiles of every vendor, JSON only (no cover images): about 13 MB, so any printer works on the device
 (cd "$A/share/Snapmaker_Orca/profiles" && find . -name '*.json' -exec cp --parents {} $W/profiles/ \;)
 
-step "Python mit den Paketen des Backends"
+step "Python with the backend's packages"
 python3 -m venv /venv
 /venv/bin/pip install -q --no-cache-dir -r /req/requirements.txt
 PY=$(readlink -f /usr/bin/python3)
@@ -60,22 +60,22 @@ find $W/py -name __pycache__ -prune -exec rm -rf {} +
   | while read -r f; do cp -L "$f" $W/pylib/; done
 cp -L /lib/ld-linux-aarch64.so.1 $W/pylib/
 
-step "glibc für Android anpassen (Seccomp)"
+step "Adapt glibc for Android (seccomp)"
 python3 /src/patch_glibc.py $W/orca/ld-linux-aarch64.so.1 $W/orca/lib/libc.so.6 \
   $W/pylib/ld-linux-aarch64.so.1 $W/pylib/libc.so.6
 
-step "Zeitzonen"
+step "Time zones"
 mkdir -p $W/zoneinfo
 cp -a /usr/share/zoneinfo/. $W/zoneinfo/
 rm -rf $W/zoneinfo/right $W/zoneinfo/posix
 
-step "Probe: Python und Orca über den Loader"
+step "Test: Python and Orca through the loader"
 PYTHONHOME=$W/py PYTHONPATH=$W/py/site $W/pylib/ld-linux-aarch64.so.1 --library-path $W/pylib $W/python \
   -c "import ssl, sqlite3, fastapi, pydantic_core, argon2, uvicorn; print('python ok')"
 $W/orca/ld-linux-aarch64.so.1 --library-path $W/orca/lib $W/orca/snapmaker-orca --help >/dev/null 2>&1 \
   && echo "orca ok"
 
-step "Packen"
+step "Pack"
 cat > $W/runtime.txt <<INFO
 orca=$ORCA_VERSION
 orca_sha256=$ORCA_SHA256

@@ -44,12 +44,12 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Plateful für Android: eine WebView mit der Startseite der Desktop-App (apps/tauri/src, Server-Adresse oder
- * „Lokal auf diesem Gerät“) und danach der WebApp vom Server bzw. vom lokalen Backend.
+ * Plateful for Android: a WebView with the start page of the desktop app (apps/tauri/src, server address or
+ * "Local on this device") and after that the web app from the server or from the local backend.
  *
- * Die Startseite liegt im APK (assets/start) und erscheint unter https://appassets.androidplatform.net/. Ihre
- * Tauri-Aufrufe (local_start …) gehen über einen Nachrichtenkanal an handle(); den Kanal bekommt nur diese Seite
- * (postWebMessage mit Ziel-Origin), Seiten vom Server erreichen die App nicht.
+ * The start page lives in the APK (assets/start) and appears under https://appassets.androidplatform.net/. Its
+ * Tauri calls (local_start …) go through a message channel to handle(); only this page gets the channel
+ * (postWebMessage with a target origin), pages from the server can't reach the app.
  */
 public class MainActivity extends Activity {
     static final String ORIGIN = "https://appassets.androidplatform.net";
@@ -58,12 +58,12 @@ public class MainActivity extends Activity {
     private WebView web;
     private FrameLayout frame;
     private boolean dark;
-    /** Anmeldefenster für MakerWorld (über der WebApp), sonst null */
+    /** Sign-in window for MakerWorld (above the web app), otherwise null */
     private MakerWorldLogin mwLogin;
     private ValueCallback<Uri[]> picking;
     private final ExecutorService work = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
-    /** Geteilte Dateien, die hochgeladen werden, sobald die WebApp offen ist (nur im Haupt-Thread) */
+    /** Shared files that are uploaded as soon as the web app is open (main thread only) */
     private final List<Share.Item> pending = new ArrayList<>();
     private boolean uploading;
 
@@ -72,8 +72,8 @@ public class MainActivity extends Activity {
         super.onCreate(state);
         WebView.setWebContentsDebuggingEnabled(BuildInfo.DEBUG);
         web = new WebView(this);
-        // Android 15 zeichnet randlos: Platz für Status- und Navigationsleiste und Tastatur lassen. Die WebView
-        // selbst beachtet kein Padding, deshalb liegt sie in einem Rahmen, der es bekommt.
+        // Android 15 draws edge to edge: leave room for the status and navigation bars and the keyboard. The WebView
+        // itself ignores padding, so it sits in a frame that gets it.
         dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;
         frame = new FrameLayout(this);
@@ -127,14 +127,14 @@ public class MainActivity extends Activity {
         handleIntent(intent);
     }
 
-    /** Start, Slicer-Link, geteilter Text oder geteilte bzw. geöffnete Dateien */
+    /** Start, slicer link, shared text or shared/opened files */
     private void handleIntent(Intent intent) {
         List<Uri> files = Share.uris(intent);
         String text = files.isEmpty() ? Share.text(intent) : null;
         if (!files.isEmpty()) {
             receive(files);
         } else if (text != null) {
-            // WebApp offen: direkt zu „Öffnen per Link“, sonst über die Startseite (verbindet sich und leitet weiter)
+            // web app open: straight to "Open from link", otherwise through the start page (connects and forwards)
             String page = appPage();
             web.loadUrl(page != null ? strip(page) + "#/print?link=" + Uri.encode(text)
                     : ORIGIN + "/index.html?share=" + Uri.encode(text));
@@ -155,7 +155,7 @@ public class MainActivity extends Activity {
                 try {
                     got.add(Share.copy(this, u));
                 } catch (Share.Failed | IOException e) {
-                    Log.w(LocalServer.TAG, "Teilen", e);
+                    Log.w(LocalServer.TAG, "Share", e);
                     errors.add(e.getMessage());
                 }
             }
@@ -167,25 +167,25 @@ public class MainActivity extends Activity {
                 }
                 pending.addAll(got);
                 if (appPage() != null) uploadPending();
-                else if (web.getUrl() == null) web.loadUrl(startUrl(null)); // Startseite verbindet sich, dann geht es weiter
+                else if (web.getUrl() == null) web.loadUrl(startUrl(null)); // the start page connects, then it goes on
             });
         });
     }
 
-    /** Aktuelle Seite, wenn es die WebApp ist (Server oder lokales Backend), sonst null */
+    /** Current page if it is the web app (server or local backend), otherwise null */
     private String appPage() {
         String cur = web.getUrl();
         if (cur == null || cur.startsWith(ORIGIN) || !(cur.startsWith("http://") || cur.startsWith("https://"))) return null;
         return Uri.parse(cur).getPath() != null && Uri.parse(cur).getPath().startsWith("/api/") ? null : cur;
     }
 
-    /** Adresse ohne #… */
+    /** Address without #… */
     private static String strip(String url) {
         int i = url.indexOf('#');
         return i < 0 ? url : url.substring(0, i);
     }
 
-    /** Ordner der WebApp (ohne ?… und #…, mit / am Ende) */
+    /** Folder of the web app (without ?… and #…, with / at the end) */
     private static String base(String url) {
         String s = strip(url);
         int q = s.indexOf('?');
@@ -233,7 +233,7 @@ public class MainActivity extends Activity {
         });
     }
 
-    /** Startseite; ein Slicer-Link (bambustudioopen://, prusaslicer://, orcaslicer://) geht als ?open=… mit */
+    /** Start page; a slicer link (bambustudioopen://, prusaslicer://, orcaslicer://) goes along as ?open=… */
     private static String startUrl(Intent intent) {
         Uri data = intent == null ? null : intent.getData();
         String url = ORIGIN + "/index.html";
@@ -247,7 +247,7 @@ public class MainActivity extends Activity {
             if (!mwLogin.back()) closeMakerWorldLogin();
             return;
         }
-        // Zurück auf die Startseite: dort die Serverauswahl zeigen, sonst leitet sie gleich wieder weiter
+        // back to the start page: show the server choice there, otherwise it forwards again right away
         WebBackForwardList h = web.copyBackForwardList();
         int i = h.getCurrentIndex();
         String cur = web.getUrl();
@@ -260,7 +260,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    // --- MakerWorld-Anmeldung ---
+    // --- MakerWorld sign-in ---
 
     private void openMakerWorldLogin() {
         if (mwLogin != null) return;
@@ -275,7 +275,7 @@ public class MainActivity extends Activity {
         mwLogin = null;
     }
 
-    /** Token an PUT /api/import/accounts/makerworld (prüft ihn bei Bambu), danach Konten neu laden */
+    /** Token to PUT /api/import/accounts/makerworld (checks it with Bambu), then reload the accounts */
     private void saveMakerWorldToken(String token) {
         closeMakerWorldLogin();
         String page = appPage();
@@ -312,7 +312,7 @@ public class MainActivity extends Activity {
         super.onDestroy();
     }
 
-    // --- Brücke zur Startseite ---
+    // --- Bridge to the start page ---
 
     private void connect() {
         WebMessagePort[] ch = web.createWebMessageChannel();
@@ -352,7 +352,7 @@ public class MainActivity extends Activity {
             case "local_available":
                 return true;
             case "orca_status":
-                // Orca ist in der App eingebaut, Laden ist nie nötig
+                // Orca is built into the app, a download is never needed
                 return new JSONObject().put("installed", true).put("can_download", false).put("size", 0)
                         .put("version", BuildInfo.ORCA_VERSION).put("progress", JSONObject.NULL);
             case "local_start": {
@@ -371,7 +371,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    // --- Laden und Navigation ---
+    // --- Loading and navigation ---
 
     private final class Client extends WebViewClient {
         @Override
@@ -396,7 +396,7 @@ public class MainActivity extends Activity {
             Uri u = req.getUrl();
             String scheme = u.getScheme() == null ? "" : u.getScheme();
             if (scheme.equals("plateful-app")) {
-                // Mehr → Konten: „Bei MakerWorld anmelden“ (nur auf Tippen, nur aus der WebApp)
+                // More → Accounts: "Sign in to MakerWorld" (only on tap, only from the web app)
                 if ("makerworld-login".equals(u.getHost()) && req.hasGesture() && appPage() != null) openMakerWorldLogin();
                 return true;
             }
@@ -408,8 +408,8 @@ public class MainActivity extends Activity {
                 external(u);
                 return true;
             }
-            // Startseite → Server, lokales Backend, Wechsel zurück zur Startseite und Seiten desselben Servers
-            // bleiben in der App; Links auf fremde Seiten (MakerWorld …) öffnet der Browser
+            // start page → server, local backend, switching back to the start page and pages of the same server
+            // stay in the app; links to other sites (MakerWorld …) open in the browser
             String cur = view.getUrl();
             if (cur == null || cur.startsWith(ORIGIN) || u.toString().startsWith(ORIGIN)
                     || !req.isForMainFrame() || origin(Uri.parse(cur)).equals(origin(u)) || !req.hasGesture()) {
@@ -455,7 +455,7 @@ public class MainActivity extends Activity {
             return true;
         }
 
-        /** target=_blank und window.open: im Browser öffnen */
+        /** target=_blank and window.open: open in the browser */
         @Override
         public boolean onCreateWindow(WebView view, boolean dialog, boolean gesture, Message result) {
             WebView tmp = new WebView(MainActivity.this);
@@ -493,7 +493,7 @@ public class MainActivity extends Activity {
         super.onActivityResult(request, code, data);
     }
 
-    /** Downloads (z. B. Zeitraffer) über den Download-Manager, mit der Anmeldung der WebApp */
+    /** Downloads (e.g. timelapses) through the download manager, with the web app's sign-in */
     private void download(String url, String agent, String disposition, String mime, long length) {
         Uri u = Uri.parse(url);
         if (!"http".equals(u.getScheme()) && !"https".equals(u.getScheme())) {

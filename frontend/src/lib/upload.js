@@ -1,4 +1,4 @@
-// Datei hochladen mit Fortschritt (fetch kann keinen Upload-Fortschritt melden, daher XHR).
+// Upload a file with progress (fetch can't report upload progress, hence XHR).
 import { ApiError } from './api.js';
 
 export function uploadFile(file, onProgress, path = '/api/files') {

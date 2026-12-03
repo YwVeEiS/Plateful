@@ -1,16 +1,16 @@
 <script>
-  // Werkzeuge für Bearbeiten in 3D (unter der Modellansicht). Befehle gehen über viewer.act(…) an lib/editor.js.
+  // Tools for editing in 3D (below the model view). Commands go through viewer.act(…) to lib/editor.js.
   import { t } from '../lib/i18n.svelte.js';
   import PartsPanel from './PartsPanel.svelte';
 
   let { viewer, info = {}, outside = false, changed = false, plates = 1, project = false, oncut, cutting = false, filaments = 1, mixes = 0 } = $props();
 
   let tool = $state('rotate'); // rotate | size | place | cut | parts
-  let cutZ = $state(null); // mm über der Unterseite
+  let cutZ = $state(null); // mm above the bottom
   let keepPart = $state('both'); // both | lower | upper
   const cutInfo = $derived(tool === 'cut' && info ? viewer?.act('cutTarget') : null);
 
-  // Schnittebene zeigen, solange „Schneiden“ offen ist
+  // show the cutting plane while "Cut" is open
   $effect(() => {
     const h = cutInfo?.height;
     if (tool !== 'cut' || !h) {
@@ -22,9 +22,9 @@
   });
   $effect(() => () => viewer?.act('cutPreview', null));
   let flat = $state(false);
-  let keep = $state(true); // Seitenverhältnis beibehalten
+  let keep = $state(true); // keep the aspect ratio
   let copies = $state(10);
-  let filled = $state(null); // {perPlate, plates: [Anzahl je Platte]} nach „Verteilen“
+  let filled = $state(null); // {perPlate, plates: [count per plate]} after "Distribute"
   let nofit = $state(false);
 
   function fill() {
@@ -71,7 +71,7 @@
     act('moveTo', axis === 'x' ? n : info.x, axis === 'y' ? n : info.y);
   }
 
-  // jede Änderung beendet „Auf Fläche legen“ (der Editor schaltet nach dem Antippen selbst zurück)
+  // every change ends "Lay on face" (the editor switches back itself after the tap)
   $effect(() => {
     void info?.x;
     void info?.scale;

@@ -1,12 +1,12 @@
-"""Stummel-Bibliotheken für Teile von Orca, die nur die Oberfläche braucht.
+"""Stub libraries for parts of Orca that only the user interface needs.
 
-Orca ist ein GUI-Programm und hängt an WebKit, GStreamer & Co., auch wenn es mit --slice ohne Fenster läuft.
-Es ist mit BIND_NOW gebaut: Alle Symbole müssen beim Laden auflösbar sein. Ein Stummel hat deshalb dieselbe
-SONAME und genau die Symbole, die andere Bibliotheken von ihm brauchen. Funktionen enden mit einem Trap
-(werden beim Slicen nie aufgerufen), Daten sind Nullen. Ihre eigenen Abhängigkeiten fallen damit weg.
+Orca is a GUI program and depends on WebKit, GStreamer & co., even when it runs with --slice without a window.
+It is built with BIND_NOW: all symbols must resolve at load time. A stub therefore has the same
+SONAME and exactly the symbols other libraries need from it. Functions end in a trap
+(never called while slicing), data is zeros. Their own dependencies drop out that way.
 
 Aufruf: python3 stub_libs.py <Orca-Programm> <Bibliotheksordner> <Ausgabeordner> <SONAME,…>
-Ergebnis: Ausgabeordner mit den Stummeln und keep.txt (die echten Bibliotheken, die noch nötig sind).
+Result: output folder with the stubs and keep.txt (the real libraries that are still needed).
 """
 import os
 import pathlib
@@ -72,7 +72,7 @@ def main(exe: str, libdir: str, out: str, stubs: str) -> None:
         c.unlink()
         print(f"Stummel {s}: {nf} Funktionen, {nd} Daten")
     for s in sorted(stub - seen):
-        print(f"nicht gebraucht: {s}")
+        print(f"not needed: {s}")
     keep = [n for n in order if n not in stub]
     (o / "keep.txt").write_text("\n".join(keep) + "\n")
     mb = sum(libs[n].stat().st_size for n in keep) / 1e6

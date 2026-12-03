@@ -5,7 +5,7 @@ from app.engine import layers
 GCODE = """\
 G90
 M83
-G1 X0 Y0 E5 ; Startlinie vor der ersten Schicht, gehört nicht dazu
+G1 X0 Y0 E5 ; start line before the first layer, doesn't belong to it
 ;LAYER_CHANGE
 ;Z:0.2
 ;TYPE:Outer wall
@@ -49,17 +49,17 @@ def test_parse(tmp_path):
     p.write_text(GCODE)
     lay, segs, kinds, tools, colours = read(layers.parse(p))
     assert colours == ["ffffff", "e5484d"]
-    # Zwei Schichten; die leere am Ende (nur End-G-Code) fällt weg
+    # Two layers; the empty one at the end (only end G-code) is dropped
     assert [round(z, 2) for z, _ in lay] == [0.2, 0.4]
-    # Gerade Fortsetzung X10→X20→X30 wird eine Strecke, dann nach oben
+    # straight continuation X10→X20→X30 becomes one segment, then upwards
     assert segs[0] == (10, 10, 30, 10) and segs[1] == (30, 10, 30, 20)
-    # Rückzug (E negativ) und G0 erzeugen nichts; Füllung beginnt bei 60/50
+    # retraction (negative E) and G0 produce nothing; infill starts at 60/50
     assert segs[2] == (60, 50, 60, 60)
     assert kinds[:3] == [0, 0, 3]
-    # Bogen G2 mit T2: mehrere Stücke, endet genau bei 70/60
+    # arc G2 with T2: several pieces, ends exactly at 70/60
     arc = [s for s, t in zip(segs, tools) if t == 2]
     assert len(arc) >= 2 and arc[-1][2:] == (70, 60)
-    # Zweite Schicht: Bambu-Markierung, Brücke, Werkzeug aus M620; Custom gehört nicht dazu
+    # second layer: Bambu marker, bridge, tool from M620; Custom doesn't belong to it
     second = lay[1][1]
     assert segs[second:] == [(70, 60, 80, 60)]
     assert kinds[second] == layers.TYPES.index("Bridge") and tools[second] == 3

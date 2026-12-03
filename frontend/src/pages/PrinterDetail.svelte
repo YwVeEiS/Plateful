@@ -1,6 +1,6 @@
 <script>
-  // Drucker-Detail: Kamera groß, Zustand, Steuerung (Licht, Tempo, Temperaturen, Lüfter, Filament),
-  // „Experte“ mit Achsen, Konsole und Makros, dazu der Verlauf.
+  // Printer detail: large camera, state, controls (light, speed, temperatures, fans, filament),
+  // "Expert" with axes, console and macros, plus the history.
   import Page from '../components/Page.svelte';
   import Camera from '../components/Camera.svelte';
   import PrinterCard from '../components/PrinterCard.svelte';
@@ -41,7 +41,7 @@
 
   let cam = $state(null);
   let showLapses = $state(false);
-  let assignFor = $state(null); // Werkzeug, dem eine Spule zugeordnet wird
+  let assignFor = $state(null); // tool a spool is being assigned to
   let assigning = $state(false);
 
   loadSpools();
@@ -128,7 +128,7 @@
         ],
   );
 
-  // Lüfter: erst beim Loslassen senden
+  // fans: send only on release
   const fanNames = $derived(Object.keys(s.fans ?? {}));
   function fanLabel(n) {
     const k = `detail.fan_${n}`;
@@ -136,7 +136,7 @@
     return v === k ? n.replace(/_/g, ' ') : v;
   }
 
-  // Konsole und Makros (nur Klipper liefert Ausgaben)
+  // console and macros (only Klipper returns output)
   async function loadConsole() {
     try {
       lines = (await get(`/printers/${printerId}/console`)).lines.slice(-120);
@@ -228,7 +228,7 @@
 
       <div class="right">
         {#if online && !busy && canControl}
-          <!-- Achsen verfahren: immer offen, ganz oben; während eines Drucks ausgeblendet -->
+          <!-- Move axes: always open, at the very top; hidden during a print -->
           <List header={t('detail.axes')}>
             <div class="pad axes">
               <div class="jog">
@@ -460,7 +460,7 @@
       top: 64px;
     }
   }
-  /* Ultrawide: rechte Seite in zwei Spalten */
+  /* ultrawide: right side in two columns */
   @media (min-width: 1900px) {
     .layout {
       grid-template-columns: minmax(0, 1fr) minmax(780px, 960px);

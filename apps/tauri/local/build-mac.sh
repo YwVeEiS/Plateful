@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Baut die Mac-App mit lokalem Modus: Backend (PyInstaller) und WebApp kommen in die App (ca. 50 MB).
-# Snapmaker Orca lädt die App beim ersten Start des lokalen Modus selbst (src-tauri/src/orca.rs).
+# Builds the Mac app with local mode: backend (PyInstaller) and web app go into the app (about 50 MB).
+# The app downloads Snapmaker Orca itself the first time local mode starts (src-tauri/src/orca.rs).
 # Aufruf: apps/tauri/local/build-mac.sh
 #   ORCA_BUNDLE=1   Orca fest einbauen (offline nutzbar, App ca. 530 MB)
-#   ORCA_APP=/Pfad/zu/Snapmaker\ Orca.app   (für ORCA_BUNDLE, Standard: /Applications/Snapmaker Orca.app, Version 2.4.1)
+#   ORCA_APP=/path/to/Snapmaker\ Orca.app   (for ORCA_BUNDLE, default: /Applications/Snapmaker Orca.app, version 2.4.1)
 #   PLATEFUL_APP_ID=org.example.plateful   eigene Bundle-Kennung (Standard: identifier in tauri.conf.json)
-# Ergebnis: apps/tauri/src-tauri/target/release/bundle/macos/Plateful.app
-# Nur die schlanke App ohne lokalen Modus: cd apps/tauri && npx tauri build --bundles app
+# Result: apps/tauri/src-tauri/target/release/bundle/macos/Plateful.app
+# Only the slim app without local mode: cd apps/tauri && npx tauri build --bundles app
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../../.." && pwd)"
@@ -18,18 +18,18 @@ PY="${PYTHON:-python3.13}"
 step() { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
 
 if [ "${ORCA_BUNDLE:-0}" = 1 ] && [ ! -x "$ORCA_APP/Contents/MacOS/Snapmaker_Orca" ]; then
-  echo "Snapmaker Orca nicht gefunden: $ORCA_APP" >&2; exit 1
+  echo "Snapmaker Orca not found: $ORCA_APP" >&2; exit 1
 fi
 rm -rf "$DIST" && mkdir -p "$DIST"
 
-step "WebApp bauen"
-# dieselbe Version, die die App dem Backend mitgibt (PLATEFUL_VERSION = Version aus Cargo.toml, local.rs);
-# ohne sie zeigt die WebApp „dev“ und vergleicht ihre Version nicht mit der des Backends
+step "Build the web app"
+# the same version the app passes to the backend (PLATEFUL_VERSION = version from Cargo.toml, local.rs);
+# without it the web app shows "dev" and doesn't compare its version with the backend's
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' "$HERE/../src-tauri/Cargo.toml" | head -1)
 (cd "$ROOT/frontend" && VITE_APP_VERSION="$VERSION" npm run build >/dev/null)
 cp -R "$ROOT/frontend/dist" "$DIST/web"
 
-step "Backend packen (PyInstaller)"
+step "Pack the backend (PyInstaller)"
 if [ ! -x "$VENV/bin/python" ]; then
   "$PY" -m venv "$VENV"
 fi
@@ -44,14 +44,14 @@ fi
 mv "$HERE/build/dist/plateful-server" "$DIST/server"
 
 if [ "${ORCA_BUNDLE:-0}" = 1 ]; then
-  step "Snapmaker Orca einbauen"
+  step "Bundle Snapmaker Orca"
   mkdir -p "$DIST/orca"
   ditto "$ORCA_APP" "$DIST/orca/Snapmaker Orca.app"
 fi
 
-step "App bauen"
+step "Build the app"
 ID_CONF=()
 [ -n "${PLATEFUL_APP_ID:-}" ] && ID_CONF=(--config "{\"identifier\":\"$PLATEFUL_APP_ID\"}")
 cd "$HERE/.." && npx tauri build --bundles app --config src-tauri/tauri.local.conf.json "${ID_CONF[@]}"
 echo
-echo "Fertig: $HERE/../src-tauri/target/release/bundle/macos/Plateful.app"
+echo "Done: $HERE/../src-tauri/target/release/bundle/macos/Plateful.app"

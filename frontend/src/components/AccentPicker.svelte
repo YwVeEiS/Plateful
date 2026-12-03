@@ -1,12 +1,12 @@
 <script>
-  // Farbtupfer zur Auswahl der Akzentfarbe. allowDefault: erster Tupfer = „wie die Installation“.
+  // Colour dots to pick the accent colour. allowDefault: first dot = "like the installation".
   import Icon from './Icon.svelte';
   import { ACCENTS } from '../lib/session.svelte.js';
   import { t } from '../lib/i18n.svelte.js';
 
   let { value = $bindable(''), allowDefault = false, defaultAccent = 'blue', onchange } = $props();
 
-  // feste Farbwerte für die Tupfer (unabhängig von der gerade aktiven Akzentfarbe)
+  // fixed colour values for the dots (independent of the currently active accent colour)
   const SWATCH = {
     blue: '#007aff',
     indigo: '#5856d6',

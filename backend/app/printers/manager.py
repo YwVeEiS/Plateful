@@ -1,5 +1,5 @@
-"""Hält je Drucker eine Verbindung (Adapter), verteilt den Zustand über den Live-Kanal
-und meldet Zustandswechsel an die Warteschlange."""
+"""Holds one connection (adapter) per printer, spreads the state over the live channel
+and reports state changes to the queue."""
 from __future__ import annotations
 
 import asyncio
@@ -34,8 +34,8 @@ class Manager:
         self._last_sent: dict[int, float] = {}
         self._pending: set[int] = set()
         self.listeners: list = []   # async fn(printer_id, old_state, new_state)
-        self.tool_listeners: list = []  # async fn(printer_id, tools), wenn sich Spulen ändern
-        self.spool_links: dict[int, dict[int, int]] = {}  # Drucker → Werkzeug → Spoolman-Spule (von spools.py)
+        self.tool_listeners: list = []  # async fn(printer_id, tools), when spools change
+        self.spool_links: dict[int, dict[int, int]] = {}  # printer → tool → Spoolman spool (from spools.py)
         self._prev: dict[int, dict] = {}
         self._tool_sig: dict[int, tuple] = {}
 
@@ -64,10 +64,10 @@ class Manager:
         try:
             await a.start()
         except Exception:  # noqa: BLE001
-            log.exception("Drucker %s startet nicht", row["id"])
+            log.exception("Printer %s doesn't start", row["id"])
 
     async def reload(self, printer_id: int) -> None:
-        """Nach Anlegen/Ändern/Löschen: Verbindung neu aufbauen."""
+        """After add/change/delete: rebuild the connection."""
         old = self.adapters.pop(printer_id, None)
         if old:
             await old.stop()
@@ -86,7 +86,7 @@ class Manager:
         if printer_id in self.rows:
             self.rows[printer_id]["settings"] = settings
 
-    # --- Zustand nach außen ------------------------------------------------------------
+    # --- State to the outside ------------------------------------------------------------
     def public(self, printer_id: int) -> dict | None:
         row = self.rows.get(printer_id)
         if not row:
@@ -95,7 +95,7 @@ class Manager:
         state = dict(a.state) if a else {}
         links = self.spool_links.get(printer_id) or {}
         if links and state.get("tools"):
-            # Spule je Werkzeug: beim U1 meldet der Drucker sie selbst, sonst die Zuordnung aus spools.py
+            # spool per tool: on the U1 the printer reports it itself, otherwise the assignment from spools.py
             state["tools"] = [{**t, "spool_id": t.get("spool_id") or links.get(t["index"])} for t in state["tools"]]
         settings = row.get("settings") or {}
         plate_clear = True
@@ -111,7 +111,7 @@ class Manager:
         }
 
     def cameras(self, printer_id: int) -> list[dict]:
-        """Kameras des Druckers: eingebaute („main“) und zusätzliche aus den Einstellungen."""
+        """Cameras of the printer: built-in ("main") and additional ones from the settings."""
         out = []
         a = self.adapters.get(printer_id)
         if a and a.camera():
@@ -146,7 +146,7 @@ class Manager:
                     try:
                         await fn(printer_id, prev, cur)
                     except Exception:  # noqa: BLE001
-                        log.exception("Warteschlange: Fehler bei Zustandswechsel")
+                        log.exception("Queue: error on state change")
             self._prev[printer_id] = dict(cur)
             sig = tuple((t.get("type"), t.get("color"), t.get("uuid"), t.get("card_uid"), t.get("spool_id"),
                          t.get("remain")) for t in cur.get("tools") or [])
@@ -156,8 +156,8 @@ class Manager:
                     try:
                         await fn(printer_id, cur.get("tools") or [])
                     except Exception:  # noqa: BLE001
-                        log.exception("Spulen: Fehler bei Werkzeugwechsel")
-        # gedrosselt senden (Temperaturen ändern sich ständig)
+                        log.exception("Spools: error on tool change")
+        # send throttled (temperatures change all the time)
         now = time.monotonic()
         wait = BROADCAST_EVERY - (now - self._last_sent.get(printer_id, 0))
         if wait > 0:

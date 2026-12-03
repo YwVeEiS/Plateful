@@ -51,12 +51,12 @@
   let printerId = $state(null);
   let useCreator = $state(true);
   let plate = $state(1);
-  let morePlates = $state([]); // weitere Platten, gesliced im selben Lauf und nacheinander gedruckt
-  let group = $state([]); // [{id, plate}] des letzten Slice-Auftrags
+  let morePlates = $state([]); // further plates, sliced in the same run and printed one after another
+  let group = $state([]); // [{id, plate}] of the last slice job
   let mapping = $state([]);
   let basic = $state(loadBasic());
   let advancedOn = $state(loadFlag('plateful-advanced-on'));
-  let advanced = $state({}); // nur geänderte Orca-Werte, gelten für diesen Druck
+  let advanced = $state({}); // only changed Orca values, apply to this print
   let plateType = $state(null);
   let options = $state({ bed_level: true, flow_cali: false, timelapse: false });
   let showOptions = $state(false);
@@ -67,19 +67,19 @@
   let viewerSettled = $state(false);
   let view = $state('model'); // model | layers
   let editing = $state(false); // Bearbeiten in 3D
-  let edit = $state(null); // [{src, m}] oder null (unverändert)
-  let extraEdits = $state([]); // viele Kopien: Bearbeitung je weiterer Platte (gilt nur mit edit)
+  let edit = $state(null); // [{src, m}] or null (unchanged)
+  let extraEdits = $state([]); // many copies: edit per further plate (only applies with edit)
   let editInfo = $state({});
   let editOutside = $state(false);
   let canEdit = $state(false);
   let painting = $state(false); // Malen (M5)
-  let paint = $state.raw(null); // [{key, n, color?, supports?, seam?}] (Uint8Array je Dreieck, 255 = unverändert, 254 = Baum in trees)
+  let paint = $state.raw(null); // [{key, n, color?, supports?, seam?}] (Uint8Array per triangle, 255 = unchanged, 254 = tree in trees)
   let paintVersion = $state(0);
   let paintUndo = $state(false);
   let canPaint = $state(false);
-  let reserve = null; // {n, tool}: Farbe, die beim ersten Strich als neues Filament angelegt wird
-  let picking = $state(null); // Index des Filaments, dessen Spule gewählt wird
-  // eigene Profile (Mehr → Profile): Prozess statt Qualität, Filament je Modell-Filament (null = passend zur Spule)
+  let reserve = null; // {n, tool}: colour that is added as a new filament on the first stroke
+  let picking = $state(null); // index of the filament whose spool is being chosen
+  // own profiles (More → Profiles): process instead of quality, filament per model filament (null = matching the spool)
   let ownProfiles = $state([]);
   let processProfile = $state(null);
   let filProfiles = $state([]);
@@ -95,15 +95,15 @@
   const processProfileId = $derived(typeof processProfile === 'number' ? processProfile : null);
   const processName = $derived(isSys(processProfile) ? processProfile.slice(4) : null);
   let sending = $state('');
-  let plateAsk = $state(null); // Aktion, die nach „Platte frei“ ausgeführt wird
+  let plateAsk = $state(null); // action run after "Plate is clear"
 
   const analysis = $derived(file?.analysis ?? {});
   const baseFilaments = $derived(analysis.filaments?.length ? analysis.filaments : [{ color: null, type: null }]);
-  // gemalte Farben über die der Datei hinaus (M5)
+  // painted colours beyond the file's (M5)
   let extraFilaments = $state([]);
-  let partsKey = $state(''); // Teile und Höhenbereiche (lib/parts.js), '' = keine
-  let partsMax = 0; // höchste Filament-Nummer in Teilen
-  // Mischfarben (Color Mixing): [{a, b, ratio}], baseFil '' oder 'm1' … = ganzes Modell in dieser Mischung
+  let partsKey = $state(''); // parts and height ranges (lib/parts.js), '' = none
+  let partsMax = 0; // highest filament number in parts
+  // mixed colours (Color Mixing): [{a, b, ratio}], baseFil '' or 'm1' … = whole model in this mix
   let mixes = $state([]);
   let baseFil = $state('');
   const filaments = $derived([...baseFilaments, ...extraFilaments]);
@@ -132,22 +132,22 @@
   const plates = $derived(analysis.plates ?? []);
   const printer = $derived(printerId ? printerById(printerId) : null);
   const model = $derived(printer ? store.catalog?.models?.[printer.model] : null);
-  // Druckbett des gewählten Druckers (mm); die 3D-Ansicht wird bei einem Wechsel neu aufgebaut
+  // build plate of the chosen printer (mm); the 3D view is rebuilt on a change
   const bed = $derived(BED[printer?.model] ?? 256);
   const tools = $derived(usableTools(printer));
   const isBambu = $derived(printer?.protocol === 'bambu');
   // bed levelling and timelapse switches exist for Bambu and the U1; other Klipper printers start plainly
   const hasOptions = $derived(isBambu || printer?.model === 'snapmaker_u1');
   const creatorPossible = $derived(file?.ext === '.3mf' && !!analysis.creator_settings);
-  // in der App mit „Slicen auf diesem Gerät“: Server bereitet vor, Orca läuft hier (lib/device.js)
+  // in the app with "Slice on this device": the server prepares, Orca runs here (lib/device.js)
   const onDevice = !!deviceSlicer();
   $effect(() => {
     for (const s of [slice, ...groupSlices.map((g) => g.s)]) {
       if (s?.status === 'device') sliceOnDevice(s.id);
     }
   });
-  // Einstellungen für einen anderen Drucker (z. B. P2S-Projekt auf dem U1): standardmäßig die eigenen nehmen;
-  // „Aus der Datei“ übernimmt dann nur die Form-Einstellungen (Backend: catalog.DESIGN_KEYS)
+  // settings for another printer (e.g. a P2S project on the U1): take our own by default;
+  // "From the file" then only takes the shape settings (backend: catalog.DESIGN_KEYS)
   const creatorForeign = $derived(creatorPossible && !!printer && !samePrinter(printer.model, analysis.creator_printer));
   $effect(() => {
     const f = creatorForeign;
@@ -157,7 +157,7 @@
   const result = $derived(slice?.status === 'done' ? slice.result : null);
   const used = $derived(result?.used_filaments ?? null);
 
-  // geschätzte Filamentkosten (Spulenpreis aus Spoolman, sonst Standardpreis) und Spulen, die knapp werden
+  // estimated filament cost (spool price from Spoolman, otherwise the default price) and spools running low
   let cost = $state(null);
   $effect(() => {
     const id = result ? sliceId : null;
@@ -168,7 +168,7 @@
   const short = $derived(cost?.short ?? []);
   const groupSlices = $derived(group.length > 1 ? group.map((g) => ({ ...g, s: store.slices[g.id] })) : []);
   const groupDone = $derived(groupSlices.length > 0 && groupSlices.every((g) => g.s?.status === 'done'));
-  // mit mehreren Platten erst senden, wenn alle fertig sind
+  // with several plates only send when all are done
   const ready = $derived(!!result && !stale && (group.length < 2 || groupDone));
   const groupTotal = $derived(
     groupDone
@@ -207,7 +207,7 @@
     }
   }
 
-  // Datei laden
+  // load the file
   $effect(() => {
     get(`/files/${fileId}`)
       .then((f) => {
@@ -217,7 +217,7 @@
       .catch((e) => (loadError = e));
   });
 
-  // „Nochmal drucken“ aus der Bibliothek (#/print/<id>?from=<slice>): Einstellungen dieses Slice übernehmen
+  // "Print again" from the library (#/print/<id>?from=<slice>): take the settings of that slice
   const fromSlice = Number(route.query.from) || null;
   let prefill = $state(fromSlice ? 'pending' : null); // pending | ready | null
   let prefillParams = null;
@@ -264,7 +264,7 @@
     toast(t(p.edit || p.painted ? 'library.again_lost' : 'library.again_hint'), { ms: 3500 });
   });
 
-  // Drucker vorwählen: zuletzt benutzter, sonst ein freier, sonst der erste
+  // preselect a printer: the last used one, otherwise a free one, otherwise the first
   $effect(() => {
     if (printerId || !store.printers.length || prefill) return;
     let last = null;
@@ -302,13 +302,13 @@
     mapping = autoMapping(filaments, printer, shownIdx.length > 1);
   }
 
-  // Werkzeuge ändern sich (Spule gewechselt) oder Datei kommt an: neu zuordnen, wenn die Zuordnung nicht mehr passt
+  // tools change (spool swapped) or the file arrives: map again if the mapping no longer fits
   $effect(() => {
     if (!file || !printer) return;
     const valid = new Set(tools.map((x) => x.index));
     if (mapping.some((m) => tools.length && !valid.has(m))) remap();
     else if (mapping.length !== filaments.length) {
-      // gemalte Farben dazu/weg: vorhandene Zuordnung behalten
+      // painted colours added/removed: keep the existing mapping
       if (mapping.length && mapping.length < filaments.length) {
         mapping = [...mapping, ...autoMapping(filaments, printer, shownIdx.length > 1).slice(mapping.length)];
       } else if (mapping.length > filaments.length && filaments.length) mapping = mapping.slice(0, filaments.length);
@@ -316,7 +316,7 @@
     }
   });
 
-  // Viewer: erst ein Bild machen, dann slicen (für das Vorschaubild auf dem Drucker)
+  // viewer: take an image first, then slice (for the preview image on the printer)
   function snapshotWanted() {
     return file && (file.ext !== '.3mf' || !thumbUrl || !!edit);
   }
@@ -340,7 +340,7 @@
 
   function showPlate(idx) {
     if (morePlates.includes(idx)) {
-      // gleiche Auswahl, nur eine andere Platte ansehen: vorhandenes Ergebnis zeigen, nicht neu slicen
+      // same choice, only viewing another plate: show the existing result, don't slice again
       morePlates = [...morePlates.filter((x) => x !== idx), plate].sort((a, b) => a - b);
       const g = group.find((x) => x.plate === idx);
       if (g) sliceId = g.id;
@@ -348,7 +348,7 @@
     plate = idx;
   }
 
-  // Malen: Filament-Nummer für ein Werkzeug (neue Farbe erst beim ersten Strich anlegen)
+  // painting: filament number for a tool (add a new colour only on the first stroke)
   function colorOf(idx) {
     const i = mapping.indexOf(idx);
     if (i >= 0) return i + 1;
@@ -372,7 +372,7 @@
 
   function stopPainting() {
     painting = false;
-    // nicht (mehr) benutzte neue Farben am Ende wieder entfernen
+    // remove new colours that are no longer used at the end
     const used = viewer?.paintAct('usedColors') ?? 1;
     const keep = Math.max(0, Math.max(used, partsMax) - baseFilaments.length);
     if (extraFilaments.length > keep) {
@@ -397,7 +397,7 @@
     );
   }
 
-  // Teile in weiteren Filamenten: Filamente bis zur Nummer anlegen (Werkzeuge des Druckers der Reihe nach)
+  // parts in further filaments: add filaments up to that number (the printer's tools in order)
   function growFor(n) {
     while (filaments.length < Math.min(n, 16)) {
       const tl = tools[filaments.length] ?? tools[tools.length - 1];
@@ -406,14 +406,14 @@
     }
   }
 
-  // höchste Filament-Nummer, die eine Mischfarbe braucht
+  // highest filament number a mixed colour needs
   function mixNeed() {
     return Math.max(0, ...mixes.flatMap((m) => [m.a, m.b]));
   }
-  // nur Mischungen aus vorhandenen Filamenten schicken
+  // only send mixes of existing filaments
   const validMixes = $derived(mixes.filter((m) => m.a !== m.b && m.a <= filaments.length && m.b <= filaments.length));
-  // Farben, die die gewählten Platten wirklich nutzen. 3MF-Projekte listen oft alle Filamente des Projekts bzw. AMS,
-  // auch wenn das Objekt einfarbig ist. Unbekannt (bemalt, keine Angabe) oder selbst gemalt: alle zeigen.
+  // colours the chosen plates really use. 3MF projects often list all filaments of the project or AMS,
+  // even if the object is single-colour. Unknown (painted, no info) or painted here: show all.
   const shownIdx = $derived.by(() => {
     const all = filaments.map((_, i) => i);
     if (paint) return all;
@@ -432,8 +432,8 @@
     const out = all.filter((i) => set.has(i));
     return out.length ? out : all;
   });
-  // ausgeblendete Filamente laufen mit dem ersten sichtbaren (Orca braucht für jedes ein Profil);
-  // wird eines sichtbar (Mischfarbe, Teil), bekommt es ein eigenes Werkzeug, möglichst ein noch freies
+  // hidden filaments run with the first visible one (Orca needs a profile for each);
+  // if one becomes visible (mixed colour, part), it gets a tool of its own, a free one if possible
   let prevShown = null;
   $effect(() => {
     const s = shownIdx;
@@ -466,7 +466,7 @@
       const before = partsMax;
       partsMax = e.partsMax || 0;
       growFor(partsMax);
-      // weniger Filamente in Teilen und nichts gemalt: überzählige wieder entfernen
+      // fewer filaments in parts and nothing painted: remove the extra ones again
       if (partsMax < before && !paint) {
         const keep = Math.max(0, Math.max(partsMax, mixNeed()) - baseFilaments.length);
         if (extraFilaments.length > keep) {
@@ -482,7 +482,7 @@
     if (e.info) editInfo = e.info;
   }
 
-  // andere Platte: Bearbeitung gilt nicht mehr
+  // another plate: the edit no longer applies
   let editPlate = 1;
   $effect(() => {
     if (plate !== editPlate) {
@@ -540,7 +540,7 @@
         plate_type: plateType,
         mapping,
         thumbnail: snapshotWanted() ? viewer?.snapshot(300) : null,
-        // gemalt, aber nicht verschoben: aktuelle Lage mitschicken (Plateful schreibt dann selbst die 3MF)
+        // painted but not moved: send the current placement too (Plateful then writes the 3MF itself)
         edit: edit ?? (paintData || partsData || base ? viewer?.currentEdit() : null),
         paint: paintData,
         parts: partsData,
@@ -556,7 +556,7 @@
       }
       group = s.group ?? [];
       sliceId = s.id;
-      // falls die Live-Meldung vor der Antwort kam
+      // in case the live message came before the answer
       if (s.status !== 'done') {
         setTimeout(() => refreshSlice(s.id), 1500);
         for (const g of group.slice(1)) setTimeout(() => refreshSlice(g.id, true), 2500);
@@ -593,7 +593,7 @@
     return '';
   }
 
-  // Schneiden: im Browser teilen, als neue 3MF in die Bibliothek, dann mit der neuen Datei weiter
+  // cut: split in the browser, put it into the library as a new 3MF, then go on with the new file
   let cutting = $state(false);
   async function doCut({ z, keep }) {
     if (cutting || !viewer) return;
@@ -652,8 +652,8 @@
       const opts = isBambu ? options : { bed_level: options.bed_level, timelapse: options.timelapse };
       const job = await post('/jobs', { slice_id: sliceId, action, plate_confirmed: plateConfirmed, options: opts });
       upsertJob(job);
-      // weitere Platten: nacheinander über die Warteschlange
-      const rest = groupDone ? group.slice(1) : []; // bei vielen Kopien kann derselbe Slice mehrfach vorkommen
+      // further plates: one after another through the queue
+      const rest = groupDone ? group.slice(1) : []; // with many copies the same slice can appear more than once
       for (const g of rest) {
         upsertJob(await post('/jobs', { slice_id: g.id, action: action === 'upload' ? 'upload' : 'queue', options: opts }));
       }
@@ -1065,7 +1065,7 @@
       align-items: start;
     }
   }
-  /* breite Fenster: Modell groß, Einstellungen rechts in fester Breite */
+  /* wide windows: model large, settings on the right with a fixed width */
   @media (min-width: 1300px) {
     .layout {
       grid-template-columns: minmax(0, 1fr) minmax(380px, 460px);
@@ -1075,7 +1075,7 @@
       max-height: 72dvh;
     }
   }
-  /* Ultrawide: Einstellungen in zwei bzw. drei Spalten nebeneinander statt einer langen Liste */
+  /* ultrawide: settings in two or three columns side by side instead of one long list */
   @media (min-width: 1900px) {
     .layout {
       grid-template-columns: minmax(0, 1fr) minmax(780px, 940px);
@@ -1090,7 +1090,7 @@
     .left :global(.view) {
       max-height: 80dvh;
     }
-    /* Druckknöpfe unter den Einstellungen statt über die ganze Breite */
+    /* print buttons below the settings instead of across the whole width */
     .go {
       max-width: 940px;
       margin-left: auto;
@@ -1112,7 +1112,7 @@
       position: sticky;
       top: 64px;
     }
-    /* beim Bearbeiten ist das Panel höher als der Bildschirm */
+    /* while editing the panel is taller than the screen */
     .left.editing {
       position: static;
     }
@@ -1157,7 +1157,7 @@
   .done:disabled {
     opacity: 0.45;
   }
-  /* bleibt eingehängt: snapshot() braucht das Modell für das Vorschaubild */
+  /* stays mounted: snapshot() needs the model for the preview image */
   .modelwrap.hidden {
     position: absolute;
     width: 1px;

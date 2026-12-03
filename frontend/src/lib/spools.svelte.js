@@ -1,4 +1,4 @@
-// Spulen aus Spoolman (über das Backend). Lädt bei Bedarf und frisch, wenn der Server „spools“ meldet.
+// Spools from Spoolman (through the backend). Loads when needed and fresh when the server reports "spools".
 import { get } from './api.js';
 import { onLive } from './live.svelte.js';
 

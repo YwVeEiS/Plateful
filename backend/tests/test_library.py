@@ -1,11 +1,11 @@
-"""Bibliothek: Liste mit Suche/Sortierung, zuletzt gedruckt, Umbenennen, Löschen."""
+"""Library: list with search/sorting, last printed, rename, delete."""
 import struct
 
 from app import config, db
 
 
 def _stl(size=10.0) -> bytes:
-    # Tetraeder als Binär-STL
+    # tetrahedron as a binary STL
     p = [(0, 0, 0), (size, 0, 0), (0, size, 0), (0, 0, size)]
     faces = [(0, 2, 1), (0, 1, 3), (0, 3, 2), (1, 2, 3)]
     out = b"\0" * 80 + struct.pack("<I", len(faces))
@@ -46,7 +46,7 @@ def test_list_search_sort(client, admin):
     assert names(sort="name") == ["Becher.stl", "Haken_100%.stl", "Zahnrad.stl"]
     assert names(q="haken") == ["Haken_100%.stl"]
     assert names(q="100%") == ["Haken_100%.stl"]
-    assert names(q="_") == ["Haken_100%.stl"]  # _ ist kein Platzhalter
+    assert names(q="_") == ["Haken_100%.stl"]  # _ is not a wildcard
     sid = _slice_and_job(a["id"], "done")
     files = client.get("/api/files").json()["files"]
     assert files[0]["name"] == "Becher.stl"  # zuletzt gedruckt zuerst
@@ -81,6 +81,6 @@ def test_delete_keeps_history(client, admin):
     conn = db.connect()
     assert conn.execute("SELECT COUNT(*) FROM jobs").fetchone()[0] == 1
     conn.close()
-    # dieselbe Datei neu hochladen legt einen neuen Eintrag an
+    # uploading the same file again creates a new entry
     g = _upload(client, "weg.stl")
     assert g["id"] != f["id"]

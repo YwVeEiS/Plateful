@@ -1,11 +1,11 @@
-"""glibc für Android-Apps: set_robust_list und rseq liefern sofort ENOSYS.
+"""glibc for Android apps: set_robust_list and rseq return ENOSYS right away.
 
-Android beschränkt die Systemaufrufe von Apps per Seccomp. Diese beiden fehlen in der Liste (Bionic nutzt sie
-nicht), und ein Aufruf beendet den Prozess mit SIGSYS („Bad system call“). glibc ruft beide bei jedem Programm-
-und Thread-Start auf, kommt aber mit ENOSYS zurecht (dann eben ohne Robust-Mutex-Liste bzw. ohne rseq).
-Gepatcht wird jeweils der Befehl `svc #0`, vor dem x8 mit der Nummer des Aufrufs geladen wird: aus dem Aufruf wird
-`movn x0, #37`, also x0 = -38 = -ENOSYS. Betrifft ld-linux-aarch64.so.1 und libc.so.6 (aarch64).
-Aufruf: python3 patch_glibc.py <Datei> … (ändert die Dateien, meldet die Stellen; ohne Treffer Fehler)
+Android restricts the system calls of apps with seccomp. These two are missing from the list (Bionic doesn't use
+them), and calling one kills the process with SIGSYS ("Bad system call"). glibc calls both at every program
+and thread start, but copes with ENOSYS (then without the robust mutex list or without rseq).
+The patch hits each `svc #0` before which x8 is loaded with the number of the call: the call becomes
+`movn x0, #37`, so x0 = -38 = -ENOSYS. Affects ld-linux-aarch64.so.1 and libc.so.6 (aarch64).
+Usage: python3 patch_glibc.py <file> … (changes the files, reports the places; error if nothing matched)
 """
 import struct
 import sys
@@ -21,7 +21,7 @@ def patch(path: str) -> int:
     for off in range(0, len(b) - 3, 4):
         if struct.unpack_from("<I", b, off)[0] != SVC:
             continue
-        # rückwärts den letzten Befehl suchen, der x8/w8 schreibt
+        # search backwards for the last instruction that writes x8/w8
         for k in range(1, 9):
             o = off - 4 * k
             if o < 0:
@@ -43,4 +43,4 @@ def patch(path: str) -> int:
 if __name__ == "__main__":
     for p in sys.argv[1:]:
         if patch(p) < 2:
-            sys.exit(f"{p}: set_robust_list/rseq nicht gefunden")
+            sys.exit(f"{p}: set_robust_list/rseq not found")

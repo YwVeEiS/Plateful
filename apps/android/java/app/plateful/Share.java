@@ -25,11 +25,11 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * „Teilen“ und „Öffnen mit“ an Plateful: Text mit Link (MakerWorld, Printables …) geht an „Öffnen per Link“
- * der WebApp, Dateien (3MF, STL, OBJ, ZIP) lädt die App mit der Anmeldung der WebView in die Bibliothek hoch.
+ * "Share" and "Open with" to Plateful: text with a link (MakerWorld, Printables …) goes to "Open from link"
+ * of the web app, files (3MF, STL, OBJ, ZIP) are uploaded to the library by the app with the WebView's sign-in.
  */
 final class Share {
-    /** Geteilte Datei, schon in den Cache kopiert (die Leseerlaubnis für content:// gilt nicht ewig) */
+    /** Shared file, already copied to the cache (the read permission for content:// doesn't last forever) */
     static final class Item {
         final File file;
         final String name;
@@ -49,12 +49,12 @@ final class Share {
     private Share() {
     }
 
-    /** Geteilte bzw. geöffnete Dateien (SEND, SEND_MULTIPLE, VIEW mit content://) */
+    /** Shared or opened files (SEND, SEND_MULTIPLE, VIEW with content://) */
     @SuppressWarnings("deprecation")
     static List<Uri> uris(Intent intent) {
         List<Uri> out = new ArrayList<>();
         if (intent == null || intent.getAction() == null) return out;
-        // Text mit Link: Viele Apps hängen dazu ein Vorschaubild an (EXTRA_STREAM/ClipData), das ist kein Modell
+        // text with a link: many apps attach a preview image (EXTRA_STREAM/ClipData), that's not a model
         String type = intent.getType() == null ? "" : intent.getType().toLowerCase(Locale.ROOT);
         if (Intent.ACTION_SEND.equals(intent.getAction()) && type.startsWith("text/") && text(intent) != null) return out;
         switch (intent.getAction()) {
@@ -84,7 +84,7 @@ final class Share {
         return out;
     }
 
-    /** Geteilter Text (oft „Titel https://…“), sonst null */
+    /** Shared text (often "Title https://…"), otherwise null */
     static String text(Intent intent) {
         if (intent == null || !Intent.ACTION_SEND.equals(intent.getAction())) return null;
         CharSequence t = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
@@ -92,7 +92,7 @@ final class Share {
         return t.toString().trim();
     }
 
-    /** Datei in den Cache kopieren; Name aus dem Anbieter, Endung notfalls aus dem MIME-Typ */
+    /** Copy a file to the cache; name from the provider, extension from the MIME type if needed */
     static Item copy(Context c, Uri uri) throws IOException, Failed {
         String name = displayName(c, uri);
         String ext = ext(name);
@@ -106,7 +106,7 @@ final class Share {
         File f = new File(dir, System.nanoTime() + ext);
         try (InputStream in = c.getContentResolver().openInputStream(uri);
              OutputStream out = new FileOutputStream(f)) {
-            if (in == null) throw new IOException("kein Inhalt");
+            if (in == null) throw new IOException("no content");
             byte[] buf = new byte[1 << 16];
             int n;
             while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
@@ -122,7 +122,7 @@ final class Share {
         try (Cursor cur = c.getContentResolver().query(uri, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
             if (cur != null && cur.moveToFirst() && !cur.isNull(0)) name = cur.getString(0);
         } catch (RuntimeException e) {
-            // manche Anbieter kennen keine Spalten
+            // some providers know no columns
         }
         if (name == null || name.trim().isEmpty()) name = uri.getLastPathSegment();
         if (name == null || name.trim().isEmpty()) name = "modell";
@@ -159,8 +159,8 @@ final class Share {
     }
 
     /**
-     * Hochladen wie die WebApp (POST /api/files, ZIP an /api/import/upload) mit ihren Cookies.
-     * Ergebnis: Datei-ID; 0 bei einer ZIP mit mehreren Modellen (Auswahl geht nur in der WebApp).
+     * Upload like the web app (POST /api/files, ZIP to /api/import/upload) with its cookies.
+     * Result: file id; 0 for a ZIP with several models (choosing only works in the web app).
      */
     static long upload(String base, String cookie, String agent, Item it) throws IOException, Failed {
         boolean zip = it.name.toLowerCase(Locale.ROOT).endsWith(".zip");
@@ -204,7 +204,7 @@ final class Share {
                     JSONObject d = new JSONObject(body).optJSONObject("detail");
                     if (d != null) detail = d.optString("code");
                 } catch (JSONException e) {
-                    // kein JSON
+                    // no JSON
                 }
                 if (detail.equals("file_type")) throw new Failed("Dateityp wird nicht unterstützt: " + it.name);
                 throw new Failed(it.name + ": Hochladen fehlgeschlagen (HTTP " + code

@@ -1,4 +1,4 @@
-"""Ergebnisse aus dem G-Code lesen und Vorschaubilder einsetzen."""
+"""Read results from the G-code and insert preview images."""
 from __future__ import annotations
 
 import base64
@@ -12,7 +12,7 @@ _TIME_RE = re.compile(r"(\d+)\s*([dhms])")
 
 
 def parse_duration(s: str) -> int:
-    """„1d 2h 3m 4s“ → Sekunden."""
+    """"1d 2h 3m 4s" → seconds."""
     mult = {"d": 86400, "h": 3600, "m": 60, "s": 1}
     return sum(int(n) * mult[u] for n, u in _TIME_RE.findall(s or ""))
 
@@ -28,7 +28,7 @@ def _floats(s: str) -> list[float]:
 
 
 def stats_from_text(head: str, tail: str) -> dict:
-    """Zeit, Gramm je Filament, Schichten aus Kopf- und Fußkommentaren des G-Codes (Orca)."""
+    """Time, grams per filament, layers from the header and footer comments of the G-code (Orca)."""
     st: dict = {}
     for line in (head + "\n" + tail).splitlines():
         if not line.startswith(";"):
@@ -41,7 +41,7 @@ def stats_from_text(head: str, tail: str) -> dict:
         if k == "estimated printing time (normal mode)":
             st["seconds"] = parse_duration(v)
         elif k == "model printing time" and "total estimated time:" in line:
-            # Bambu-Kopf: „; model printing time: 4m 31s; total estimated time: 10m 16s“
+            # Bambu header: "; model printing time: 4m 31s; total estimated time: 10m 16s"
             st.setdefault("seconds", parse_duration(line.split("total estimated time:")[1]))
         elif k == "filament used [g]":
             st["grams"] = _floats(v)
@@ -79,7 +79,7 @@ def stats_from_bytes(data: bytes) -> dict:
 
 
 def used_filaments(data: bytes, count: int) -> list[int]:
-    """Welche Filamente (0-basiert) der G-Code wirklich benutzt: aus den Gramm, sonst aus T-Befehlen."""
+    """Which filaments (0-based) the G-code really uses: from the grams, otherwise from T commands."""
     st = stats_from_bytes(data)
     grams = st.get("grams") or []
     used = [i for i, g in enumerate(grams[:count]) if g > 0]
@@ -93,7 +93,7 @@ def used_filaments(data: bytes, count: int) -> list[int]:
 
 def png_size(png: bytes) -> tuple[int, int]:
     if png[:8] != b"\x89PNG\r\n\x1a\n":
-        raise ValueError("kein PNG")
+        raise ValueError("not a PNG")
     return struct.unpack(">II", png[16:24])
 
 
@@ -107,7 +107,7 @@ def klipper_thumbnail_block(png: bytes) -> str:
 
 
 def insert_thumbnails(gcode: bytes, pngs: list[bytes]) -> bytes:
-    """Vorschaubilder (Moonraker/Klipper-Format) hinter den Kopfblock setzen. Vorhandene bleiben."""
+    """Put preview images (Moonraker/Klipper format) after the header block. Existing ones stay."""
     if not pngs or b"; thumbnail begin" in gcode[:400000]:
         return gcode
     block = "".join(klipper_thumbnail_block(p) for p in pngs).encode()
@@ -120,7 +120,7 @@ def insert_thumbnails(gcode: bytes, pngs: list[bytes]) -> bytes:
 
 
 def solid_png(w: int, h: int, rgb=(200, 200, 200)) -> bytes:
-    """Einfarbiges PNG (Rückfall, wenn die WebApp kein Bild geschickt hat)."""
+    """Single-colour PNG (fallback when the web app sent no image)."""
     raw = b"".join(b"\x00" + bytes(rgb) * w for _ in range(h))
 
     def chunk(t: bytes, d: bytes) -> bytes:
@@ -131,7 +131,7 @@ def solid_png(w: int, h: int, rgb=(200, 200, 200)) -> bytes:
 
 
 def rewrite_3mf(src: Path, dst: Path, replace: dict[str, bytes]) -> None:
-    """3MF kopieren und einzelne Einträge ersetzen oder ergänzen."""
+    """Copy a 3MF and replace or add single entries."""
     with zipfile.ZipFile(src) as zin, zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as zout:
         seen = set()
         for item in zin.infolist():

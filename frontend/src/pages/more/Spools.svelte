@@ -1,6 +1,6 @@
 <script>
-  // Spulen aus Spoolman: was im Drucker steckt, Vorrat, leere/archivierte. Antippen: Restmenge, Preis, Lagerort.
-  // Spulen mit Chip legt Plateful selbst an; bei U1-Karten fehlt die Restmenge, dann fragt die Seite danach.
+  // Spools from Spoolman: what's in the printer, stock, empty/archived. Tap: remaining amount, price, location.
+  // Plateful creates spools with a chip itself; U1 cards lack the remaining amount, then the page asks for it.
   import Page from '../../components/Page.svelte';
   import List from '../../components/List.svelte';
   import Row from '../../components/Row.svelte';
@@ -18,7 +18,7 @@
   loadSpools();
 
   let showOld = $state(false);
-  let open = $state(null); // Spule im Blatt
+  let open = $state(null); // spool in the sheet
   let rest = $state('');
   let price = $state('');
   let location = $state('');

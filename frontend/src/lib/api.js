@@ -1,5 +1,5 @@
-// Kleiner Wrapper um fetch für die JSON-API.
-// Fehler kommen vom Backend als {detail: {code, ...}} und werden in der Oberfläche übersetzt.
+// Small wrapper around fetch for the JSON API.
+// Errors come from the backend as {detail: {code, ...}} and are translated in the UI.
 export class ApiError extends Error {
   constructor(status, code, data) {
     super(code);

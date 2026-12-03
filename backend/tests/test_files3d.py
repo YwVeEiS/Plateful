@@ -54,5 +54,5 @@ def test_painted_and_ranges(tmp_path):
     ranges = '<objects><object id="2"><range min_z="0" max_z="5"><option opt_key="extruder">3</option></range></object></objects>'
     path = _project(tmp_path, {"1": ("1", []), "2": ("1", [])}, [["1"], ["2"]], painted={"1"}, ranges=ranges)
     a = files3d.analyze(path, "p.3mf")
-    assert "filaments" not in a["plates"][0]  # bemalt: unbekannt, alle zeigen
+    assert "filaments" not in a["plates"][0]  # painted: unknown, show all
     assert a["plates"][1]["filaments"] == [0, 2]

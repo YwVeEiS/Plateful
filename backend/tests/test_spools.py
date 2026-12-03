@@ -1,4 +1,4 @@
-"""Spulen: Spoolman wird im Speicher nachgebildet."""
+"""Spools: Spoolman is faked in memory."""
 import asyncio
 import json
 
@@ -114,7 +114,7 @@ def test_u1_card_links_channel(fake):
     assert manager.adapters[pid].linked == [(2, 1)]
     assert fake.vendor[0]["name"] == "Anycubic"
     listed = asyncio.run(_list())
-    assert listed[0]["needs_check"] is True  # U1-Karten melden keine Restmenge
+    assert listed[0]["needs_check"] is True  # U1 cards don't report a remaining amount
 
 
 async def _list():
@@ -131,7 +131,7 @@ def test_record_job_books_bambu(fake, client):
     tool2 = dict(BAMBU_TOOL, index=1, label="A2", uuid="99", color="#00FF00")
     pid = _printer("bambu", [BAMBU_TOOL, tool2])
     asyncio.run(spools.sync_printer(pid, [BAMBU_TOOL, tool2]))
-    fake.spool[0]["price"] = 30.0  # 30 € für 1000 g
+    fake.spool[0]["price"] = 30.0  # 30 € for 1000 g
     conn = db.connect()
     try:
         fid = conn.execute("INSERT INTO files(user_id, name, ext, size, sha256) VALUES (1, 'x.stl', '.stl', 1, 'x')"
@@ -144,7 +144,7 @@ def test_record_job_books_bambu(fake, client):
     finally:
         conn.close()
     asyncio.run(spools.record_job(jid, 1.0))
-    asyncio.run(spools.record_job(jid, 1.0))  # nicht doppelt
+    asyncio.run(spools.record_job(jid, 1.0))  # not twice
     assert fake.used == [(1, 10.0), (2, 4.0)]
     conn = db.connect()
     try:
@@ -169,7 +169,7 @@ def test_api_list_patch_assign(fake, client):
     assert data["configured"] and data["currency"] == "EUR"
     sp = data["spools"][0]
     assert sp["vendor"] == "Sunlu" and sp["material"] == "PETG" and sp["loaded"][0]["printer_id"] == pid
-    # andere Spule im Fach (andere Farbe) → Zuordnung gilt nicht mehr
+    # another spool in the slot (other colour) → the assignment no longer applies
     other = dict(tool, color="#000000")
     asyncio.run(spools.sync_printer(pid, [other]))
     assert manager.spool_links[pid] == {}

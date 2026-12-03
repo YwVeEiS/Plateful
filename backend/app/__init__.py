@@ -1,13 +1,13 @@
 import os
 from pathlib import Path
 
-# Optional eingebundener Code unter /code (Entwicklung, Updates ohne neues Image): Version und Pakete stehen dort in Dateien
+# Optionally mounted code under /code (development, updates without a new image): version and packages are in files there
 CODE_DIR = Path(os.environ.get("CODE_DIR", "/code"))
 _IMAGE_REQUIREMENTS = Path("/app/requirements.txt")
 
 
 def current_version() -> str:
-    """Version des laufenden Codes; mit /code aus /code/VERSION, sonst aus dem Image-Build."""
+    """Version of the running code; with /code from /code/VERSION, otherwise from the image build."""
     try:
         v = (CODE_DIR / "VERSION").read_text().strip()
         if v and Path(__file__).resolve().is_relative_to(CODE_DIR.resolve()):
@@ -18,7 +18,7 @@ def current_version() -> str:
 
 
 def requirements_ok() -> bool:
-    """False, wenn der Code unter /code neuere Python-Pakete verlangt, als im Image installiert sind."""
+    """False if the code under /code needs newer Python packages than the image has installed."""
     try:
         return (CODE_DIR / "requirements.txt").read_bytes() == _IMAGE_REQUIREMENTS.read_bytes()
     except OSError:

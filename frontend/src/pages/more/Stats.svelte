@@ -1,5 +1,5 @@
 <script>
-  // Statistik und Verlauf der Drucke aus Plateful: Zeitraum, Drucker, Kennzahlen, Monate, Material, Verlauf.
+  // Statistics and history of the prints from Plateful: period, printer, key figures, months, material, history.
   import Page from '../../components/Page.svelte';
   import List from '../../components/List.svelte';
   import Row from '../../components/Row.svelte';

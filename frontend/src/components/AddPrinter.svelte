@@ -1,5 +1,5 @@
 <script>
-  // „Drucker hinzufügen“: sucht beim Öffnen im Netz, Treffer antippen oder von Hand eingeben.
+  // "Add printer": searches the network on open, tap a hit or enter by hand.
   import Sheet from './Sheet.svelte';
   import Button from './Button.svelte';
   import Field from './Field.svelte';

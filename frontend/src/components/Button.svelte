@@ -1,6 +1,6 @@
 <script>
-  // Knöpfe: primary (Akzent, gefüllt), secondary (getönt), plain (nur Text), danger.
-  // size: lg (Hauptaktion, volle Breite unten), md, sm.
+  // Buttons: primary (accent, filled), secondary (tinted), plain (text only), danger.
+  // size: lg (main action, full width at the bottom), md, sm.
   let {
     kind = 'primary',
     size = 'md',

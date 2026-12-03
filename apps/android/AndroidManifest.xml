@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Plateful für Android: Startseite und WebApp in einer WebView, lokaler Modus mit eingebautem Backend und
+<!-- Plateful for Android: start page and web app in a WebView, local mode with built-in backend and
      Snapmaker Orca (LocalServer.java). versionCode/versionName setzt build.sh. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.plateful">
   <uses-permission android:name="android.permission.INTERNET" />
@@ -7,8 +7,8 @@
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-  <!-- Orca und Python liegen als lib*.so im APK und werden beim Installieren entpackt (nur von dort darf eine App
-       Programme starten). usesCleartextTraffic: lokales Backend und Server im Heimnetz per http. -->
+  <!-- Orca and Python are lib*.so files in the APK and are unpacked on install (only from there may an app
+       start programs). usesCleartextTraffic: local backend and servers in the home network over http. -->
   <application android:label="Plateful" android:icon="@mipmap/ic_launcher" android:extractNativeLibs="true"
       android:usesCleartextTraffic="true" android:allowBackup="false" android:supportsRtl="true">
     <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"
@@ -19,7 +19,7 @@
         <action android:name="android.intent.action.MAIN" />
         <category android:name="android.intent.category.LAUNCHER" />
       </intent-filter>
-      <!-- Slicer-Knöpfe von MakerWorld (bambustudioopen://) und Printables (prusaslicer://, orcaslicer://) -->
+      <!-- Slicer buttons of MakerWorld (bambustudioopen://) and Printables (prusaslicer://, orcaslicer://) -->
       <intent-filter>
         <action android:name="android.intent.action.VIEW" />
         <category android:name="android.intent.category.DEFAULT" />
@@ -28,8 +28,8 @@
         <data android:scheme="prusaslicer" />
         <data android:scheme="orcaslicer" />
       </intent-filter>
-      <!-- „Teilen“: Text mit Link (MakerWorld, Printables …) und Dateien (Share.java). 3MF/STL/OBJ haben je nach
-           App verschiedene MIME-Typen, oft nur application/octet-stream; die Endung prüft die App selbst. -->
+      <!-- "Share": text with a link (MakerWorld, Printables …) and files (Share.java). 3MF/STL/OBJ have different
+           MIME types depending on the app, often only application/octet-stream; the app checks the extension itself. -->
       <intent-filter>
         <action android:name="android.intent.action.SEND" />
         <category android:name="android.intent.category.DEFAULT" />
@@ -47,7 +47,7 @@
         <data android:mimeType="application/x-zip-compressed" />
         <data android:mimeType="model/*" />
       </intent-filter>
-      <!-- „Öffnen mit“ aus Dateimanagern und Downloads -->
+      <!-- "Open with" from file managers and downloads -->
       <intent-filter>
         <action android:name="android.intent.action.VIEW" />
         <category android:name="android.intent.category.DEFAULT" />
@@ -61,7 +61,7 @@
     </activity>
     <service android:name=".LocalService" android:exported="false" android:foregroundServiceType="specialUse">
       <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-          android:value="Lokaler Slicer-Server (Plateful-Backend und Snapmaker Orca) für die WebApp der App" />
+          android:value="Local slicer server (Plateful backend and Snapmaker Orca) for the app's web app" />
     </service>
   </application>
 </manifest>

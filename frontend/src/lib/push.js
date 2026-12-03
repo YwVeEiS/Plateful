@@ -1,10 +1,10 @@
-// Push-Mitteilungen im Browser: Service Worker anmelden, Abo beim Server eintragen.
+// Push notifications in the browser: register the service worker, enter the subscription at the server.
 import { get, post } from './api.js';
 
 export function pushSupport() {
   if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return 'unsupported';
   if (!window.isSecureContext) return 'insecure';
-  // iPhone/iPad: nur aus der Web-App auf dem Home-Bildschirm
+  // iPhone/iPad: only from the web app on the home screen
   const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   if (ios && !standalone) return 'ios_home';

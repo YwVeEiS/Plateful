@@ -1,5 +1,5 @@
 <script>
-  // Einrichtungsassistent beim allerersten Start: Willkommen → Sprache → Konto → Aussehen → Fertig.
+  // Setup wizard on the very first start: welcome → language → account → appearance → done.
   import AuthShell from '../components/AuthShell.svelte';
   import Button from '../components/Button.svelte';
   import Field from '../components/Field.svelte';
@@ -12,7 +12,7 @@
   import { session, setUser, applyLook } from '../lib/session.svelte.js';
 
   const TOTAL = 3;
-  let step = $state(0); // 0 Willkommen, 1 Sprache, 2 Konto, 3 Aussehen, 4 fertig
+  let step = $state(0); // 0 welcome, 1 language, 2 account, 3 appearance, 4 done
   let language = $state('auto');
   let username = $state('');
   let displayName = $state('');

@@ -23,13 +23,13 @@
   let days = $state(7);
   let creating = $state(false);
 
-  // fertiger Link (Einladung oder Passwort zurücksetzen)
+  // finished link (invitation or password reset)
   let linkOpen = $state(false);
   let linkTitle = $state('');
   let linkText = $state('');
   let link = $state('');
 
-  // ausgewähltes Konto
+  // chosen account
   let selected = $state(null);
   let userOpen = $state(false);
 

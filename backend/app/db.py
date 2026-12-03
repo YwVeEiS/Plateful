@@ -1,4 +1,4 @@
-"""SQLite-Zugriff und Schema-Migrationen."""
+"""SQLite access and schema migrations."""
 import json
 import os
 import logging
@@ -8,9 +8,9 @@ from typing import Any, Iterator
 
 from . import config
 
-# Neue Migrationen nur hinten anhängen, nie bestehende ändern.
+# Only append new migrations at the end, never change existing ones.
 MIGRATIONS: list[str] = [
-    # 1: Konten, Sitzungen, Einladungen, Einstellungen der Installation
+    # 1: accounts, sessions, invitations, settings of the installation
     """
     CREATE TABLE users (
         id            INTEGER PRIMARY KEY,
@@ -54,7 +54,7 @@ MIGRATIONS: list[str] = [
         value TEXT NOT NULL
     );
     """,
-    # 2: Drucker, Modelldateien, Slice-Ergebnisse, Druckaufträge (Warteschlange)
+    # 2: printers, model files, slice results, print jobs (queue)
     """
     CREATE TABLE printers (
         id          INTEGER PRIMARY KEY,
@@ -115,7 +115,7 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX jobs_printer ON jobs(printer_id, status, position);
     """,
-    # 3: Zugangsschlüssel (andere Programme, MCP) und Push-Abos
+    # 3: access tokens (other programs, MCP) and push subscriptions
     """
     CREATE TABLE api_tokens (
         id          INTEGER PRIMARY KEY,
@@ -138,11 +138,11 @@ MIGRATIONS: list[str] = [
         last_ok     TEXT
     );
     """,
-    # 4: Bibliothek: gelöschte Modelle behalten ihren Verlauf (Datei weg, Eintrag bleibt)
+    # 4: library: deleted models keep their history (file gone, entry stays)
     """
     ALTER TABLE files ADD COLUMN deleted_at TEXT;
     """,
-    # 5: Zugangsdaten je Konto für andere Dienste (MakerWorld-Token), werden nie ausgeliefert
+    # 5: credentials per account for other services (MakerWorld token), never sent out
     """
     CREATE TABLE user_secrets (
         user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -152,7 +152,7 @@ MIGRATIONS: list[str] = [
         PRIMARY KEY (user_id, key)
     );
     """,
-    # 6: Spulen: Verbrauch je Auftrag (für Statistik und Kosten), von Plateful angelegte Spulen
+    # 6: spools: usage per job (for statistics and costs), spools created by Plateful
     """
     CREATE TABLE spool_usage (
         id          INTEGER PRIMARY KEY,
@@ -177,7 +177,7 @@ MIGRATIONS: list[str] = [
         checked_at  TEXT
     );
     """,
-    # 7: eigene Slicer-Profile (Filament, Prozess): Werte über einem Systemprofil, für alle sichtbar
+    # 7: own slicer profiles (filament, process): values on top of a system profile, visible to everyone
     """
     CREATE TABLE user_profiles (
         id          INTEGER PRIMARY KEY,
@@ -261,7 +261,7 @@ def migrate() -> None:
 
 
 def get_db() -> Iterator[sqlite3.Connection]:
-    """FastAPI-Dependency: eine Verbindung pro Anfrage."""
+    """FastAPI dependency: one connection per request."""
     conn = connect()
     try:
         yield conn
@@ -289,18 +289,18 @@ def row(cur) -> dict | None:
     return dict(r) if r else None
 
 
-# --- Einstellungen der Installation (Schlüssel/Wert, Werte als JSON) ----------
+# --- Settings of the installation (key/value, values as JSON) ----------
 
 APP_DEFAULTS: dict[str, Any] = {
     "instance_name": "Plateful",
     "default_language": "auto",  # auto | de | en
     "accent": "blue",
-    "spoolman_url": os.environ.get("SPOOLMAN_URL", "").strip(),  # leer = keine Spulenverwaltung
-    "price_per_kg": 20.0,  # Kosten, wenn eine Spule keinen Preis hat
+    "spoolman_url": os.environ.get("SPOOLMAN_URL", "").strip(),  # empty = no spool management
+    "price_per_kg": 20.0,  # cost when a spool has no price
     "currency": "EUR",
-    "detect_url": os.environ.get("DETECT_URL", "").strip(),  # Obico-ML-API, leer = keine Fehlererkennung
+    "detect_url": os.environ.get("DETECT_URL", "").strip(),  # Obico ML API, empty = no failure detection
     "detect_token": "",
-    "detect_base": "",  # Adresse von Plateful für die ML-API, leer = automatisch
+    "detect_base": "",  # Plateful's address for the ML API, empty = automatic
 }
 SECRET_SETTINGS = ("detect_token",)
 
@@ -314,7 +314,7 @@ def get_app_settings(conn: sqlite3.Connection) -> dict[str, Any]:
 
 
 def shown_app_settings(s: dict[str, Any]) -> dict[str, Any]:
-    """Für die Ausgabe: geheime Werte nur als „gesetzt“."""
+    """For output: secret values only as "set"."""
     out = {k: v for k, v in s.items() if k not in SECRET_SETTINGS}
     for k in SECRET_SETTINGS:
         out[f"{k}_set"] = bool(s.get(k))

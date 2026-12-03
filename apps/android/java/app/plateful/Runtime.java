@@ -18,12 +18,12 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 /**
- * Laufzeit des lokalen Modus im App-Datenordner einrichten (files/rt).
+ * Set up the runtime of local mode in the app data folder (files/rt).
  *
- * Programme und Bibliotheken liegen als lib*.so im Lib-Ordner der App (nur dort darf eine App Code ausführen,
- * siehe apps/android/runtime/pack.py). Hier entstehen dazu Verweise unter ihren echten Namen (rt/o, rt/p, und die
- * Python-Erweiterungen im Python-Baum) und die entpackten Assets (Python-Bibliothek, Backend, WebApp, Profile,
- * Zeitzonen). Beides wird nach jedem Update neu angelegt: Der Lib-Ordner hat dann einen neuen Pfad.
+ * Programs and libraries are lib*.so files in the app's lib folder (only there may an app run code,
+ * see apps/android/runtime/pack.py). Here links under their real names are added (rt/o, rt/p, and the
+ * Python extensions in the Python tree) plus the unpacked assets (Python library, backend, web app, profiles,
+ * time zones). Both are recreated after every update: the lib folder then has a new path.
  */
 final class Runtime {
     final File root;
@@ -68,7 +68,7 @@ final class Runtime {
         return new Runtime(root, nat);
     }
 
-    /** Version der App (Update = neu einrichten) */
+    /** Version of the app (update = set up again) */
     private static String stamp(Context c) {
         try {
             PackageInfo p = c.getPackageManager().getPackageInfo(c.getPackageName(), 0);
@@ -116,7 +116,7 @@ final class Runtime {
         if (!tmp.renameTo(f)) throw new IOException("rename " + f);
     }
 
-    /** Ordner löschen, ohne Verweisen zu folgen */
+    /** Delete a folder without following links */
     static void deleteTree(File f) {
         if (f.isDirectory() && !Files.isSymbolicLink(f.toPath())) {
             File[] list = f.listFiles();
