@@ -220,6 +220,7 @@ export default {
     switch: 'Auf {model} umstellen',
   },
   printers: {
+    offline_title: 'Nicht erreichbar ({n})',
     model_hint: 'Ändern, wenn du eine andere Düsengröße einsetzt.',
     title: 'Drucker',
     greeting_morning: 'Guten Morgen, {name}',
