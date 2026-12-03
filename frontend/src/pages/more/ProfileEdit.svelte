@@ -109,7 +109,11 @@
       {#if p.fallback}<br />{t('profiles.fallback', { name: p.inherits })}{/if}
     </p>
 
-    <FieldList groups={GROUPS[p.kind]} fields={p.fields} defaults={p.defaults} bind:values {label} {groupLabel} disabled={!p.editable} onset={save} />
+    {#if p.kind === 'machine'}
+      <p class="note">{t('profiles.machine_hint')}</p>
+    {:else}
+      <FieldList groups={GROUPS[p.kind]} fields={p.fields} defaults={p.defaults} bind:values {label} {groupLabel} disabled={!p.editable} onset={save} />
+    {/if}
 
     {#if p.other.length}
       <List footer={showOther ? t('profiles.other_hint') : ''}>

@@ -44,7 +44,8 @@ def test_clean_data_drops_meta_and_dangerous_keys():
 def test_detect_kind():
     assert userprofiles.detect_kind(BAMBU_PLA) == "filament"
     assert userprofiles.detect_kind(ORCA_PROCESS) == "process"
-    assert userprofiles.detect_kind({"printable_area": ["0x0"]}) is None
+    assert userprofiles.detect_kind({"printable_area": ["0x0"]}) == "machine"
+    assert userprofiles.detect_kind({"x": "1"}) is None
     assert userprofiles.detect_kind({"x": "1"}, "Snapmaker/filament/a.json") == "filament"
     assert userprofiles.detect_kind({"x": "1"}, "print/a.json") == "process"
 
@@ -60,8 +61,8 @@ def test_parse_bundle():
     items = userprofiles.parse_upload("paket.orca_filament", buf.getvalue())
     ok = [i for i in items if not i.get("skip")]
     assert {(i["kind"], i["name"]) for i in ok} == {("filament", "Material4Print PLA"),
-                                                    ("process", ORCA_PROCESS["name"])}
-    assert {i["reason"] for i in items if i.get("skip")} == {"not_profile", "not_json"}
+                                                    ("process", ORCA_PROCESS["name"]), ("machine", "M")}
+    assert {i["reason"] for i in items if i.get("skip")} == {"not_json"}
 
 
 @needs_profiles

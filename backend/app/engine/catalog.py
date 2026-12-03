@@ -7,7 +7,8 @@ from __future__ import annotations
 
 import re
 
-from .profiles import Library, first_value
+from . import machines
+from .profiles import Library, ProfileError, first_value
 
 # Druckplatten, wie Plateful sie nennt → Orca-Name (`curr_bed_type`)
 PLATES = {
@@ -77,6 +78,8 @@ BAMBU_MODEL_CODES = {
     "BL-P001": "bambu_x1c",
     "BL-P002": "bambu_x1c",  # X1
     "C13": "bambu_x1c",   # X1E
+    "N1": "orca:Bambu Lab A1 mini 0.4 nozzle",
+    "N2S": "orca:Bambu Lab A1 0.4 nozzle",
 }
 
 QUALITIES = ("fast", "standard", "fine")
@@ -88,9 +91,42 @@ BASIC_DEFAULTS = {"quality": "standard", "supports": "off", "adhesion": "auto", 
 
 
 def model(model_id: str) -> dict:
-    if model_id not in MODELS:
-        raise KeyError(model_id)
-    return MODELS[model_id]
+    """Built-in model, any system printer of the engine (`orca:…`) or an imported printer profile (`user:…`).
+    Raises KeyError for unknown ids."""
+    if model_id in MODELS:
+        return MODELS[model_id]
+    if isinstance(model_id, str) and model_id.startswith(machines.USER):
+        return machines.user_model(model_id)
+    if isinstance(model_id, str) and model_id.startswith(machines.ORCA):
+        from .slicer import library  # slicer imports catalog
+        return machines.orca_model(library(), model_id)
+    raise KeyError(model_id)
+
+
+def known(model_id: str) -> bool:
+    try:
+        model(model_id)
+        return True
+    except (KeyError, ProfileError):
+        return False
+
+
+def compatible_profiles(lib: Library, kind: str, m: dict) -> list[str]:
+    """Process/filament profiles for a model (built-in: explicit compatible_printers; others like Orca)."""
+    if m.get("generic"):
+        return machines.compatible(lib, kind, m["machine"], m["machine_flat"])
+    return lib.compatible(kind, m["machine"])
+
+
+def fits(flat: dict, m: dict) -> bool:
+    """Is a flat process/filament profile meant for this model?"""
+    cp = flat.get("compatible_printers") or []
+    if m["machine"] in cp:
+        return True
+    if m.get("generic") and not cp:
+        cond = flat.get("compatible_printers_condition") or ""
+        return machines.condition_matches(str(cond), m["machine_flat"]) if cond else True
+    return False
 
 
 def _norm(s: str) -> str:
@@ -100,9 +136,9 @@ def _norm(s: str) -> str:
 def same_printer(model_id: str, creator: str | None) -> bool:
     """Wurden die Einstellungen einer 3MF für dieses Druckermodell gemacht? creator = printer_model bzw.
     printer_settings_id aus der Datei („Bambu Lab P2S“, „Snapmaker U1 (0.4 nozzle)“). Unbekannt zählt als gleich."""
-    if not creator or model_id not in MODELS:
+    if not creator or not known(model_id):
         return True
-    m = MODELS[model_id]
+    m = model(model_id)
     c = _norm(creator)
     return any(_norm(n) and (c.startswith(_norm(n)) or _norm(n).startswith(c)) for n in (m["label"], m["machine"]))
 
@@ -333,11 +369,28 @@ def clean_basic(values: dict | None) -> dict:
 _filament_cache: dict[tuple[int, str], list[dict]] = {}
 
 
-def _filaments_for(lib: Library, machine: str) -> list[dict]:
+def _filaments_named(lib: Library, names: list[str]) -> list[dict]:
+    key = (id(lib), "\0universal")
+    if key not in _filament_cache:
+        out = []
+        for name in names:
+            try:
+                d = lib.flat("filament", name)
+            except Exception:  # noqa: BLE001
+                continue
+            out.append({"name": name, "type": _norm_type(first_value(d.get("filament_type"))),
+                        "vendor": str(first_value(d.get("filament_vendor")) or ""), "id": str(d.get("filament_id") or "")})
+        _filament_cache[key] = out
+    return _filament_cache[key]
+
+
+def _filaments_for(lib: Library, machine: str, machine_flat: dict | None = None) -> list[dict]:
     key = (id(lib), machine)
     if key not in _filament_cache:
         out = []
-        for name in lib.compatible("filament", machine):
+        names = (machines.compatible(lib, "filament", machine, machine_flat) if machine_flat is not None
+                 else lib.compatible("filament", machine))
+        for name in names:
             try:
                 d = lib.flat("filament", name)
             except Exception:  # noqa: BLE001 – kaputte Profile überspringen
@@ -368,12 +421,15 @@ def pick_filament(lib: Library, model_id: str, material: str | None, sub_type: s
                   vendor: str | None = None, bambu_id: str | None = None) -> str:
     """Passendes Filamentprofil für ein eingelegtes Material (Typ wie „PLA“, Untertyp wie „Silk“)."""
     m = model(model_id)
-    candidates = _filaments_for(lib, m["machine"])
+    candidates = _filaments_for(lib, m["machine"], m.get("machine_flat") if m.get("generic") else None)
     material = TYPE_ALIASES.get((material or "PLA").upper().strip(), (material or "PLA").upper().strip())
     if bambu_id:
         for c in candidates:
             if c["id"] == bambu_id:
                 return c["name"]
+    if m.get("generic") and not any(c["type"] == material for c in candidates):
+        # the printer's own list lacks this material: fall back to the unrestricted profiles
+        candidates = candidates + _filaments_named(lib, machines.universal(lib, "filament"))
     same_type = [c for c in candidates if c["type"] == material] or [c for c in candidates if c["type"] == "PLA"]
     if not same_type:
         raise KeyError(f"Kein Filamentprofil für {material} auf {m['label']}")

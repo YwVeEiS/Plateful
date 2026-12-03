@@ -124,7 +124,8 @@ def build_command(job: SliceJob) -> list[str]:
     w = job.workdir
     ext = job.source.suffix.lower()
     try:
-        machine = lib.flat("machine", m["machine"], m["vendor"])
+        machine = (json.loads(json.dumps(m["machine_flat"])) if m.get("machine_flat")
+                   else lib.flat("machine", m["machine"], m["vendor"]))
     except ProfileError as e:
         raise SliceError("profile_missing", str(e)) from None
     machine_p = _write_json(w / "machine.json", machine)
@@ -366,7 +367,8 @@ def _engine_error(job: SliceJob, logtext: str) -> str:
                 return str(d["error_string"])
         except ValueError:
             pass
-    lines = [l for l in logtext.splitlines() if "error" in l.lower() and "voronoi" not in l.lower()]
+    lines = [l for l in logtext.splitlines() if "error" in l.lower() and "voronoi" not in l.lower()
+             and "run found error" not in l.lower()]  # the CLI's closing line says nothing
     return lines[-1][-300:] if lines else ""
 
 
@@ -379,7 +381,7 @@ def collect(job: SliceJob, code: int | None = 0, logtext: str = "", secs: float 
     if not res3mf.exists():
         detail = _engine_error(job, logtext)
         low = detail.lower()
-        if "outside" in low or "out of" in low or "exceed" in low:
+        if "outside" in low or "out of" in low or "exceed" in low or "inside the print volume" in low:
             raise SliceError("too_big", detail)
         if "empty" in low or "nothing to be sliced" in low:
             raise SliceError("nothing_to_slice", detail)

@@ -14,7 +14,8 @@ from .. import config, push
 from ..auth import admin_user, current_user
 from ..cameras import CameraError, mjpeg_response_iter, relay
 from ..db import get_db, row, transaction
-from ..engine import catalog
+from ..engine import catalog, machines, slicer
+from ..engine.profiles import ProfileError
 from . import bambu, discovery, moonraker
 from .base import PrinterError
 from .manager import load_row, manager
@@ -26,16 +27,52 @@ def printer_error(e: PrinterError, status: int = 409) -> HTTPException:
     return HTTPException(status, {"code": e.code, "detail": e.detail, **e.extra})
 
 
+def _model_public(m: dict) -> dict:
+    return {"label": m["label"], "machine": m["machine"], "protocol": m["protocol"], "plates": m["plates"],
+            "default_plate": m["default_plate"], "tools": m["tools"], "vendor": m.get("vendor"),
+            "nozzle": m.get("nozzle") or "0.4"}
+
+
 @router.get("/catalog")
-def get_catalog(user: dict = Depends(current_user)):
+def get_catalog(user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
+    """Built-in models plus the ones the configured printers and the imported printer profiles use."""
+    ids = list(catalog.MODELS)
+    ids += [r["model"] for r in conn.execute("SELECT DISTINCT model FROM printers")]
+    ids += [machines.USER + str(r["id"]) for r in conn.execute("SELECT id FROM user_profiles WHERE kind = 'machine'")]
+    models = {}
+    for mid in dict.fromkeys(ids):
+        try:
+            models[mid] = _model_public(catalog.model(mid))
+        except (KeyError, ProfileError):
+            continue
     return {
-        "models": {k: {"label": m["label"], "machine": m["machine"], "protocol": m["protocol"], "plates": m["plates"],
-                       "default_plate": m["default_plate"], "tools": m["tools"]}
-                   for k, m in catalog.MODELS.items()},
+        "models": models,
         "qualities": catalog.QUALITIES, "supports": catalog.SUPPORTS,
         "adhesion": catalog.ADHESION, "strength": catalog.STRENGTH,
         "basic_defaults": catalog.BASIC_DEFAULTS,
     }
+
+
+@router.get("/catalog/machines")
+def list_machines(user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
+    """Every printer the slicer knows (one entry per nozzle size) and the imported printer profiles,
+    for the model picker."""
+    try:
+        system = machines.machine_list(slicer.library())
+    except ProfileError as e:
+        raise HTTPException(503, {"code": "profile_missing", "detail": str(e)}) from None
+    builtin = {m["machine"]: k for k, m in catalog.MODELS.items()}
+    out = [{**x, "id": builtin.get(x["label"], x["id"])} for x in system]
+    own = []
+    for r in conn.execute("SELECT id, name FROM user_profiles WHERE kind = 'machine' ORDER BY name COLLATE NOCASE"):
+        mid = machines.USER + str(r["id"])
+        try:
+            m = catalog.model(mid)
+        except (KeyError, ProfileError):
+            continue
+        own.append({"id": mid, "label": r["name"], "vendor": m["vendor"], "model": r["name"],
+                    "nozzle": m.get("nozzle") or "", "protocol": m["protocol"], "own": True})
+    return {"machines": own + out}
 
 
 @router.get("/printers")
@@ -73,7 +110,7 @@ class PrinterIn(BaseModel):
 
 
 async def _check(body: PrinterIn) -> None:
-    proto = catalog.MODELS[body.model]["protocol"]
+    proto = catalog.model(body.model)["protocol"]
     if proto == "bambu":
         if not body.serial or not body.access_code:
             raise HTTPException(400, {"code": "missing_access"})
@@ -88,10 +125,10 @@ async def _check(body: PrinterIn) -> None:
 
 @router.post("/printers")
 async def add_printer(body: PrinterIn, user: dict = Depends(admin_user), conn: sqlite3.Connection = Depends(get_db)):
-    if body.model not in catalog.MODELS:
+    if not catalog.known(body.model):
         raise HTTPException(400, {"code": "model_unknown"})
     await _check(body)
-    m = catalog.MODELS[body.model]
+    m = catalog.model(body.model)
     with transaction(conn):
         cur = conn.execute(
             "INSERT INTO printers(name, model, protocol, host, port, serial, access_code, settings, sort) "
@@ -108,6 +145,7 @@ class PrinterPatch(BaseModel):
     host: str | None = Field(default=None, min_length=3, max_length=120)
     access_code: str | None = Field(default=None, max_length=40)
     plate: str | None = None
+    model: str | None = Field(default=None, max_length=300)   # e.g. another nozzle size
 
 
 @router.patch("/printers/{printer_id}")
@@ -120,15 +158,27 @@ async def patch_printer(printer_id: int, body: PrinterPatch, user: dict = Depend
     if connection_change and user["role"] != "admin":
         raise HTTPException(403, {"code": "admin_only"})
     settings = row["settings"]
+    model_id = row["model"]
+    if body.model is not None and body.model != row["model"]:
+        if user["role"] != "admin":
+            raise HTTPException(403, {"code": "admin_only"})
+        if not catalog.known(body.model):
+            raise HTTPException(400, {"code": "model_unknown"})
+        if catalog.model(body.model)["protocol"] != row["protocol"]:
+            raise HTTPException(400, {"code": "model_protocol"})
+        model_id = body.model
+        plates = catalog.model(model_id)["plates"]
+        if settings.get("plate") not in plates:
+            settings["plate"] = catalog.model(model_id)["default_plate"]
     if body.plate is not None:
-        if body.plate not in catalog.MODELS[row["model"]]["plates"]:
+        if body.plate not in catalog.model(model_id)["plates"]:
             raise HTTPException(400, {"code": "plate_unknown"})
         settings["plate"] = body.plate
     with transaction(conn):
         conn.execute("UPDATE printers SET name = COALESCE(?, name), host = COALESCE(?, host), "
-                     "access_code = COALESCE(?, access_code), settings = ? WHERE id = ?",
-                     (body.name, body.host, body.access_code or None, json.dumps(settings), printer_id))
-    if body.host is not None or body.access_code:
+                     "access_code = COALESCE(?, access_code), model = ?, settings = ? WHERE id = ?",
+                     (body.name, body.host, body.access_code or None, model_id, json.dumps(settings), printer_id))
+    if body.host is not None or body.access_code or model_id != row["model"]:
         await manager.reload(printer_id)
     else:
         manager.update_settings(printer_id, settings)

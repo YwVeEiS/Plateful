@@ -109,6 +109,8 @@
   const bed = $derived(BED[printer?.model] ?? 256);
   const tools = $derived(usableTools(printer));
   const isBambu = $derived(printer?.protocol === 'bambu');
+  // bed levelling and timelapse switches exist for Bambu and the U1; other Klipper printers start plainly
+  const hasOptions = $derived(isBambu || printer?.model === 'snapmaker_u1');
   const creatorPossible = $derived(file?.ext === '.3mf' && !!analysis.creator_settings);
   // in der App mit „Slicen auf diesem Gerät“: Server bereitet vor, Orca läuft hier (lib/device.js)
   const onDevice = !!deviceSlicer();
@@ -895,6 +897,7 @@
             </div>
           </List>
 
+          {#if hasOptions}
           <List>
             <Row title={t('print.options')} onclick={() => (showOptions = !showOptions)} chevron={!showOptions} />
             {#if showOptions}
@@ -905,6 +908,7 @@
               <Row title={t('print.timelapse')}>{#snippet trailing()}<Switch bind:checked={options.timelapse} label={t('print.timelapse')} />{/snippet}</Row>
             {/if}
           </List>
+          {/if}
         {/if}
       </div>
     </div>

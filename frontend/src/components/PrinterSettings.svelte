@@ -1,13 +1,16 @@
 <script>
-  // Drucker umbenennen, Adresse/Zugangscode ändern, entfernen (nur Admins).
+  // Drucker umbenennen, Modell (z. B. andere Düse), Adresse/Zugangscode ändern, entfernen (nur Admins).
   import Sheet from './Sheet.svelte';
   import Button from './Button.svelte';
   import Field from './Field.svelte';
   import { api, get, put } from '../lib/api.js';
   import Segmented from './Segmented.svelte';
+  import Row from './Row.svelte';
+  import List from './List.svelte';
+  import ModelPicker from './ModelPicker.svelte';
   import { t, errorText } from '../lib/i18n.svelte.js';
   import { toast } from '../lib/ui.svelte.js';
-  import { store, upsertPrinter, modelLabel } from '../lib/printers.svelte.js';
+  import { store, upsertPrinter, modelLabel, refreshCatalog } from '../lib/printers.svelte.js';
 
   let { printer = $bindable(null) } = $props();
 
@@ -19,10 +22,14 @@
   let confirmDelete = $state(false);
   let error = $state('');
   let cams = $state([]);
+  let model = $state('');
+  let picking = $state(false);
 
   $effect(() => {
     if (printer) {
       name = printer.name;
+      model = printer.model;
+      picking = false;
       host = printer.host;
       code = '';
       error = '';
@@ -47,7 +54,9 @@
       if (name.trim() && name.trim() !== printer.name) body.name = name.trim();
       if (host.trim() && host.trim() !== printer.host) body.host = host.trim();
       if (code.trim()) body.access_code = code.trim();
+      if (model && model !== printer.model) body.model = model;
       if (Object.keys(body).length) upsertPrinter(await api(`/printers/${printer.id}`, { method: 'PATCH', body }));
+      if (body.model) await refreshCatalog();
       const clean = cams.filter((c) => c.url.trim()).map((c) => ({ name: c.name.trim(), url: c.url.trim(), kind: c.kind }));
       upsertPrinter(await put(`/printers/${printer.id}/cameras`, { cameras: clean }));
       toast(t('common.saved'));
@@ -75,9 +84,15 @@
 
 <Sheet bind:open title={printer?.name ?? ''} onclose={close}>
   {#if printer}
-    {#if !confirmDelete}
+    {#if picking}
+      <ModelPicker value={model} protocol={printer.protocol} onpick={(id) => { model = id; picking = false; }} />
+      <Button kind="plain" full onclick={() => (picking = false)}>{t('common.back')}</Button>
+    {:else if !confirmDelete}
       <form onsubmit={save}>
-        <p class="model">{modelLabel(printer.model)}{printer.serial ? ` · ${printer.serial}` : ''}</p>
+        {#if printer.serial}<p class="model">{printer.serial}</p>{/if}
+        <List header={t('add.model')} footer={t('printers.model_hint')}>
+          <Row title={modelLabel(model)} onclick={() => (picking = true)} chevron />
+        </List>
         <Field label={t('printers.name')} bind:value={name} required />
         <Field label={t('printers.host')} bind:value={host} required />
         {#if printer.protocol === 'bambu'}

@@ -1,4 +1,4 @@
-"""Eigene Slicer-Profile (Filament und Prozess).
+"""Eigene Slicer-Profile (Filament, Prozess und Drucker).
 
 Ein eigenes Profil speichert nur die Werte, die vom Systemprofil abweichen (`inherits` + `data`), so wie
 Orca und Bambu Studio ihre Benutzerprofile ablegen. Beim Slicen wird es für den gewählten Drucker aufgelöst:
@@ -20,13 +20,14 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
 from .auth import current_user
-from .db import get_db, row, rows, transaction
-from .engine import catalog, slicer
+from .db import connect, get_db, row, rows, transaction
+from .engine import catalog, machines, slicer
 from .engine.profiles import ProfileError, first_value
 
 router = APIRouter(prefix="/api/profiles", tags=["profiles"])
 
-KINDS = ("filament", "process")
+KINDS = ("filament", "process")          # editable in the profile editor
+ALL_KINDS = ("filament", "process", "machine")
 MAX_UPLOAD = 20 * 1024 * 1024
 MAX_KEYS = 800
 MAX_VALUE = 50_000
@@ -40,6 +41,11 @@ META_KEYS = {
 }
 # nie übernehmen: post_process führt Befehle auf dem Rechner aus, der slict
 BLOCKED_KEYS = {"post_process"}
+# printer profiles: never keep connection details or credentials of the slicer's printer host
+MACHINE_BLOCKED = {"print_host", "print_host_webui", "printhost_apikey", "printhost_cafile", "printhost_user",
+                   "printhost_password", "printhost_port", "printhost_authorization_type", "host_type"}
+# a printer profile may carry a lot of G-code
+MACHINE_MAX_VALUE = 200_000
 _KEY = re.compile(r"[a-z0-9_]{1,80}")
 
 # Felder im Profil-Editor. Prozess: die Advanced-Felder ohne Filament; Filament: eigene Liste.
@@ -88,11 +94,15 @@ def _now() -> str:
 
 # --- Werte prüfen und einlesen -----------------------------------------------------------
 
-def clean_data(data: dict) -> dict:
+def clean_data(data: dict, kind: str = "") -> dict:
     """Nur Orca-Schlüssel mit Text- bzw. Textlisten-Werten, ohne Verwaltungseinträge."""
     out: dict = {}
+    limit = MACHINE_MAX_VALUE if kind == "machine" else MAX_VALUE
+    meta = META_KEYS - {"printer_model"} if kind == "machine" else META_KEYS
     for k, v in (data or {}).items():
-        if not isinstance(k, str) or not _KEY.fullmatch(k) or k in META_KEYS or k in BLOCKED_KEYS:
+        if not isinstance(k, str) or not _KEY.fullmatch(k) or k in meta or k in BLOCKED_KEYS:
+            continue
+        if kind == "machine" and k in MACHINE_BLOCKED:
             continue
         if isinstance(v, bool):
             v = "1" if v else "0"
@@ -101,9 +111,9 @@ def clean_data(data: dict) -> dict:
         if isinstance(v, list):
             v = ["1" if x is True else "0" if x is False else str(x) for x in v
                  if isinstance(x, (str, int, float, bool))][:64]
-            if sum(len(x) for x in v) > MAX_VALUE:
+            if sum(len(x) for x in v) > limit:
                 continue
-        elif not isinstance(v, str) or len(v) > MAX_VALUE:
+        elif not isinstance(v, str) or len(v) > limit:
             continue
         out[k] = v
         if len(out) >= MAX_KEYS:
@@ -112,21 +122,21 @@ def clean_data(data: dict) -> dict:
 
 
 def detect_kind(d: dict, path: str = "") -> str | None:
-    """filament, process oder None (Druckerprofil, Unbekanntes)."""
+    """filament, process, machine oder None (Unbekanntes)."""
     t = str(d.get("type") or "").lower()
     if t in ("filament", "process"):
         return t
     if t in ("machine", "printer"):
-        return None
+        return "machine"
     parts = {p.lower() for p in PurePosixPath(path).parts[:-1]}
     if parts & {"filament", "filaments"}:
         return "filament"
     if parts & {"process", "print"}:
         return "process"
     if parts & {"machine", "printer"}:
-        return None
+        return "machine"
     if "printer_settings_id" in d or "printable_area" in d or "printer_model" in d:
-        return None
+        return "machine"
     if "filament_settings_id" in d or "filament_type" in d or "nozzle_temperature" in d:
         return "filament"
     if "print_settings_id" in d or "layer_height" in d or "wall_loops" in d:
@@ -171,7 +181,7 @@ def parse_upload(filename: str, content: bytes) -> list[dict]:
             out.append({"skip": True, "name": name, "reason": "not_profile"})
             continue
         inherits = str(d.get("inherits") or "").strip()[:200]
-        data = clean_data(d)
+        data = clean_data(d, kind)
         if not data and not inherits:
             out.append({"skip": True, "name": name, "reason": "empty"})
             continue
@@ -186,11 +196,6 @@ def _variants(name: str) -> list[str]:
     if not name:
         return []
     return list(dict.fromkeys([name, re.sub(r"^(\d+\.\d+) ", r"\1mm ", name)]))
-
-
-def _fits(flat: dict, machine: str) -> bool:
-    cp = flat.get("compatible_printers") or []
-    return machine in cp
 
 
 def _chain(conn, kind: str, prof: dict) -> tuple[str, dict]:
@@ -221,9 +226,9 @@ def _base(lib, model_id: str, kind: str, inherits: str, data: dict) -> tuple[dic
                 flat = lib.flat(kind, n, vendor)
             except ProfileError:
                 continue
-            if _fits(flat, m["machine"]):
+            if catalog.fits(flat, m):
                 try:
-                    foreign = not _fits(lib.flat(kind, n), m["machine"])
+                    foreign = not catalog.fits(lib.flat(kind, n), m)
                 except ProfileError:
                     foreign = False
                 return flat, False, foreign
@@ -258,7 +263,7 @@ def _similar_process(lib, m: dict, inherits: str, data: dict) -> dict:
         return slicer._nearest_process(lib, m, None)  # noqa: SLF001
     hint = _words(inherits)
     best = None
-    for name in lib.compatible("process", m["machine"]):
+    for name in catalog.compatible_profiles(lib, "process", m):
         try:
             p = lib.flat("process", name, m["vendor"])
             lh = float(first_value(p.get("layer_height")))
@@ -329,7 +334,7 @@ def _public(r: dict, user: dict) -> dict:
 
 
 def _models(conn) -> list[str]:
-    ms = [r["model"] for r in conn.execute("SELECT DISTINCT model FROM printers") if r["model"] in catalog.MODELS]
+    ms = [r["model"] for r in conn.execute("SELECT DISTINCT model FROM printers") if catalog.known(r["model"])]
     return ms or list(catalog.MODELS)
 
 
@@ -381,7 +386,7 @@ def list_bases(kind: str, user: dict = Depends(current_user), conn: sqlite3.Conn
     try:
         for mid in _models(conn):
             m = catalog.model(mid)
-            for n in lib.compatible(kind, m["machine"]):
+            for n in catalog.compatible_profiles(lib, kind, m):
                 out.setdefault(n, [])
                 if m["label"] not in out[n]:
                     out[n].append(m["label"])
@@ -400,7 +405,10 @@ def get_one(pid: int, model: str | None = None, user: dict = Depends(current_use
     r["data"] = json.loads(r["data"] or "{}")
     kind = r["kind"]
     models = _models(conn)
-    model_id = model if model in catalog.MODELS else models[0]
+    if kind == "machine":
+        return {**_public(r, user), "fields": [], "defaults": {}, "set": {}, "other": sorted(r["data"]),
+                "model": None, "models": [], "base": _machine_base(r["inherits"])[0], "fallback": False}
+    model_id = model if model and model in models else models[0]
     inherits, data = _chain(conn, kind, r)
     try:
         base, fallback, _ = _base(slicer.library(), model_id, kind, inherits, data)
@@ -461,7 +469,9 @@ def update_profile(pid: int, body: ProfilePatch, user: dict = Depends(current_us
         raise HTTPException(404, {"code": "profile_unknown"})
     if not _can_edit(user, r):
         raise HTTPException(403, {"code": "not_owner"})
-    data = _write_values(r["kind"], json.loads(r["data"] or "{}"), body.values)
+    data = json.loads(r["data"] or "{}")
+    if r["kind"] in KINDS:
+        data = _write_values(r["kind"], data, body.values)
     name = body.name.strip() if body.name else r["name"]
     with transaction(conn):
         if name != r["name"] and _name_taken(conn, r["kind"], name, r["user_id"] or user["id"], pid):
@@ -478,6 +488,9 @@ def delete_profile(pid: int, user: dict = Depends(current_user), conn: sqlite3.C
         raise HTTPException(404, {"code": "profile_unknown"})
     if not _can_edit(user, r):
         raise HTTPException(403, {"code": "not_owner"})
+    if r["kind"] == "machine" and conn.execute("SELECT 1 FROM printers WHERE model = ?",
+                                               (machines.USER + str(pid),)).fetchone():
+        raise HTTPException(409, {"code": "profile_in_use"})
     conn.execute("DELETE FROM user_profiles WHERE id = ?", (pid,))
     return {"ok": True}
 
@@ -509,3 +522,62 @@ async def import_profiles(file: UploadFile = File(...), user: dict = Depends(cur
                                    (user["id"], it["kind"], it["name"], it["inherits"], json.dumps(it["data"])))
                 imported.append({"id": cur.lastrowid, "kind": it["kind"], "name": it["name"]})
     return {"imported": imported, "updated": updated, "skipped": skipped}
+
+
+# --- printer profiles ------------------------------------------------------------------------
+
+FALLBACK_MACHINE = "MyKlipper 0.4 nozzle"
+
+
+def _machine_base(inherits: str, nozzle: str | None = None) -> tuple[str, dict]:
+    """System printer an imported printer profile builds on. Profiles exported from Orca inherit an
+    instantiable printer ("Voron 2.4 350 0.4 nozzle"); a fully custom one may inherit a common template or
+    nothing, then Orca's generic Klipper printer with the same nozzle is the base."""
+    lib = slicer.library()
+    for n in [inherits] if inherits else []:
+        hit = lib.raw("machine", n)
+        if hit and str(hit[1].get("instantiation", "true")) == "true":
+            return n, lib.flat("machine", n, hit[0])
+    want = f"MyKlipper {nozzle} nozzle" if nozzle else FALLBACK_MACHINE
+    for n in (want, FALLBACK_MACHINE):
+        if lib.raw("machine", n):
+            base = lib.flat("machine", n)
+            if inherits and lib.raw("machine", inherits):
+                base.update(lib.flat("machine", inherits))  # template values (G-code, kinematics) on top
+                base["name"] = n
+            return n, base
+    raise ProfileError(f"Profil fehlt: machine/{FALLBACK_MACHINE}")
+
+
+def machine_model(pid: int) -> dict:
+    """catalog.model() for `user:<pid>`."""
+    conn = connect()
+    try:
+        r = row(conn.execute("SELECT * FROM user_profiles WHERE id = ? AND kind = 'machine'", (pid,)))
+    finally:
+        conn.close()
+    if not r:
+        raise KeyError(machines.USER + str(pid))
+    data = json.loads(r["data"] or "{}")
+    nozzle = first_value(data.get("nozzle_diameter"))
+    try:
+        base_name, base = _machine_base(r["inherits"], str(nozzle) if nozzle else None)
+    except ProfileError:
+        raise KeyError(machines.USER + str(pid)) from None
+    flat = dict(base)
+    for k, v in data.items():
+        if k in MACHINE_BLOCKED or k in BLOCKED_KEYS:
+            continue
+        old = flat.get(k)
+        if isinstance(old, list) and isinstance(v, str):
+            v = [v]
+        elif isinstance(old, str) and isinstance(v, list):
+            if not v:
+                continue
+            v = v[0]
+        flat[k] = v
+    flat["name"] = base_name  # Orca checks compatible_printers against this name
+    return machines.model_from_machine(slicer.library(), machines.USER + str(pid), base_name, flat, label=r["name"])
+
+
+machines.user_resolver = machine_model
