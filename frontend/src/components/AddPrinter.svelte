@@ -22,7 +22,9 @@
   let picking = $state(false);
   let picked = $state(null); // entry from the picker (label, protocol) until the catalog knows the model
 
-  const isBambu = $derived(form && (picked?.id === form.model ? picked.protocol : store.catalog?.models?.[form.model]?.protocol) === 'bambu');
+  const formProtocol = $derived(form ? (picked?.id === form.model ? picked.protocol : store.catalog?.models?.[form.model]?.protocol) : null);
+  const isBambu = $derived(formProtocol === 'bambu');
+  const isPrusa = $derived(formProtocol === 'prusalink');
   const formLabel = $derived(form?.model ? (picked?.id === form.model ? picked.label : modelLabel(form.model)) : '');
 
   $effect(() => {
@@ -73,6 +75,8 @@
       const body = { name: form.name.trim() || formLabel, model: form.model, host: form.host.trim() };
       if (isBambu) {
         body.serial = form.serial.trim();
+        body.access_code = form.access_code.trim();
+      } else if (isPrusa) {
         body.access_code = form.access_code.trim();
       }
       const p = await post('/printers', body);
@@ -125,6 +129,8 @@
         <Field label={t('add.serial')} hint={t('add.serial_hint')} bind:value={form.serial} required />
         <Field label={t('printers.access_code')} hint={t('add.access_code_hint')} bind:value={form.access_code} type="password" required />
         <p class="note">{t('add.lan_note')}</p>
+      {:else if isPrusa}
+        <Field label={t('add.prusa_password')} hint={t('add.prusa_password_hint')} bind:value={form.access_code} type="password" required />
       {/if}
       {#if error}<p class="error">{error}</p>{/if}
       <Button type="submit" size="lg" full busy={saving} disabled={!form.model}>{t('add.connect')}</Button>

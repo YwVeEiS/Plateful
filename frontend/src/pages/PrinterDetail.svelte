@@ -32,6 +32,8 @@
   const busy = $derived(['printing', 'paused', 'preparing'].includes(status));
   const online = $derived(status !== 'offline');
   const isBambu = $derived(printer?.protocol === 'bambu');
+  // PrusaLink only offers status and print control: no jogging, temperatures, console or macros
+  const canControl = $derived(printer?.protocol !== 'prusalink');
   const cams = $derived(printer?.cameras ?? []);
   const history = $derived(
     store.jobs.filter((j) => j.printer_id === printerId && ['done', 'failed', 'cancelled'].includes(j.status)).slice(0, 10),
@@ -225,7 +227,7 @@
       </div>
 
       <div class="right">
-        {#if online && !busy}
+        {#if online && !busy && canControl}
           <!-- Achsen verfahren: immer offen, ganz oben; während eines Drucks ausgeblendet -->
           <List header={t('detail.axes')}>
             <div class="pad axes">
@@ -263,11 +265,11 @@
             {/if}
             {#each s.temps?.nozzle ?? [] as n, i}
               <Row icon="thermo" tint="#ff6b35" title={s.temps.nozzle.length > 1 ? `${t('printers.nozzle')} ${i + 1}` : t('printers.nozzle')}
-                   value={`${n.cur}°${n.target ? ` → ${n.target}°` : ''}`} onclick={() => openTemp('nozzle', i, t('printers.nozzle') + (s.temps.nozzle.length > 1 ? ` ${i + 1}` : ''), n)} chevron />
+                   value={`${n.cur}°${n.target ? ` → ${n.target}°` : ''}`} onclick={canControl ? () => openTemp('nozzle', i, t('printers.nozzle') + (s.temps.nozzle.length > 1 ? ` ${i + 1}` : ''), n) : undefined} chevron={canControl} />
             {/each}
             {#if s.temps?.bed}
               <Row icon="thermo" tint="#ff9500" title={t('printers.bed')} value={`${s.temps.bed.cur}°${s.temps.bed.target ? ` → ${s.temps.bed.target}°` : ''}`}
-                   onclick={() => openTemp('bed', 0, t('printers.bed'), s.temps.bed)} chevron />
+                   onclick={canControl ? () => openTemp('bed', 0, t('printers.bed'), s.temps.bed) : undefined} chevron={canControl} />
             {/if}
           </List>
 
@@ -322,11 +324,13 @@
             </List>
           {/if}
 
-          <List>
-            <Row icon="terminal" tint="#8e8e93" title={t('detail.expert')} onclick={() => (expert = !expert)} chevron={!expert} />
-          </List>
+          {#if canControl}
+            <List>
+              <Row icon="terminal" tint="#8e8e93" title={t('detail.expert')} onclick={() => (expert = !expert)} chevron={!expert} />
+            </List>
+          {/if}
 
-          {#if expert}
+          {#if expert && canControl}
             <List header={t('detail.console')} footer={isBambu ? t('detail.console_bambu') : ''}>
               {#if !isBambu}
                 <div class="console" bind:this={consoleEl}>

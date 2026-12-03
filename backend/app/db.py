@@ -1,6 +1,7 @@
 """SQLite-Zugriff und Schema-Migrationen."""
 import json
 import os
+import logging
 import sqlite3
 from contextlib import contextmanager
 from typing import Any, Iterator
@@ -208,6 +209,27 @@ MIGRATIONS: list[str] = [
     ALTER TABLE user_profiles_new RENAME TO user_profiles;
     CREATE INDEX user_profiles_kind ON user_profiles(kind, name);
     """,
+    # Prusa printers (PrusaLink) next to Klipper and Bambu. Runs with foreign keys off (see migrate()),
+    # otherwise dropping the old table would delete the jobs and slices that point to it.
+    """
+    CREATE TABLE printers_new (
+        id          INTEGER PRIMARY KEY,
+        name        TEXT NOT NULL,
+        model       TEXT NOT NULL,
+        protocol    TEXT NOT NULL CHECK (protocol IN ('moonraker', 'bambu', 'prusalink')),
+        host        TEXT NOT NULL,
+        port        INTEGER,
+        serial      TEXT,
+        access_code TEXT,
+        settings    TEXT NOT NULL DEFAULT '{}',
+        sort        INTEGER NOT NULL DEFAULT 0,
+        created_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    INSERT INTO printers_new SELECT id, name, model, protocol, host, port, serial, access_code, settings, sort,
+        created_at FROM printers;
+    DROP TABLE printers;
+    ALTER TABLE printers_new RENAME TO printers;
+    """,
 ]
 
 
@@ -225,8 +247,15 @@ def migrate() -> None:
     try:
         conn.execute("PRAGMA journal_mode = WAL")
         version = conn.execute("PRAGMA user_version").fetchone()[0]
+        # tables are rebuilt to change CHECK constraints; foreign keys off so ON DELETE doesn't fire
+        # (can only be switched outside a transaction)
+        conn.execute("PRAGMA foreign_keys = OFF")
         for i, sql in enumerate(MIGRATIONS[version:], start=version + 1):
             conn.executescript("BEGIN;" + sql + f"; PRAGMA user_version = {i}; COMMIT;")
+        bad = conn.execute("PRAGMA foreign_key_check").fetchall()
+        if bad:
+            logging.getLogger("plateful.db").warning("foreign key check after migration: %s", bad[:5])
+        conn.execute("PRAGMA foreign_keys = ON")
     finally:
         conn.close()
 

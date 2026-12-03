@@ -100,6 +100,7 @@ export default {
     printer_refused: 'Der Drucker hat den Auftrag abgelehnt.',
     access_denied: 'Der Zugangscode stimmt nicht.',
     no_answer: 'Der Drucker antwortet nicht. Ist der LAN-Modus an?',
+    missing_password: 'Das PrusaLink-Passwort fehlt.',
     missing_access: 'Seriennummer und Zugangscode fehlen.',
     model_unknown: 'Dieses Druckermodell kennt Plateful nicht.',
     plate_unknown: 'Diese Druckplatte passt nicht zum Drucker.',
@@ -238,6 +239,7 @@ export default {
       error: 'Fehler',
     },
     stage: {
+      attention: 'Braucht Aufmerksamkeit am Drucker',
       heating: 'Heizt auf',
       heating_bed: 'Heizt das Bett',
       heating_nozzle: 'Heizt die Düse',
@@ -381,6 +383,8 @@ export default {
     delete_confirm: 'Schlüssel löschen? Programme, die ihn nutzen, kommen dann nicht mehr rein.',
   },
   add: {
+    prusa_password: 'PrusaLink-Passwort',
+    prusa_password_hint: 'Am Drucker unter Einstellungen → Netzwerk → PrusaLink (Benutzer „maker“). Ältere PrusaLink-Versionen zeigen einen API-Schlüssel, dann den eintragen.',
     model_hint: 'Das Druckerprofil, mit dem Plateful slicet, samt Düsengröße.',
     model_search: 'Drucker suchen',
     model_search_ph: 'z. B. Voron 2.4 350, Ender-3, A1 mini, 0.6',

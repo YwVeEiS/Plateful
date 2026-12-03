@@ -58,7 +58,8 @@ are in [apps/android/README.md](apps/android/README.md).
 
 ### Everything else
 
-- **Printers:** Klipper printers with Moonraker and Bambu Lab printers in LAN mode, tested with a Snapmaker U1,
+- **Printers:** Klipper printers with Moonraker, Bambu Lab printers in LAN mode and Prusa printers with PrusaLink
+  (untested so far), tested with a Snapmaker U1,
   Bambu Lab P1S and X1C. Every printer the slicer has a profile for can be picked as the model, one entry per nozzle
   size, and you can import your own printer profiles from Orca. Plateful finds printers on your network. You get the live camera, temperatures, fans, speed, filament load/unload, jog controls, console, macros
   and timelapses.
@@ -162,6 +163,7 @@ web app.
 | Other Klipper printers | Moonraker, port 7125 | pick the model (and nozzle size) when you add it |
 | Bambu Lab P1S | MQTT 8883 + FTPS 990 (TLS) | **LAN mode with developer mode** enabled, serial number and access code |
 | Bambu Lab X1C | like the P1S, camera via RTSPS 322 | additionally turn on "LAN Mode Liveview" on the printer |
+| Prusa (MK4/MK4S, CORE One, XL, MINI, MK3.5, MK3S) | PrusaLink, HTTP port 80 | PrusaLink on, its password (user `maker`) or the API key of older versions; a USB stick in the printer |
 
 For Bambu Lab printers:
 
@@ -188,6 +190,12 @@ nozzle that isn't hardened. High Flow nozzles can't be set yet (the bundled Orca
 Plateful uploads the G-code and starts it with Moonraker's normal print start, so your `PRINT_START` macro runs as
 usual. Filament n goes to extruder n; tool mapping, RFID filament and the bed levelling and timelapse switches are
 U1 features. Only the U1, P1S and X1C are tested so far; reports for other printers are very welcome.
+
+**Prusa printers** connect over PrusaLink, the local web interface of the printer. Plateful shows status,
+progress, temperatures and the nozzle size, uploads the G-code to the USB stick (or PrusaLink's own storage) and
+starts it, and can pause, resume and cancel. Camera, jog controls, console and timelapses aren't available over
+PrusaLink. Plateful was written against Prusa's API description and has not been tried on a real Prusa yet, so
+please report what works and what doesn't.
 
 ## HTTPS and remote access
 
