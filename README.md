@@ -76,6 +76,8 @@ are in [apps/android/README.md](apps/android/README.md).
 - **Layer preview** after slicing, colored by feature or by filament.
 - **Library and import:** all your models with thumbnails and "print again". Open links from Printables, MakerWorld
   and direct URLs, search Printables, and share links and files from other apps.
+- **Test models:** "Print a test model" offers the models that come with Orca (3DBenchy, Orca Cube, Voron Design
+  Cube, tolerance test, stringing test and more), read from the slicer installation, with rendered previews.
 - **Spools:** works with [Spoolman](https://github.com/Donkie/Spoolman). Spools with an RFID tag are created
   automatically, and usage and cost are booked after every print.
 - **Statistics and history:** prints, success rate, time, filament and cost per printer.
@@ -338,6 +340,7 @@ Backend environment variables (all optional):
 | `SLICE_PARALLEL` | `2` | Number of slicing jobs at the same time |
 | `SLICE_TIMEOUT` | `900` | Maximum duration of a slicing job in seconds |
 | `MAX_UPLOAD_MB` | `1024` | Largest allowed file |
+| `ORCA_MODELS` | `handy_models` next to `ORCA_PROFILES` | Folder with Orca's test models ("Print a test model"); without it the button is hidden |
 | `SPOOLMAN_URL` | – | Preset the Spoolman address |
 | `DETECT_URL` | – | Preset the Obico ML API address |
 | `PLATEFUL_PUSH_SUBJECT` | `mailto:plateful@example.com` | Contact sent to push services (VAPID `sub`) |

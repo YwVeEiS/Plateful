@@ -66,8 +66,8 @@ Linux programs together with their own glibc and starts them through its loader:
   both calls in `ld-linux` and `libc.so.6` so they report "not supported" right away, which glibc handles fine.
 - **Smaller:** Orca depends on WebKit, GStreamer, ICU and more, but never uses them for slicing. Orca is built with
   BIND_NOW, so `runtime/stub_libs.py` replaces these libraries with stubs that have the same symbols. This removes 56
-  of 146 libraries (272 → 70 MB). The profiles of all vendors are included, JSON only (no images). The APK is
-  about 95 MB, about 300 MB on the device.
+  of 146 libraries (272 → 70 MB). The profiles of all vendors are included, JSON only (no images), plus Orca's test
+  models (about 5 MB). The APK is about 99 MB, about 300 MB on the device.
 - **No /etc:** under Android, glibc finds neither `/etc/resolv.conf` nor `/etc/hosts` nor `/usr/share/zoneinfo`.
   - The app writes the network's DNS servers to `files/resolv.conf` (`PLATEFUL_RESOLV`), and the backend queries
     them itself (`backend/app/android_dns.py`).

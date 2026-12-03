@@ -9,6 +9,7 @@ It uses the following components, each under its own license.
 |---|---|---|
 | [Snapmaker Orca](https://github.com/Snapmaker/OrcaSlicer) (OrcaSlicer, based on Bambu Studio / PrusaSlicer) | AGPL-3.0 | Slicing engine, unmodified AppImage, run as a separate program |
 | Printer and filament profiles from Orca | AGPL-3.0 | read from the AppImage |
+| Test models from Orca (`resources/handy_models`) | see below | read from the Orca installation, not part of Plateful |
 | Ubuntu 24.04, Python, ffmpeg | various (GPL/LGPL and others) | Ubuntu packages |
 | FastAPI | MIT | |
 | Uvicorn | BSD-3-Clause | |
@@ -51,3 +52,17 @@ checksums.
 
 Bambu Lab, Snapmaker, Printables, MakerWorld and Thingiverse are trademarks of their respective owners. Plateful is
 not affiliated with any of these companies.
+
+## Test models
+
+"Print a test model" offers the models that ship with Orca. Plateful reads them from the Orca installation (in the
+Android app they are copied from Orca's Flatpak into the app) and does not change them; the preview images are
+rendered by the backend.
+
+| Model | Source | License |
+|---|---|---|
+| 3DBenchy | Creative Tools | CC0 1.0 (since 2025, CC BY-ND 4.0 before) |
+| Orca Cube, Orca Tolerance Test, Orca String Hell | OrcaSlicer | AGPL-3.0 (OrcaSlicer repository) |
+| Voron Design Cube v7 | Voron Design | GPL-3.0 |
+| Stanford Bunny | Stanford 3D Scanning Repository | credit the Stanford Computer Graphics Laboratory, see the repository's terms |
+| Ultimate Test Block (`ksr_fdmtest_v4`) | Kickstarter | not stated |
