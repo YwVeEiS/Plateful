@@ -722,7 +722,7 @@
         </div>
         {#if view === 'layers' && result && sliceId && !editing && !painting}
           {#key sliceId}
-            <LayerView {sliceId} {bed} />
+            <LayerView {sliceId} {bed} spoolColors={filaments.map((f, i) => toolFor(i)?.color || f.color || null)} />
           {/key}
         {/if}
         <div class="modelwrap" class:hidden={view === 'layers' && result && sliceId && !editing && !painting}>
