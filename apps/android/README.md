@@ -16,7 +16,7 @@ only renames the app.
 | Variable | Default | Meaning |
 |---|---|---|
 | `PLATEFUL_APP_ID` | `com.example.plateful` | App ID (`applicationId`) |
-| `PLATEFUL_VERSION_CODE` | number of Git commits (`1` without Git) | `versionCode`, must increase with every update |
+| `PLATEFUL_VERSION_CODE` | 1000 + number of Git commits (`1000` without Git) | `versionCode`, must increase with every update |
 | `PLATEFUL_KEYSTORE` | `~/.android/plateful.keystore` | Signing key; created on the first build, the password is stored next to it in `.pass` |
 | `ANDROID_HOME`, `JAVA_HOME` | Homebrew paths | Android SDK and JDK |
 | `DEBUG` | – | `1` = WebView debugging |
