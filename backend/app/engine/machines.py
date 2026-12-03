@@ -204,6 +204,12 @@ def _vendor_of(lib: Library, machine: str) -> str | None:
     return hit[0] if hit else None
 
 
+def protocol_for(vendor: str) -> str:
+    """How Plateful talks to printers of this Orca vendor: Bambu over MQTT/FTPS, Prusa over PrusaLink,
+    everything else over Moonraker (Klipper)."""
+    return {"BBL": "bambu", "Prusa": "prusalink"}.get(vendor, "moonraker")
+
+
 def machine_list(lib: Library) -> list[dict]:
     """All instantiable system printers: [{id, label, vendor, model, nozzle, protocol}]."""
     def make():
@@ -220,7 +226,7 @@ def machine_list(lib: Library) -> list[dict]:
             out.append({
                 "id": ORCA + name, "label": name, "vendor": vendor,
                 "model": str(flat.get("printer_model") or name), "nozzle": nozzle,
-                "protocol": "bambu" if vendor == "BBL" else "moonraker",
+                "protocol": protocol_for(vendor),
             })
         out.sort(key=lambda x: (x["vendor"].lower(), x["model"].lower(), _num(x["nozzle"]) or 0))
         return out
@@ -311,7 +317,7 @@ def model_from_machine(lib: Library, model_id: str, machine_name: str, flat: dic
     nozzles = flat.get("nozzle_diameter") or ["0.4"]
     return {
         "label": label or machine_name,
-        "protocol": "bambu" if bambu else "moonraker",
+        "protocol": protocol_for(vendor),
         "vendor": vendor,
         "machine": machine_name,
         "machine_flat": flat,

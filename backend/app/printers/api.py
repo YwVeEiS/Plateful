@@ -16,7 +16,7 @@ from ..cameras import CameraError, mjpeg_response_iter, relay
 from ..db import get_db, row, transaction
 from ..engine import catalog, machines, nozzle, slicer
 from ..engine.profiles import ProfileError, first_value
-from . import bambu, discovery, moonraker
+from . import bambu, discovery, moonraker, prusalink
 from .base import PrinterError
 from .manager import load_row, manager
 
@@ -118,6 +118,15 @@ async def _check(body: PrinterIn) -> None:
             await bambu.probe(body.host, body.serial, body.access_code)
         except PrinterError as e:
             raise printer_error(e, 400) from None
+    elif proto == "prusalink":
+        if not body.access_code:
+            raise HTTPException(400, {"code": "missing_password"})
+        try:
+            found = await prusalink.probe(body.host, body.access_code, body.port)
+        except PrinterError as e:
+            raise printer_error(e, 400) from None
+        if not found:
+            raise HTTPException(400, {"code": "printer_unreachable"})
     else:
         if not await moonraker.probe(body.host, body.port or 7125):
             raise HTTPException(400, {"code": "printer_unreachable"})

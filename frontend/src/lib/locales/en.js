@@ -100,6 +100,7 @@ export default {
     printer_refused: 'The printer refused the job.',
     access_denied: 'The access code is wrong.',
     no_answer: 'The printer does not answer. Is LAN mode on?',
+    missing_password: 'The PrusaLink password is missing.',
     missing_access: 'Serial number and access code are missing.',
     model_unknown: 'Plateful does not know this printer model.',
     plate_unknown: 'This build plate does not fit the printer.',
@@ -238,6 +239,7 @@ export default {
       error: 'Error',
     },
     stage: {
+      attention: 'Needs attention at the printer',
       heating: 'Heating up',
       heating_bed: 'Heating the bed',
       heating_nozzle: 'Heating the nozzle',
@@ -381,6 +383,8 @@ export default {
     delete_confirm: 'Delete this key? Programs using it will no longer get in.',
   },
   add: {
+    prusa_password: 'PrusaLink password',
+    prusa_password_hint: 'On the printer under Settings → Network → PrusaLink (user “maker”). Older PrusaLink versions show an API key; enter that instead.',
     model_hint: 'The printer profile Plateful slices with, including the nozzle size.',
     model_search: 'Search printer',
     model_search_ph: 'e.g. Voron 2.4 350, Ender-3, A1 mini, 0.6',

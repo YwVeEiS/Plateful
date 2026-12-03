@@ -12,10 +12,11 @@ from ..live import hub
 from .bambu import BambuAdapter
 from .base import Adapter
 from .moonraker import MoonrakerAdapter
+from .prusalink import PrusaLinkAdapter
 
 log = logging.getLogger("plateful.printers")
 
-ADAPTERS = {"moonraker": MoonrakerAdapter, "bambu": BambuAdapter}
+ADAPTERS = {"moonraker": MoonrakerAdapter, "bambu": BambuAdapter, "prusalink": PrusaLinkAdapter}
 BROADCAST_EVERY = 1.0
 
 

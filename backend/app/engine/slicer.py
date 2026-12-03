@@ -90,6 +90,31 @@ def _write_json(path: Path, data: dict) -> str:
     return str(path)
 
 
+# Some vendor profiles (Prusa) write these as a one-item list. The CLI wants text, else it reads them as empty
+# and every compatible_printers_condition on printer_notes fails ("process not compatible with printer").
+TEXT_KEYS = ("printer_notes", "print_settings_id", "printer_settings_id", "printer_model", "printer_variant")
+
+
+def _text_keys(d: dict) -> None:
+    for k in TEXT_KEYS:
+        if isinstance(d.get(k), list):
+            d[k] = "\n".join(str(x) for x in d[k])
+
+
+def _pin_compatible(machine: dict, profiles: list[dict]) -> None:
+    """Plateful has already checked that these profiles fit (engine/machines.py). The CLI only accepts a
+    profile whose compatible_printers names the printer; it doesn't evaluate compatible_printers_condition
+    (e.g. Prusa's printer_notes=~/.*MK4S.*/), so name the printer explicitly."""
+    name = machine.get("name")
+    if not name:
+        return
+    for p in profiles:
+        cp = p.get("compatible_printers") or []
+        if name not in cp:
+            p["compatible_printers"] = [*cp, name]
+            p["compatible_printers_condition"] = ""
+
+
 def _first(v):
     return v[0] if isinstance(v, list) and v else v
 
@@ -130,6 +155,7 @@ def build_command(job: SliceJob) -> list[str]:
     except ProfileError as e:
         raise SliceError("profile_missing", str(e)) from None
     nozzle.apply(machine, job.nozzle_type)
+    _text_keys(machine)
     machine_p = _write_json(w / "machine.json", machine)
     overrides = catalog.basic_overrides(job.basic, job.plate_type)
     fils: list[dict] = []
@@ -263,6 +289,8 @@ def build_command(job: SliceJob) -> list[str]:
             cols = [c if _HEX.fullmatch(c or "") else (fd.get("filament_colour") or ["#FFFFFF"])[0]
                     for c, fd in zip(job.colors + [""] * len(fils), fils)]
             process["filament_colour"] = cols
+        if m.get("generic"):
+            _pin_compatible(machine, [process, *fils])
         process_p = _write_json(w / "process.json", process)
         fil_paths = [_write_json(w / f"filament_{i + 1}.json", fd) for i, fd in enumerate(fils)]
         cmd += ["--load-settings", f"{machine_p};{process_p}", "--load-filaments", ";".join(fil_paths)]
