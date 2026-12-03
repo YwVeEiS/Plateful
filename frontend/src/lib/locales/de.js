@@ -204,6 +204,7 @@ export default {
     done: 'Passwort geändert. Du kannst dich jetzt anmelden.',
   },
   printers: {
+    offline_title: 'Nicht erreichbar ({n})',
     model_hint: 'Ändern, wenn du eine andere Düsengröße einsetzt.',
     title: 'Drucker',
     greeting_morning: 'Guten Morgen, {name}',

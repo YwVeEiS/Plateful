@@ -204,6 +204,7 @@ export default {
     done: 'Password changed. You can sign in now.',
   },
   printers: {
+    offline_title: 'Not reachable ({n})',
     model_hint: 'Change it when you swap the nozzle for another size.',
     title: 'Printers',
     greeting_morning: 'Good morning, {name}',
