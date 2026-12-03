@@ -17,6 +17,7 @@
   let failed = $state(false);
   let loading = $state(true);
   let api = null;
+  const DEFAULT_COLOR = '#c9ccd1';
 
   export function snapshot(size = 300) {
     return api?.snapshot(size) ?? null;
@@ -65,9 +66,18 @@
     const on = painting;
     if (ready) api?.setPainting?.(on);
   });
+  // materials of the model per filament (1-based), so a changed colour (other spool, printer state arriving
+  // later) shows without reloading the model
+  const filamentMats = [];
+  function paintMaterials(list) {
+    // painted meshes show vertex colours on a white material (lib/painter.js), the palette covers those
+    for (const { mat, n } of filamentMats) if (!mat.vertexColors) mat.color.set(list[n - 1] || list[0] || DEFAULT_COLOR);
+  }
   $effect(() => {
     const list = colors;
-    if (ready) api?.painter?.setPalette(list);
+    if (!ready) return;
+    paintMaterials(list);
+    api?.painter?.setPalette(list);
   });
 
   onMount(() => {
@@ -108,8 +118,11 @@
   });
 
   async function parse(THREE, buf, ext, colors) {
-    const material = (hex) =>
-      new THREE.MeshStandardMaterial({ color: new THREE.Color(hex || '#c9ccd1'), roughness: 0.62, metalness: 0.02 });
+    const material = (hex, n = 1) => {
+      const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color(hex || DEFAULT_COLOR), roughness: 0.62, metalness: 0.02 });
+      filamentMats.push({ mat, n });
+      return mat;
+    };
     if (ext === '.stl') {
       const { STLLoader } = await import('three/examples/jsm/loaders/STLLoader.js');
       const geo = new STLLoader().parse(buf);
@@ -125,7 +138,7 @@
     // and returns the meshes so they can be painted on. Otherwise the Three.js loader (e.g. colour groups).
     try {
       const { parse3mf } = await import('../lib/threemf.js');
-      return parse3mf(THREE, buf, (ext) => material(colors[ext - 1] ?? colors[0]));
+      return parse3mf(THREE, buf, (ext) => material(colors[ext - 1] ?? colors[0], ext));
     } catch (e) {
       console.info('3MF through the Three.js loader', e?.message);
     }
