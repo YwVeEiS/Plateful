@@ -158,7 +158,7 @@
   }
   .two {
     display: grid;
-    grid-template-columns: 2fr 1fr;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
     gap: 12px;
   }
   .save.inline {

@@ -1057,6 +1057,8 @@
 <style>
   .layout {
     display: grid;
+    /* minmax(0, …): otherwise wide content (plate strip) stretches the column and the whole page on phones */
+    grid-template-columns: minmax(0, 1fr);
     gap: 24px;
   }
   @media (min-width: 900px) {
@@ -1119,6 +1121,7 @@
   }
   .viewbar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: center;
     gap: 8px;
