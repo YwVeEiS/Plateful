@@ -4,10 +4,10 @@
 #
 # Usage: apps/android/build.sh [--install [device]]
 #   --install            install via adb afterwards (device: serial or IP:port, otherwise the only one)
-#   DEBUG=1              WebView per chrome://inspect untersuchbar
+#   DEBUG=1              WebView inspectable via chrome://inspect
 #   PLATEFUL_APP_ID      app id (applicationId). Set your own before building, e.g.
 #                        org.example.plateful; the default is the placeholder com.example.plateful
-#   PLATEFUL_VERSION_CODE   versionCode (default: number of Git commits); must grow with every update
+#   PLATEFUL_VERSION_CODE   versionCode (default: 1000 + number of Git commits); must grow with every update
 #   ANDROID_HOME, JAVA_HOME   default: Homebrew (android-commandlinetools, openjdk@21)
 # Result: apps/android/build/Plateful.apk
 #
@@ -42,10 +42,10 @@ ORCA_VERSION=$(sed -n 's/^orca=//p' "$RT/runtime.txt")
 
 VERSION=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$ROOT/apps/tauri/package.json")
 if git -C "$ROOT" rev-parse HEAD >/dev/null 2>&1; then
-  CODE="${PLATEFUL_VERSION_CODE:-$(git -C "$ROOT" rev-list --count HEAD)}"
+  CODE="${PLATEFUL_VERSION_CODE:-$((1000 + $(git -C "$ROOT" rev-list --count HEAD)))}"
   NAME="$VERSION-$(git -C "$ROOT" rev-parse --short HEAD)"
 else
-  CODE="${PLATEFUL_VERSION_CODE:-1}"
+  CODE="${PLATEFUL_VERSION_CODE:-1000}"
   NAME="$VERSION"
 fi
 step "Plateful $NAME ($APP_ID, versionCode $CODE, Orca $ORCA_VERSION)"
