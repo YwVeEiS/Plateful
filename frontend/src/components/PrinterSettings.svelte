@@ -24,6 +24,29 @@
   let cams = $state([]);
   let model = $state('');
   let picking = $state(false);
+  let ntype = $state('');
+  let noz = $state(null);   // GET /printers/:id/nozzle
+
+  const nozzleTypes = $derived([
+    { value: '', label: t('nozzle.auto') },
+    { value: 'brass', label: t('nozzle.brass') },
+    { value: 'stainless_steel', label: t('nozzle.stainless_steel') },
+    { value: 'hardened_steel', label: t('nozzle.hardened_steel') },
+  ]);
+  const mm = (d) => (d ? String(d).replace('.', t('nozzle.decimal')) : '');
+  const nozzleNote = $derived([
+    noz?.reported?.diameter ? t('nozzle.reported', { d: mm(noz.reported.diameter) }) : '',
+    !ntype ? autoText : '',
+    t('nozzle.type_hint'),
+  ].filter(Boolean).join(' '));
+  // what "Auto" means right now: reported by the printer, else from the profile
+  const autoText = $derived.by(() => {
+    if (!noz) return '';
+    const rep = noz.reported?.type;
+    if (rep) return t('nozzle.auto_reported', { type: t('nozzle.' + rep) });
+    if (noz.profile?.type) return t('nozzle.auto_profile', { type: t('nozzle.' + noz.profile.type) });
+    return '';
+  });
 
   $effect(() => {
     if (printer) {
@@ -35,6 +58,9 @@
       error = '';
       confirmDelete = false;
       cams = [];
+      ntype = printer.settings?.nozzle_type || '';
+      noz = null;
+      get(`/printers/${printer.id}/nozzle`).then((r) => (noz = r)).catch(() => {});
       get(`/printers/${printer.id}/cameras`).then((r) => (cams = r.cameras)).catch(() => {});
       open = true;
     }
@@ -55,6 +81,7 @@
       if (host.trim() && host.trim() !== printer.host) body.host = host.trim();
       if (code.trim()) body.access_code = code.trim();
       if (model && model !== printer.model) body.model = model;
+      if (ntype !== (printer.settings?.nozzle_type || '')) body.nozzle_type = ntype;
       if (Object.keys(body).length) upsertPrinter(await api(`/printers/${printer.id}`, { method: 'PATCH', body }));
       if (body.model) await refreshCatalog();
       const clean = cams.filter((c) => c.url.trim()).map((c) => ({ name: c.name.trim(), url: c.url.trim(), kind: c.kind }));
@@ -93,6 +120,17 @@
         <List header={t('add.model')} footer={t('printers.model_hint')}>
           <Row title={modelLabel(model)} onclick={() => (picking = true)} chevron />
         </List>
+        {#if noz?.suggest && model === printer.model}
+          <div class="suggest">
+            <p>{t('nozzle.mismatch', { reported: mm(noz.reported?.diameter), profile: mm(noz.profile?.diameter) })}</p>
+            <Button kind="secondary" size="sm" onclick={() => (model = noz.suggest.model)}>
+              {t('nozzle.switch', { model: noz.suggest.label })}
+            </Button>
+          </div>
+        {/if}
+        <p class="lbl">{t('nozzle.type')}</p>
+        <Segmented options={nozzleTypes} bind:value={ntype} />
+        <p class="note">{nozzleNote}</p>
         <Field label={t('printers.name')} bind:value={name} required />
         <Field label={t('printers.host')} bind:value={host} required />
         {#if printer.protocol === 'bambu'}
@@ -151,6 +189,16 @@
     font-size: 13px;
     color: var(--text-2);
     margin: 8px 4px 20px;
+  }
+  .suggest {
+    padding: 12px;
+    border-radius: var(--r);
+    background: var(--fill);
+    margin: -8px 0 16px;
+    font-size: 14px;
+  }
+  .suggest p {
+    margin: 0 0 10px;
   }
   .del {
     margin-top: 24px;

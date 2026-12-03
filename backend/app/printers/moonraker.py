@@ -56,6 +56,7 @@ class MoonrakerAdapter(Adapter):
         self._wake = asyncio.Event()
         self._camera: dict | None = None
         self._u1 = False  # Snapmaker U1: print_task_config, MAP_TABLE
+        self._nozzle: str | None = None  # nozzle_diameter of [extruder] in the Klipper config
 
     async def start(self) -> None:
         self.client = httpx.AsyncClient(base_url=self.base, timeout=httpx.Timeout(8, connect=4))
@@ -86,6 +87,13 @@ class MoonrakerAdapter(Adapter):
         for o in objs:
             if o.startswith("fan_generic "):
                 self._fans[o.split(" ", 1)[1].removesuffix("_fan")] = o
+        try:
+            c = await self.client.get("/printer/objects/query?configfile=settings")
+            ext = ((c.json().get("result", {}).get("status", {}).get("configfile") or {}).get("settings") or {}).get("extruder") or {}
+            nd = ext.get("nozzle_diameter")
+            self._nozzle = f"{float(nd):g}" if nd not in (None, "") else None
+        except Exception:  # noqa: BLE001
+            self._nozzle = None
         extra = self._extruders + self._leds + list(self._fans.values())
         self._query = QUERY + "".join("&" + quote(o) for o in extra)
         try:
@@ -190,6 +198,8 @@ class MoonrakerAdapter(Adapter):
         if cav and cav.get("temperature") is not None:
             temps["chamber"] = {"cur": round(cav["temperature"]), "target": None}
         st["temps"] = temps
+        if self._nozzle:
+            st["nozzle"] = {"diameter": self._nozzle, "type": None}
 
         if not self._u1:
             # any other Klipper printer: one tool per extruder, filament unknown

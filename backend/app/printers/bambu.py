@@ -30,6 +30,7 @@ log = logging.getLogger("plateful.bambu")
 
 STATUS = {"IDLE": "idle", "PREPARE": "preparing", "SLICING": "preparing", "RUNNING": "printing",
           "PAUSE": "paused", "FINISH": "finished", "FAILED": "error", "INIT": "idle", "OFFLINE": "offline"}
+NOZZLE_TYPES = ("brass", "stainless_steel", "hardened_steel")
 PRINT_CANCELLED = 0x0300400C  # print_error after a cancelled print ("The task was canceled")
 # Schritt vor/zwischen dem Druck (stg_cur) → Schlüssel für die WebApp
 STAGES = {1: "leveling", 2: "heating_bed", 3: "vibration", 4: "changing_filament", 6: "runout",
@@ -209,6 +210,10 @@ class BambuAdapter(Adapter):
             st["remaining"] = rem * 60 if isinstance(rem, (int, float)) and status != "finished" else None
         if status == "error" or (err and status in ("paused", "error")):
             st["error"] = f"bambu_{err:08X}" if err else "print_failed"
+        nd = p.get("nozzle_diameter")
+        if nd not in (None, "", 0, "0"):
+            nt = p.get("nozzle_type")
+            st["nozzle"] = {"diameter": _nozzle_str(nd), "type": nt if nt in NOZZLE_TYPES else None}
         hms = p.get("hms") or []
         if hms:
             st["message"] = ";".join(f"{h.get('attr', 0):08X}_{h.get('code', 0):08X}" for h in hms[:3])
@@ -441,6 +446,14 @@ def _num(v, lo: float, hi: float) -> float:
     if not lo <= x <= hi:
         raise PrinterError("invalid_action")
     return x
+
+
+def _nozzle_str(v) -> str:
+    """0.4 / "0.40" / "0.4" → "0.4" (as the profile names write it)."""
+    try:
+        return f"{float(v):g}"
+    except (TypeError, ValueError):
+        return str(v)
 
 
 # --- FTPS ------------------------------------------------------------------------------

@@ -19,7 +19,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from .. import config
-from . import catalog, files3d, gcode, scene
+from . import catalog, files3d, gcode, nozzle, scene
 from .profiles import Library, ProfileError
 
 log = logging.getLogger("plateful.slicer")
@@ -77,6 +77,7 @@ class SliceJob:
     parts: dict | None = None       # Teile und Höhenbereiche je Quelle (scene.clean_parts), nur mit edit
     mixes: str = ""                 # Mischfarben als mixed_filament_definitions (scene.clean_mixes)
     base_extruder: int | None = None  # ganzes Modell in diesem Filament (auch Mischung), nur mit edit
+    nozzle_type: str | None = None  # brass / stainless_steel / hardened_steel (engine/nozzle.py), None = profile
 
 
 _HEX = re.compile(r"#[0-9A-Fa-f]{6}")
@@ -128,8 +129,10 @@ def build_command(job: SliceJob) -> list[str]:
                    else lib.flat("machine", m["machine"], m["vendor"]))
     except ProfileError as e:
         raise SliceError("profile_missing", str(e)) from None
+    nozzle.apply(machine, job.nozzle_type)
     machine_p = _write_json(w / "machine.json", machine)
     overrides = catalog.basic_overrides(job.basic, job.plate_type)
+    fils: list[dict] = []
 
     if ext == ".3mf":
         inp = w / ("input" + ext)
@@ -243,7 +246,7 @@ def build_command(job: SliceJob) -> list[str]:
             process["enable_support"] = "1"
             process["support_type"] = "tree(manual)"
             process["support_on_build_plate_only"] = "0"
-        fils = []
+        fils.clear()
         for i, name in enumerate(job.filaments or ["Generic PLA"]):
             own = job.filament_data[i] if i < len(job.filament_data) else None
             if own:
@@ -264,13 +267,31 @@ def build_command(job: SliceJob) -> list[str]:
         fil_paths = [_write_json(w / f"filament_{i + 1}.json", fd) for i, fd in enumerate(fils)]
         cmd += ["--load-settings", f"{machine_p};{process_p}", "--load-filaments", ";".join(fil_paths)]
     cmd.append(str(inp))
+    _nozzle_check(lib, job, machine, fils)
     return cmd
+
+
+def _nozzle_check(lib, job: SliceJob, machine: dict, fils: list[dict]) -> None:
+    """Filaments the nozzle is too soft for (carbon/glass fibre on brass): kept for collect()."""
+    if not fils:  # project settings from the 3MF: look at the chosen filament profiles
+        for i, name in enumerate(job.filaments):
+            own = job.filament_data[i] if i < len(job.filament_data) else None
+            try:
+                fils.append(own or lib.flat("filament", name))
+            except ProfileError:
+                fils.append({})
+    bad = nozzle.abrasive(fils, machine, job.nozzle_type)
+    p = job.workdir / "nozzle_warning.json"
+    if bad:
+        _write_json(p, {"filaments": bad, "hrc": nozzle.machine_hrc(machine, job.nozzle_type)})
+    else:
+        p.unlink(missing_ok=True)
 
 
 def collect_other(job: SliceJob, plate: int, workdir: Path) -> dict:
     """Weitere Platte aus demselben Orca-Lauf als eigenes Ergebnis (eigener Ordner)."""
     workdir.mkdir(parents=True, exist_ok=True)
-    for name in ("result.gcode.3mf", f"plate_{plate}.gcode"):
+    for name in ("result.gcode.3mf", f"plate_{plate}.gcode", "nozzle_warning.json"):
         src, dst = job.workdir / name, workdir / name
         if src.exists() and not dst.exists():
             try:
@@ -431,4 +452,15 @@ def collect(job: SliceJob, code: int | None = 0, logtext: str = "", secs: float 
         "output": out.name,
         "slice_seconds": secs,
         "has_thumbnail": bool(thumb),
+        **_warnings(job),
     }
+
+
+def _warnings(job: SliceJob) -> dict:
+    p = job.workdir / "nozzle_warning.json"
+    if not p.exists():
+        return {}
+    try:
+        return {"warnings": [{"code": "nozzle_too_soft", **json.loads(p.read_text(encoding="utf-8"))}]}
+    except (OSError, ValueError):
+        return {}

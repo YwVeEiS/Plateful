@@ -28,7 +28,7 @@ from pydantic import BaseModel, Field
 from . import config, db, spools, stats, userprofiles
 from .auth import current_user
 from .db import get_db, row, rows, transaction
-from .engine import catalog, device, files3d, layers, scene, slicer
+from .engine import catalog, device, files3d, layers, nozzle, scene, slicer
 from .live import hub
 from .printers.base import PrinterError
 from .printers.manager import load_row, manager
@@ -532,7 +532,8 @@ async def create_slice(body: SliceIn, user: dict = Depends(current_user), conn: 
                           creator_foreign=bool(use_creator) and not catalog.same_printer(model_id, analysis.get("creator_printer")),
                           thumbnail=_decode_png(body.thumbnail), edit=edit, paint=paint, parts=parts, mixes=mix_defs, base_extruder=base_ext,
                           colors=filament_colors(tools, mapping, wanted),
-                          process_profile=own_process, filament_data=own_fils)
+                          process_profile=own_process, filament_data=own_fils,
+                          nozzle_type=nozzle.effective_type(prow["settings"], a.state if a else None))
     if edit:
         job.plate = 1  # bearbeitete Projekte haben nur noch eine Platte
     more_jobs = [(i, dataclasses.replace(job, workdir=config.SLICES_DIR / str(i), edit=e)) for i, e in more]

@@ -763,6 +763,9 @@
             {#each short as f (f.spool_id)}
               <p class="err short"><Icon name="warning" size={18} stroke={2} />{t('print.spool_short', { need: grams(f.need), left: grams(f.left) })}</p>
             {/each}
+            {#if result.warnings?.some((w) => w.code === 'nozzle_too_soft')}
+              <p class="err short"><Icon name="warning" size={18} stroke={2} />{t('print.nozzle_too_soft')}</p>
+            {/if}
             {#if (result.grams?.filter((g) => g > 0).length ?? 0) > 1}
               <div class="per-color">
                 {#each result.grams as g, i}
