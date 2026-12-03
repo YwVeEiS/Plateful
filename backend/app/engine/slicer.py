@@ -77,6 +77,7 @@ class SliceJob:
     parts: dict | None = None       # Teile und Höhenbereiche je Quelle (scene.clean_parts), nur mit edit
     mixes: str = ""                 # Mischfarben als mixed_filament_definitions (scene.clean_mixes)
     base_extruder: int | None = None  # ganzes Modell in diesem Filament (auch Mischung), nur mit edit
+    process_name: str | None = None  # Orca process profile picked by the user instead of the quality
     nozzle_type: str | None = None  # brass / stainless_steel / hardened_steel (engine/nozzle.py), None = profile
 
 
@@ -233,6 +234,11 @@ def build_command(job: SliceJob) -> list[str]:
             quality = job.basic.get("quality", "standard")
             if job.process_profile:
                 process = json.loads(json.dumps(job.process_profile))
+            elif job.process_name:
+                try:
+                    process = lib.flat("process", job.process_name, m["vendor"])
+                except ProfileError as e:
+                    raise SliceError("profile_missing", str(e)) from None
             else:
                 try:
                     process = lib.flat("process", m["quality"][quality], m["vendor"])

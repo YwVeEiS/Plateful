@@ -306,6 +306,9 @@ class SliceIn(BaseModel):
     device: bool = False                                # auf dem Gerät des Nutzers slicen (App, engine/device.py)
     process_profile: int | None = None                  # eigenes Prozessprofil (userprofiles) statt der Qualität
     filament_profiles: list[int | None] = Field(default_factory=list, max_length=32)  # je Filament, None = passend
+    # Orca's own profiles picked by name (GET /printers/{id}/system-profiles); own profiles above win
+    process_name: str | None = Field(default=None, max_length=300)
+    filament_names: list[str | None] = Field(default_factory=list, max_length=32)
 
 
 def public_slice(r: dict) -> dict:
@@ -357,6 +360,7 @@ def filament_profiles(model_id: str, tools: list[dict], mapping: list[int], want
 def advanced_fields(printer_id: int, quality: str = "standard", plate_type: str | None = None, tool: int = 0,
                     supports: str = "off", adhesion: str = "auto", strength: str = "normal",
                     process_profile: int | None = None, filament_profile: int | None = None,
+                    process_name: str | None = None, filament_name: str | None = None,
                     user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
     """Advanced-Felder mit den Werten, die ohne Änderung gelten (Prozessprofil mit den Basic-Einstellungen
     + Filament im Werkzeug)."""
@@ -373,6 +377,8 @@ def advanced_fields(printer_id: int, quality: str = "standard", plate_type: str 
     try:
         if process_profile:
             process = userprofiles.resolve(conn, process_profile, "process", prow["model"])[0]
+        elif process_name and process_name in {p["name"] for p in catalog.system_processes(lib, m)}:
+            process = lib.flat("process", process_name, m["vendor"])
         else:
             process = lib.flat("process", m["quality"][quality], m["vendor"])
         basic = catalog.clean_basic({"supports": supports, "adhesion": adhesion, "strength": strength})
@@ -380,6 +386,9 @@ def advanced_fields(printer_id: int, quality: str = "standard", plate_type: str 
         if filament_profile:
             filament, info = userprofiles.resolve(conn, filament_profile, "filament", prow["model"])
             name = info["name"]
+        elif filament_name and filament_name in {x["name"] for x in catalog.system_filaments(lib, m)}:
+            name = filament_name
+            filament = lib.flat("filament", name)
         else:
             name = filament_profiles(prow["model"], tools, [tool], [{}])[0]
             filament = lib.flat("filament", name)
@@ -452,6 +461,21 @@ async def create_slice(body: SliceIn, user: dict = Depends(current_user), conn: 
         filaments = filament_profiles(model_id, tools, mapping, wanted)
     except KeyError as e:
         raise HTTPException(400, {"code": "profile_missing", "detail": str(e)}) from None
+    # Orca-Profile, die der Nutzer gewählt hat (nur solche, die zum Drucker passen)
+    sys_info = {}
+    process_name = None
+    if body.process_name and not body.process_profile:
+        if body.process_name not in {p["name"] for p in catalog.system_processes(slicer.library(), m)}:
+            raise HTTPException(400, {"code": "profile_unknown"})
+        process_name = sys_info["process"] = body.process_name
+    if any(body.filament_names):
+        allowed = {x["name"] for x in catalog.system_filaments(slicer.library(), m)}
+        for i, name in enumerate(body.filament_names[:len(filaments)]):
+            if name:
+                if name not in allowed:
+                    raise HTTPException(400, {"code": "profile_unknown"})
+                filaments[i] = name
+                sys_info.setdefault("filaments", {})[str(i)] = name
     # eigene Profile für diesen Drucker auflösen
     own_process, own_fils, own_info = None, [], {}
     if body.process_profile:
@@ -469,6 +493,8 @@ async def create_slice(body: SliceIn, user: dict = Depends(current_user), conn: 
               "mapping": mapping, "filaments": filaments}
     if own_info:
         params["profiles"] = own_info
+    if sys_info:
+        params["system_profiles"] = sys_info
     if body.device:
         params["device"] = True
     if advanced:
@@ -532,7 +558,7 @@ async def create_slice(body: SliceIn, user: dict = Depends(current_user), conn: 
                           creator_foreign=bool(use_creator) and not catalog.same_printer(model_id, analysis.get("creator_printer")),
                           thumbnail=_decode_png(body.thumbnail), edit=edit, paint=paint, parts=parts, mixes=mix_defs, base_extruder=base_ext,
                           colors=filament_colors(tools, mapping, wanted),
-                          process_profile=own_process, filament_data=own_fils,
+                          process_profile=own_process, filament_data=own_fils, process_name=process_name,
                           nozzle_type=nozzle.effective_type(prow["settings"], a.state if a else None))
     if edit:
         job.plate = 1  # bearbeitete Projekte haben nur noch eine Platte

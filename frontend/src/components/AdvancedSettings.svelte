@@ -5,7 +5,7 @@
   import { t } from '../lib/i18n.svelte.js';
   import { get } from '../lib/api.js';
 
-  let { printerId, basic = {}, plateType = null, tool = 0, processProfile = null, filamentProfile = null, values = $bindable({}) } = $props();
+  let { printerId, basic = {}, plateType = null, tool = 0, processProfile = null, filamentProfile = null, processName = null, filamentName = null, values = $bindable({}) } = $props();
 
   const GROUPS = ['quality', 'strength', 'speed', 'support', 'filament', 'other'];
   let fields = $state([]);
@@ -27,6 +27,8 @@
     if (plateType) q.set('plate_type', plateType);
     if (processProfile) q.set('process_profile', String(processProfile));
     if (filamentProfile) q.set('filament_profile', String(filamentProfile));
+    if (processName) q.set('process_name', processName);
+    if (filamentName) q.set('filament_name', filamentName);
     let gone = false;
     error = null;
     get(`/advanced?${q}`)

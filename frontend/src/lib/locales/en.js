@@ -733,6 +733,11 @@ export default {
     auto: 'Automatic (matching the spool)',
     filament_profile: 'Filament profile',
     process_profile: 'Process profile',
+    own: 'Your profiles',
+    orca: 'Orca profiles',
+    orca_search: 'Search filament profiles',
+    orca_hint: 'Shows the profiles for this material. Search to see all.',
+    orca_none: 'No matching profile.',
     process_none: 'Plateful quality',
     group: {
       temperature: 'Temperatures',

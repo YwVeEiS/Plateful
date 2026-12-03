@@ -88,6 +88,12 @@
     .catch(() => null);
   const ownFilaments = $derived(ownProfiles.filter((x) => x.kind === 'filament'));
   const ownProcesses = $derived(ownProfiles.filter((x) => x.kind === 'process'));
+  // Orca's own profiles for the chosen printer; a choice is stored as "sys:<name>", own profiles as their id
+  let sysProfiles = $state({ processes: [], filaments: [] });
+  let filSearch = $state('');
+  const isSys = (v) => typeof v === 'string' && v.startsWith('sys:');
+  const processProfileId = $derived(typeof processProfile === 'number' ? processProfile : null);
+  const processName = $derived(isSys(processProfile) ? processProfile.slice(4) : null);
   let sending = $state('');
   let plateAsk = $state(null); // Aktion, die nach „Platte frei“ ausgeführt wird
 
@@ -101,7 +107,28 @@
   let mixes = $state([]);
   let baseFil = $state('');
   const filaments = $derived([...baseFilaments, ...extraFilaments]);
-  const filProfileIds = $derived(filaments.map((_, i) => filProfiles[i] ?? null));
+  const filProfileIds = $derived(filaments.map((_, i) => (typeof filProfiles[i] === 'number' ? filProfiles[i] : null)));
+  const filNames = $derived(filaments.map((_, i) => (isSys(filProfiles[i]) ? filProfiles[i].slice(4) : null)));
+  $effect(() => {
+    const id = printerId;
+    sysProfiles = { processes: [], filaments: [] };
+    if (!id) return;
+    get(`/printers/${id}/system-profiles`)
+      .then((r) => {
+        if (printerId === id) sysProfiles = r;
+      })
+      .catch(() => {});
+  });
+  // filament profiles for the colour being picked: same material first, then by search
+  const sysFilChoices = $derived.by(() => {
+    if (picking == null) return [];
+    const want = (toolFor(picking)?.type || filaments[picking]?.type || '').toUpperCase();
+    const q = filSearch.trim().toLowerCase();
+    let list = sysProfiles.filaments;
+    if (q) list = list.filter((f) => `${f.name} ${f.type} ${f.vendor}`.toLowerCase().includes(q));
+    else if (want) list = list.filter((f) => f.type === want);
+    return list.slice(0, 60);
+  });
   const plates = $derived(analysis.plates ?? []);
   const printer = $derived(printerId ? printerById(printerId) : null);
   const model = $derived(printer ? store.catalog?.models?.[printer.model] : null);
@@ -217,6 +244,12 @@
       for (const [i, info] of Object.entries(p.profiles.filaments)) fp[Number(i)] = info.id;
       filProfiles = fp;
     }
+    if (p.system_profiles?.process) processProfile = 'sys:' + p.system_profiles.process;
+    if (p.system_profiles?.filaments) {
+      const fp = [...filProfiles];
+      for (const [i, name] of Object.entries(p.system_profiles.filaments)) fp[Number(i)] = 'sys:' + name;
+      filProfiles = fp;
+    }
     if (p.advanced && Object.keys(p.advanced).length) {
       advanced = { ...p.advanced };
       advancedOn = true;
@@ -258,6 +291,9 @@
     const p = printerById(id);
     plateType = p?.settings?.plate ?? store.catalog?.models?.[p?.model]?.default_plate ?? 'textured';
     options.bed_level = p?.protocol === 'bambu';
+    // Orca profiles belong to one printer
+    if (isSys(processProfile)) processProfile = null;
+    if (filProfiles.some(isSys)) filProfiles = filProfiles.map((v) => (isSys(v) ? null : v));
     remap();
   }
 
@@ -468,7 +504,7 @@
   // Slicing starts only from the button. wantKey describes the current settings, sentKey the ones of the
   // last slice; if they differ, the result is stale and can't be printed until it's sliced again.
   let sentKey = $state('');
-  const wantKey = $derived(JSON.stringify({ printerId, useCreator, plates: [plate, ...morePlates].sort((a, b) => a - b), mapping, basic, plateType, advanced: advancedOn ? advanced : {}, processProfile, filProfileIds, edit, extraEdits, paintVersion: paint ? paintVersion : 0, partsKey, mixes: validMixes, baseFil }));
+  const wantKey = $derived(JSON.stringify({ printerId, useCreator, plates: [plate, ...morePlates].sort((a, b) => a - b), mapping, basic, plateType, advanced: advancedOn ? advanced : {}, processProfile, filProfileIds, filNames, edit, extraEdits, paintVersion: paint ? paintVersion : 0, partsKey, mixes: validMixes, baseFil }));
   const canSlice = $derived(!!file && !!printerId && mapping.length > 0 && !editing && !painting && prefill !== 'pending' && (!snapshotWanted() || viewerSettled));
   const stale = $derived(!!sentKey && wantKey !== sentKey); // only another of the chosen plates viewed: same key
   const slicing = $derived(!!sliceId && !!slice && !stale && !['done', 'failed', 'cancelled'].includes(slice.status));
@@ -497,8 +533,10 @@
         use_creator: creatorPossible && useCreator,
         basic,
         advanced: advancedOn ? advanced : {},
-        process_profile: processProfile,
+        process_profile: processProfileId,
         filament_profiles: filProfileIds,
+        process_name: processName,
+        filament_names: filNames,
         plate_type: plateType,
         mapping,
         thumbnail: snapshotWanted() ? viewer?.snapshot(300) : null,
@@ -594,9 +632,11 @@
     next[i] = id;
     filProfiles = next;
     picking = null;
+    filSearch = '';
   }
 
   function profileName(id) {
+    if (isSys(id)) return id.slice(4);
     return ownProfiles.find((x) => x.id === id)?.name ?? '';
   }
 
@@ -852,7 +892,7 @@
             {#each shownIdx as i (i)}
               {@const f = filaments[i]}
               {@const tl = toolFor(i)}
-              <Row onclick={() => (picking = i)} disabled={!tools.length && !ownFilaments.length} chevron>
+              <Row onclick={() => (picking = i)} disabled={!tools.length && !ownFilaments.length && !sysProfiles.filaments.length} chevron>
                 <span class="maprow" class:unused={used && !used.includes(i)}>
                   {#if shownIdx.length > 1}
                     <span class="sw" style:background={f.color || 'var(--fill)'}></span>
@@ -873,11 +913,20 @@
           {#if !(creatorPossible && useCreator)}
             <List header={t('print.settings')}>
               <div class="pad stack">
-                {#if ownProcesses.length}
+                {#if ownProcesses.length || sysProfiles.processes.length}
                   <label>{t('profiles.process_profile')}
                     <select class="select" bind:value={processProfile} aria-label={t('profiles.process_profile')}>
                       <option value={null}>{t('profiles.process_none')}</option>
-                      {#each ownProcesses as op (op.id)}<option value={op.id}>{op.name}</option>{/each}
+                      {#if ownProcesses.length}
+                        <optgroup label={t('profiles.own')}>
+                          {#each ownProcesses as op (op.id)}<option value={op.id}>{op.name}</option>{/each}
+                        </optgroup>
+                      {/if}
+                      {#if sysProfiles.processes.length}
+                        <optgroup label={t('profiles.orca')}>
+                          {#each sysProfiles.processes as sp (sp.name)}<option value={'sys:' + sp.name}>{sp.name}</option>{/each}
+                        </optgroup>
+                      {/if}
                     </select>
                   </label>
                 {/if}
@@ -896,7 +945,7 @@
               </Row>
             </List>
             {#if advancedOn}
-              <AdvancedSettings {printerId} {basic} {plateType} tool={mapping[0] ?? 0} {processProfile} filamentProfile={filProfileIds[0]} bind:values={advanced} />
+              <AdvancedSettings {printerId} {basic} {plateType} tool={mapping[0] ?? 0} processProfile={processProfileId} filamentProfile={filProfileIds[0]} {processName} filamentName={filNames[0]} bind:values={advanced} />
             {/if}
           {/if}
 
@@ -938,7 +987,7 @@
   {/if}
 </Page>
 
-<Sheet open={picking != null} title={tools.length ? t('print.pick_tool') : t('profiles.filament_profile')} onclose={() => (picking = null)}>
+<Sheet open={picking != null} title={tools.length ? t('print.pick_tool') : t('profiles.filament_profile')} onclose={() => { picking = null; filSearch = ''; }}>
   {#if tools.length}
     <List>
       {#each tools as tl (tl.index)}
@@ -957,7 +1006,7 @@
       {/each}
     </List>
   {/if}
-  {#if ownFilaments.length && picking != null}
+  {#if (ownFilaments.length || sysProfiles.filaments.length) && picking != null}
     <List header={t('profiles.filament_profile')}>
       <Row onclick={() => setFilProfile(picking, null)}>
         <span class="mtext"><span>{t('profiles.auto')}</span></span>
@@ -977,6 +1026,24 @@
         </Row>
       {/each}
     </List>
+    {#if sysProfiles.filaments.length}
+      <input class="select fsearch" type="search" bind:value={filSearch} placeholder={t('profiles.orca_search')} aria-label={t('profiles.orca_search')} />
+      <List header={t('profiles.orca')} footer={filSearch ? '' : t('profiles.orca_hint')}>
+        {#each sysFilChoices as sf (sf.name)}
+          <Row onclick={() => setFilProfile(picking, 'sys:' + sf.name)}>
+            <span class="mtext">
+              <span>{sf.name}</span>
+              <small>{[sf.type, sf.vendor].filter(Boolean).join(' · ')}</small>
+            </span>
+            {#snippet trailing()}
+              {#if filProfiles[picking] === 'sys:' + sf.name}<Icon name="check" size={20} stroke={2.4} class="tick" />{/if}
+            {/snippet}
+          </Row>
+        {:else}
+          <p class="sheet-text">{t('profiles.orca_none')}</p>
+        {/each}
+      </List>
+    {/if}
   {/if}
 </Sheet>
 
@@ -1333,6 +1400,9 @@
     width: 80px;
     height: 80px;
     object-fit: contain;
+  }
+  .fsearch {
+    margin: 16px 0 8px;
   }
   .select {
     width: 100%;
