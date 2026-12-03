@@ -737,6 +737,11 @@ export default {
     auto: 'Automatisch (passend zur Spule)',
     filament_profile: 'Filamentprofil',
     process_profile: 'Prozessprofil',
+    own: 'Eigene Profile',
+    orca: 'Orca-Profile',
+    orca_search: 'Filamentprofile suchen',
+    orca_hint: 'Zeigt die Profile für dieses Material. Suche, um alle zu sehen.',
+    orca_none: 'Kein passendes Profil.',
     process_none: 'Plateful-Qualität',
     group: {
       temperature: 'Temperaturen',

@@ -70,8 +70,9 @@ are in [apps/android/README.md](apps/android/README.md).
 - **Paint on the model:** colors (up to 16 filaments), support enforcers and blockers, and seam painting. The triangle
   subdivision is the same as in Orca. Existing paint from Bambu Studio or Orca is kept. Mixed colors use Snapmaker's
   "Color Mixing".
-- **Profiles:** basic settings (quality, supports, brim, strength) and about 30 advanced Orca settings. You can also
-  use your own filament and process profiles, imported straight from Orca or Bambu Studio.
+- **Profiles:** basic settings (quality, supports, brim, strength) and about 30 advanced Orca settings. You can pick
+  any of Orca's process and filament profiles for your printer when you prepare a print, or use your own, imported
+  straight from Orca or Bambu Studio.
 - **Layer preview** after slicing, colored by feature or by filament.
 - **Library and import:** all your models with thumbnails and "print again". Open links from Printables, MakerWorld
   and direct URLs, search Printables, and share links and files from other apps.

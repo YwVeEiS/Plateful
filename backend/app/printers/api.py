@@ -53,6 +53,20 @@ def get_catalog(user: dict = Depends(current_user), conn: sqlite3.Connection = D
     }
 
 
+@router.get("/printers/{printer_id}/system-profiles")
+def system_profiles(printer_id: int, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
+    """Orca's process and filament profiles that fit this printer, for picking them when preparing a print."""
+    prow = load_row(conn, printer_id)
+    if not prow:
+        raise HTTPException(404, {"code": "printer_not_found"})
+    lib = slicer.library()
+    try:
+        m = catalog.model(prow["model"])
+        return {"processes": catalog.system_processes(lib, m), "filaments": catalog.system_filaments(lib, m)}
+    except (KeyError, ProfileError) as e:
+        raise HTTPException(503, {"code": "profile_missing", "detail": str(e)}) from None
+
+
 @router.get("/catalog/machines")
 def list_machines(user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
     """Every printer the slicer knows (one entry per nozzle size) and the imported printer profiles,

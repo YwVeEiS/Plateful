@@ -118,6 +118,32 @@ def compatible_profiles(lib: Library, kind: str, m: dict) -> list[str]:
     return lib.compatible(kind, m["machine"])
 
 
+def system_processes(lib: Library, m: dict) -> list[dict]:
+    """Orca process profiles for this model: [{name, layer_height}], sorted by layer height."""
+    out = []
+    for name in compatible_profiles(lib, "process", m):
+        try:
+            lh = first_value(lib.flat("process", name, m["vendor"]).get("layer_height"))
+        except ProfileError:
+            continue
+        out.append({"name": name, "layer_height": lh})
+    def key(x):
+        try:
+            return (float(x["layer_height"]), x["name"].lower())
+        except (TypeError, ValueError):
+            return (99.0, x["name"].lower())
+    return sorted(out, key=key)
+
+
+def system_filaments(lib: Library, m: dict) -> list[dict]:
+    """Orca filament profiles for this model: [{name, type, vendor}] (generic models also get the universal ones)."""
+    out = _filaments_for(lib, m["machine"], m.get("machine_flat") if m.get("generic") else None)
+    if m.get("generic"):
+        seen = {f["name"] for f in out}
+        out = out + [f for f in _filaments_named(lib, machines.universal(lib, "filament")) if f["name"] not in seen]
+    return [{"name": f["name"], "type": f["type"], "vendor": f["vendor"]} for f in out]
+
+
 def fits(flat: dict, m: dict) -> bool:
     """Is a flat process/filament profile meant for this model?"""
     cp = flat.get("compatible_printers") or []
