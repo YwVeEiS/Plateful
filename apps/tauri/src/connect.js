@@ -53,8 +53,8 @@
         orcaFailed: 'Download failed',
         orcaUnsupported: 'There is no matching Orca download for this system.',
       };
-  // Android app (apps/android/start/android.js): "device" instead of "computer"
-  if (window.platefulDevice === 'android') {
+  // Android and iOS app (apps/android/start/android.js, apps/ios/start/ios.js): "device" instead of "computer"
+  if (window.platefulDevice === 'android' || window.platefulDevice === 'ios') {
     T.local = de ? 'Lokal auf diesem Gerät' : 'Local on this device';
     T.localHint = de
       ? 'Ohne Server: Plateful slict hier auf diesem Gerät mit Snapmaker Orca. Eigene Bibliothek und Drucker.'

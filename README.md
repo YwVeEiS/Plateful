@@ -267,6 +267,13 @@ on the [Releases](https://github.com/YwVeEiS/Plateful/releases) page.
 To install, download the APK from the Releases page and open it. Allow installing from your browser or file manager
 when Android asks. The APK is about 95 MB and takes about 300 MB once installed.
 
+### iPhone and iPad app (preview)
+
+- Requires iOS/iPadOS 16.4 or newer. Connects to your server; local mode is planned.
+- Slicer buttons on MakerWorld and Printables open the model in Plateful; 3MF/STL/OBJ/ZIP files opened with
+  Plateful are added to your library.
+- There is no App Store build yet: build it yourself with Xcode, see [apps/ios/README.md](apps/ios/README.md).
+
 ### Mac app
 
 - Requires Apple silicon (arm64).

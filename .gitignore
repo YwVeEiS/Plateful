@@ -16,3 +16,4 @@ apps/tauri/local/dist/
 apps/tauri/local/build/
 apps/tauri/local/.venv/
 apps/android/build/
+apps/ios/build/
