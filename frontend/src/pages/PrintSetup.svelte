@@ -1,6 +1,6 @@
 <script>
-  // Print flow for a file: preview, printer, colors, settings. The Slice button slices the current
-  // settings; the summary shows time and grams, then print/queue/upload.
+  // Print flow for a file: preview, printer, colors, settings. "Print" slices and starts in one step
+  // (the server starts the job after slicing, printing.run_then); "Preview" slices first and shows the layers.
   import { untrack } from 'svelte';
   import Page from '../components/Page.svelte';
   import Button from '../components/Button.svelte';
@@ -59,7 +59,10 @@
   let advanced = $state({}); // only changed Orca values, apply to this print
   let plateType = $state(null);
   let options = $state({ bed_level: true, flow_cali: false, timelapse: false });
-  let showOptions = $state(false);
+  let moreOpen = $state(loadFlag('plateful-more-open')); // "More settings" unfolded
+  let printerPick = $state(false);
+  let actionsOpen = $state(false); // ⋯: queue, only upload
+  let afterSlice = $state(null); // 'preview': show the layers when the slice is done
 
   let sliceId = $state(null);
   let sliceErr = $state(null);
@@ -191,12 +194,21 @@
     }
   }
 
-  function toggleAdvanced(on) {
+  function saveFlag(key, on) {
     try {
-      localStorage.setItem('plateful-advanced-on', on ? '1' : '0');
+      localStorage.setItem(key, on ? '1' : '0');
     } catch {
       /* egal */
     }
+  }
+
+  function toggleAdvanced(on) {
+    saveFlag('plateful-advanced-on', on);
+  }
+
+  function toggleMore() {
+    moreOpen = !moreOpen;
+    saveFlag('plateful-more-open', moreOpen);
   }
 
   function loadBasic() {
@@ -509,13 +521,78 @@
   const stale = $derived(!!sentKey && wantKey !== sentKey); // only another of the chosen plates viewed: same key
   const slicing = $derived(!!sliceId && !!slice && !stale && !['done', 'failed', 'cancelled'].includes(slice.status));
 
-  function sliceNow() {
+  function sliceNow(then = null) {
     if (!canSlice || slicing) return;
     sentKey = wantKey;
-    startSlice();
+    startSlice(then);
   }
 
-  async function startSlice() {
+  // print in one step: already sliced → send; otherwise slice, the server starts the job afterwards
+  const primary = $derived(printerBusy ? 'queue' : 'print');
+  const sendOpts = () => (isBambu ? { ...options } : { bed_level: options.bed_level, timelapse: options.timelapse });
+  const chain = $derived(slice?.params?.then ?? null);
+  const chaining = $derived(!!chain && chain.state === 'waiting' && !['failed', 'cancelled'].includes(slice?.status) && !sliceErr);
+  const held = $derived(chain?.state === 'held' && !stale ? chain.reason : null);
+  const canGo = $derived(ready || (canSlice && !slicing));
+
+  function act(action, plateConfirmed = false) {
+    actionsOpen = false;
+    if (ready) return send(action, plateConfirmed);
+    if (!canSlice || slicing) return;
+    if (action === 'print' && printer?.state?.status === 'finished' && !printer.plate_clear && !plateConfirmed) {
+      plateAsk = action;
+      return;
+    }
+    plateAsk = null;
+    afterSlice = null;
+    sliceNow({ action, options: sendOpts(), plate_confirmed: plateConfirmed });
+  }
+
+  function preview() {
+    if (result && !stale) {
+      view = 'layers';
+      return;
+    }
+    if (!canSlice || slicing) return;
+    afterSlice = 'preview';
+    sliceNow();
+  }
+
+  $effect(() => {
+    if (afterSlice === 'preview' && result && !stale) {
+      afterSlice = null;
+      view = 'layers';
+    }
+  });
+
+  // the server started it: back to the printers
+  let chainDone = 0;
+  $effect(() => {
+    if (chain?.state !== 'started' || chainDone === sliceId) return;
+    chainDone = sliceId;
+    const n = chain.jobs?.length ?? 1;
+    const key = { print: 'print.started', queue: 'print.queued', upload: 'print.uploaded' }[chain.action];
+    toast(n > 1 ? t('print.plates_sent', { n, name: printer?.name ?? '' }) : t(key, { name: printer?.name ?? '' }));
+    go('/');
+  });
+
+  async function cancelChain() {
+    if (!sliceId) return;
+    try {
+      store.slices[sliceId] = await post(`/slices/${sliceId}/cancel`, {});
+      sentKey = '';
+    } catch (e) {
+      toast(errorText(e), { kind: 'error', ms: 4000 });
+    }
+  }
+
+  function heldText(code) {
+    if (code === 'spool_short') return t('print.held_spool');
+    if (code === 'nozzle_too_soft') return t('print.nozzle_too_soft');
+    return errorText({ code });
+  }
+
+  async function startSlice(then = null) {
     sliceErr = null;
     try {
       localStorage.setItem('plateful-basic', JSON.stringify(basic));
@@ -549,6 +626,7 @@
         extra_plates: edit || paintData || partsData || base ? [] : morePlates,
         extra_edits: edit ? extraEdits : [],
         device: onDevice,
+        then,
       });
       if (!store.slices[s.id] || store.slices[s.id].status === 'queued') store.slices[s.id] = s;
       for (const g of s.group ?? []) {
@@ -568,15 +646,15 @@
 
   async function refreshSlice(id, extra = false) {
     if (extra ? !group.some((g) => g.id === id) : id !== sliceId) return;
-    const cur = store.slices[id];
-    if (cur && ['done', 'failed', 'cancelled'].includes(cur.status)) return;
+    // with "Print" in one step: keep looking until the server has started it (in case the live channel is gone)
+    const open = (x) => x && (!['done', 'failed', 'cancelled'].includes(x.status) || (x.status === 'done' && x.params?.then?.state === 'waiting'));
+    if (store.slices[id] && !open(store.slices[id])) return;
     try {
       store.slices[id] = await get(`/slices/${id}`);
     } catch {
       /* egal */
     }
-    const now = store.slices[id];
-    if (now && !['done', 'failed', 'cancelled'].includes(now.status)) setTimeout(() => refreshSlice(id, extra), 4000);
+    if (open(store.slices[id])) setTimeout(() => refreshSlice(id, extra), 4000);
   }
 
   function sliceErrorText() {
@@ -649,7 +727,7 @@
     plateAsk = null;
     sending = action;
     try {
-      const opts = isBambu ? options : { bed_level: options.bed_level, timelapse: options.timelapse };
+      const opts = sendOpts();
       const job = await post('/jobs', { slice_id: sliceId, action, plate_confirmed: plateConfirmed, options: opts });
       upsertJob(job);
       // further plates: one after another through the queue
@@ -676,6 +754,14 @@
     { value: true, label: t('print.creator_yes') },
     { value: false, label: t('print.creator_no') },
   ]);
+  const moreSummary = $derived(
+    creatorPossible && useCreator
+      ? ''
+      : [
+          t('print.more_sum', { brim: t(`print.a.${basic.adhesion}`).toLowerCase(), strength: t(`print.st.${basic.strength}`) }),
+          advancedOn && Object.keys(advanced).length ? t('adv.changed', { n: Object.keys(advanced).length }) : '',
+        ].filter(Boolean).join(' · '),
+  );
   const printerBusy = $derived(['printing', 'paused', 'preparing'].includes(printer?.state?.status));
   const printerOffline = $derived(printer?.state?.status === 'offline');
   const finishedJob = $derived(
@@ -760,25 +846,9 @@
                      filaments={Math.min(16, Math.max(filaments.length, tools.length))} mixes={validMixes.length} />
         {/if}
 
-        <section class="summary" aria-live="polite">
-          {#if !sentKey || stale || (sliceErrorText() && !slicing)}
-            <div class="slicebar">
-              {#if sliceErrorText() && !stale}
-                <p class="err"><Icon name="warning" size={18} stroke={2} />{sliceErrorText()}</p>
-              {:else if stale}
-                <p class="hint">{t('print.slice_stale')}</p>
-              {/if}
-              <Button full disabled={!canSlice} onclick={sliceNow}>
-                <Icon name="layers" size={18} stroke={2.2} />{sentKey ? t('print.slice_again') : t('print.slice')}
-              </Button>
-            </div>
-          {/if}
-          {#if !sentKey || (sliceErrorText() && !stale)}
-            <!-- nothing sliced yet, or the error is shown above -->
-          {:else if !result || slicing}
-            <p class="working"><span class="spin small"></span>{slice?.status === 'queued' ? t('print.slice_queued') : slice?.status === 'device' ? t('print.slicing_device') : t('print.slicing')}</p>
-          {:else}
-            <div class="stats" class:old={stale}>
+        {#if sentKey && !stale && result && !slicing}
+          <section class="summary" aria-live="polite">
+            <div class="stats">
               <div class="stat">
                 <Icon name="clock" size={20} />
                 <span class="v">{duration(result.seconds)}</span>
@@ -816,36 +886,30 @@
                 {/each}
               </div>
             {/if}
-          {/if}
-          {#if groupSlices.length}
-            <div class="group">
-              {#each groupSlices as g, i (i)}
-                <div class="gline" class:cur={extraEdits.length ? i === 0 : g.plate === plate}>
-                  <span>{t('print.plate_n', { n: g.plate })}</span>
-                  {#if g.s?.status === 'done'}
-                    <span>{duration(g.s.result.seconds)} · {grams(g.s.result.grams_total)}</span>
-                  {:else if g.s?.status === 'failed'}
-                    <span class="bad">{t('print.slice_failed_short')}</span>
-                  {:else}
-                    <span class="spin small"></span>
-                  {/if}
-                </div>
-              {/each}
-              {#if groupTotal}
-                <div class="gline total"><span>{t('print.plates_total', { n: groupSlices.length })}</span><span>{duration(groupTotal.seconds)} · {grams(groupTotal.grams)}</span></div>
-              {/if}
-            </div>
-          {/if}
-        </section>
+            {#if groupSlices.length}
+              <div class="group">
+                {#each groupSlices as g, i (i)}
+                  <div class="gline" class:cur={extraEdits.length ? i === 0 : g.plate === plate}>
+                    <span>{t('print.plate_n', { n: g.plate })}</span>
+                    {#if g.s?.status === 'done'}
+                      <span>{duration(g.s.result.seconds)} · {grams(g.s.result.grams_total)}</span>
+                    {:else if g.s?.status === 'failed'}
+                      <span class="bad">{t('print.slice_failed_short')}</span>
+                    {:else}
+                      <span class="spin small"></span>
+                    {/if}
+                  </div>
+                {/each}
+                {#if groupTotal}
+                  <div class="gline total"><span>{t('print.plates_total', { n: groupSlices.length })}</span><span>{duration(groupTotal.seconds)} · {grams(groupTotal.grams)}</span></div>
+                {/if}
+              </div>
+            {/if}
+          </section>
+        {/if}
       </div>
 
       <div class="right">
-        {#if creatorPossible}
-          <List header={t('print.creator_title')} footer={t(creatorForeign ? 'print.creator_foreign' : 'print.creator_text', { name: analysis.process_name || analysis.creator_printer || '3MF', printer: analysis.creator_printer || '' })}>
-            <div class="pad"><Segmented options={creatorOpts} bind:value={useCreator} label={t('print.creator_title')} /></div>
-          </List>
-        {/if}
-
         {#if plates.length > 1}
           <List header={t('print.plate')} footer={t('print.plates_hint')}>
             <div class="plates">
@@ -871,122 +935,193 @@
           </List>
         {/if}
 
-        <List header={t('print.printer')}>
+        <List header={t('print.job')}>
           {#if !store.printers.length}
-            <Row title={t('print.no_printers')} />
-          {/if}
-          {#each store.printers as p (p.id)}
-            <Row onclick={() => choosePrinter(p.id)}>
-              <span class="prow">
-                <span class="pname">{p.name}</span>
-                <span class="psub">{modelLabel(p.model)} · {t(`printers.status.${p.state?.status ?? 'offline'}`)}</span>
+            <Row title={t('print.no_printers')} href="#/printers" />
+          {:else}
+            <Row onclick={() => (printerPick = true)} chevron>
+              <span class="jrow">
+                <span class="jk">{t('print.printer')}</span>
+                <span class="jv">{printer?.name ?? '–'}<small class:bad={printerOffline}>{printer ? t(`printers.status.${printer.state?.status ?? 'offline'}`) : ''}</small></span>
               </span>
-              {#snippet trailing()}
-                {#if p.id === printerId}<Icon name="check" size={20} stroke={2.4} class="tick" />{/if}
-              {/snippet}
             </Row>
-          {/each}
-        </List>
-
-        {#if printer}
-          <List header={t('print.colors')} footer={shownIdx.length > 1 ? t('print.colors_hint') : ''}>
+          {/if}
+          {#if printer}
             {#each shownIdx as i (i)}
               {@const f = filaments[i]}
               {@const tl = toolFor(i)}
               <Row onclick={() => (picking = i)} disabled={!tools.length && !ownFilaments.length && !sysProfiles.filaments.length} chevron>
-                <span class="maprow" class:unused={used && !used.includes(i)}>
-                  {#if shownIdx.length > 1}
-                    <span class="sw" style:background={f.color || 'var(--fill)'}></span>
-                    <Icon name="chevron-right" size={14} stroke={2.4} class="arrow" />
-                  {/if}
-                  <span class="sw tool" style:background={tl?.color || 'var(--fill)'} style:color={onColor(tl?.color)}>{tl ? (tl.label === 'ext' ? 'E' : tl.label) : '?'}</span>
-                  <span class="mtext">
-                    <span>{tl ? `${tl.type || '?'}${tl.sub_type ? ` ${tl.sub_type}` : ''}` : '–'}</span>
-                    <small>{shownIdx.length > 1 ? t('print.color_n', { n: i + 1 }) : ''}{used && !used.includes(i) ? ` · ${t('print.unused')}` : ''}{tl?.loaded === false ? ` · ${t('printers.not_loaded')}` : ''}{filProfiles[i] ? `${shownIdx.length > 1 ? ' · ' : ''}${profileName(filProfiles[i])}` : ''}</small>
+                <span class="jrow" class:unused={used && !used.includes(i)}>
+                  <span class="jk">{shownIdx.length > 1 ? t('print.color_n', { n: i + 1 }) : t('print.color')}</span>
+                  <span class="jv maprow">
+                    {#if shownIdx.length > 1 && f.color}
+                      <span class="sw small" style:background={f.color}></span>
+                      <Icon name="chevron-right" size={12} stroke={2.4} class="arrow" />
+                    {/if}
+                    <span class="sw tool" style:background={tl?.color || 'var(--fill)'} style:color={onColor(tl?.color)}>{tl ? (tl.label === 'ext' ? 'E' : tl.label) : '?'}</span>
+                    <span class="mtext">
+                      <span>{tl ? `${tl.type || '?'}${tl.sub_type ? ` ${tl.sub_type}` : ''}` : '–'}</span>
+                      {#if (used && !used.includes(i)) || tl?.loaded === false || filProfiles[i]}
+                        <small>{[used && !used.includes(i) ? t('print.unused') : '', tl?.loaded === false ? t('printers.not_loaded') : '', filProfiles[i] ? profileName(filProfiles[i]) : ''].filter(Boolean).join(' · ')}</small>
+                      {/if}
+                    </span>
                   </span>
                 </span>
               </Row>
             {/each}
-          </List>
+            <Row>
+              <span class="jrow">
+                <span class="jk">{t('print.bed')}</span>
+                <select class="inline-select" bind:value={plateType} aria-label={t('print.bed')}>
+                  {#each model?.plates ?? [] as pl (pl)}
+                    <option value={pl}>{t(`print.plates.${pl}`)}</option>
+                  {/each}
+                </select>
+              </span>
+            </Row>
+          {/if}
+        </List>
 
-          <MixPanel bind:mixes bind:base={baseFil} count={filaments.length} colorOf={mixColor} onneed={growFor} />
-
-          {#if !(creatorPossible && useCreator)}
-            <List header={t('print.settings')}>
-              <div class="pad stack">
-                {#if ownProcesses.length || sysProfiles.processes.length}
-                  <label>{t('profiles.process_profile')}
-                    <select class="select" bind:value={processProfile} aria-label={t('profiles.process_profile')}>
-                      <option value={null}>{t('profiles.process_none')}</option>
-                      {#if ownProcesses.length}
-                        <optgroup label={t('profiles.own')}>
-                          {#each ownProcesses as op (op.id)}<option value={op.id}>{op.name}</option>{/each}
-                        </optgroup>
-                      {/if}
-                      {#if sysProfiles.processes.length}
-                        <optgroup label={t('profiles.orca')}>
-                          {#each sysProfiles.processes as sp (sp.name)}<option value={'sys:' + sp.name}>{sp.name}</option>{/each}
-                        </optgroup>
-                      {/if}
-                    </select>
-                  </label>
-                {/if}
+        {#if printer}
+          <List header={t('print.settings')} footer={creatorPossible && useCreator ? t(creatorForeign ? 'print.creator_foreign' : 'print.creator_text', { name: analysis.process_name || analysis.creator_printer || '3MF', printer: analysis.creator_printer || '' }) : ''}>
+            <div class="pad stack">
+              {#if creatorPossible}
+                <label>{t('print.creator_title')}<Segmented options={creatorOpts} bind:value={useCreator} label={t('print.creator_title')} /></label>
+              {/if}
+              {#if !(creatorPossible && useCreator)}
                 {#if !processProfile}
                   <label>{t('print.quality')}<Segmented options={qualityOpts} bind:value={basic.quality} label={t('print.quality')} /></label>
                 {/if}
                 <label>{t('print.supports')}<Segmented options={supportOpts} bind:value={basic.supports} label={t('print.supports')} /></label>
-                <label>{t('print.adhesion')}<Segmented options={adhesionOpts} bind:value={basic.adhesion} label={t('print.adhesion')} /></label>
-                <label>{t('print.strength')}<Segmented options={strengthOpts} bind:value={basic.strength} label={t('print.strength')} /></label>
-              </div>
-            </List>
-
-            <List footer={advancedOn ? t('adv.hint') : ''}>
-              <Row title={t('adv.title')} subtitle={advancedOn && Object.keys(advanced).length ? t('adv.changed', { n: Object.keys(advanced).length }) : ''}>
-                {#snippet trailing()}<Switch bind:checked={advancedOn} onchange={toggleAdvanced} label={t('adv.title')} />{/snippet}
-              </Row>
-            </List>
-            {#if advancedOn}
-              <AdvancedSettings {printerId} {basic} {plateType} tool={mapping[0] ?? 0} processProfile={processProfileId} filamentProfile={filProfileIds[0]} {processName} filamentName={filNames[0]} bind:values={advanced} />
-            {/if}
-          {/if}
-
-          <List header={t('print.bed')}>
-            <div class="pad">
-              <select class="select" bind:value={plateType} aria-label={t('print.bed')}>
-                {#each model?.plates ?? [] as pl (pl)}
-                  <option value={pl}>{t(`print.plates.${pl}`)}</option>
-                {/each}
-              </select>
-            </div>
-          </List>
-
-          {#if hasOptions}
-          <List>
-            <Row title={t('print.options')} onclick={() => (showOptions = !showOptions)} chevron={!showOptions} />
-            {#if showOptions}
-              <Row title={t('print.bed_level')}>{#snippet trailing()}<Switch bind:checked={options.bed_level} label={t('print.bed_level')} />{/snippet}</Row>
-              {#if isBambu}
-                <Row title={t('print.flow_cali')}>{#snippet trailing()}<Switch bind:checked={options.flow_cali} label={t('print.flow_cali')} />{/snippet}</Row>
               {/if}
-              <Row title={t('print.timelapse')}>{#snippet trailing()}<Switch bind:checked={options.timelapse} label={t('print.timelapse')} />{/snippet}</Row>
-            {/if}
+            </div>
+            <button type="button" class="morebtn" aria-expanded={moreOpen} onclick={toggleMore}>
+              <span>{t('print.more')}</span>
+              <span class="moresum">{moreOpen ? '' : moreSummary}</span>
+              <Icon name="chevron-down" size={16} stroke={2.2} class={moreOpen ? 'flip' : ''} />
+            </button>
           </List>
+
+          {#if moreOpen}
+            {#if !(creatorPossible && useCreator)}
+              <List>
+                <div class="pad stack">
+                  <label>{t('print.adhesion')}<Segmented options={adhesionOpts} bind:value={basic.adhesion} label={t('print.adhesion')} /></label>
+                  <label>{t('print.strength')}<Segmented options={strengthOpts} bind:value={basic.strength} label={t('print.strength')} /></label>
+                  {#if ownProcesses.length || sysProfiles.processes.length}
+                    <label>{t('profiles.process_profile')}
+                      <select class="select" bind:value={processProfile} aria-label={t('profiles.process_profile')}>
+                        <option value={null}>{t('profiles.process_none')}</option>
+                        {#if ownProcesses.length}
+                          <optgroup label={t('profiles.own')}>
+                            {#each ownProcesses as op (op.id)}<option value={op.id}>{op.name}</option>{/each}
+                          </optgroup>
+                        {/if}
+                        {#if sysProfiles.processes.length}
+                          <optgroup label={t('profiles.orca')}>
+                            {#each sysProfiles.processes as sp (sp.name)}<option value={'sys:' + sp.name}>{sp.name}</option>{/each}
+                          </optgroup>
+                        {/if}
+                      </select>
+                    </label>
+                  {/if}
+                </div>
+              </List>
+            {/if}
+
+            <MixPanel bind:mixes bind:base={baseFil} count={filaments.length} colorOf={mixColor} onneed={growFor} />
+
+            {#if hasOptions}
+              <List header={t('print.options')}>
+                <Row title={t('print.bed_level')}>{#snippet trailing()}<Switch bind:checked={options.bed_level} label={t('print.bed_level')} />{/snippet}</Row>
+                {#if isBambu}
+                  <Row title={t('print.flow_cali')}>{#snippet trailing()}<Switch bind:checked={options.flow_cali} label={t('print.flow_cali')} />{/snippet}</Row>
+                {/if}
+                <Row title={t('print.timelapse')}>{#snippet trailing()}<Switch bind:checked={options.timelapse} label={t('print.timelapse')} />{/snippet}</Row>
+              </List>
+            {/if}
+
+            {#if !(creatorPossible && useCreator)}
+              <List footer={advancedOn ? t('adv.hint') : ''}>
+                <Row title={t('adv.title')} subtitle={advancedOn && Object.keys(advanced).length ? t('adv.changed', { n: Object.keys(advanced).length }) : ''}>
+                  {#snippet trailing()}<Switch bind:checked={advancedOn} onchange={toggleAdvanced} label={t('adv.title')} />{/snippet}
+                </Row>
+              </List>
+              {#if advancedOn}
+                <AdvancedSettings {printerId} {basic} {plateType} tool={mapping[0] ?? 0} processProfile={processProfileId} filamentProfile={filProfileIds[0]} {processName} filamentName={filNames[0]} bind:values={advanced} />
+              {/if}
+            {/if}
           {/if}
         {/if}
       </div>
     </div>
 
     <div class="go" class:hidden={editing || painting}>
-      <Button size="lg" full disabled={!ready || printerBusy || printerOffline} busy={sending === 'print'} onclick={() => send('print')}>
-        <Icon name="play" size={18} stroke={2.2} />{t('print.go')}
-      </Button>
-      <div class="go-row">
-        <Button kind="secondary" full disabled={!ready} busy={sending === 'queue'} onclick={() => send('queue')}>{t('print.queue')}</Button>
-        <Button kind="secondary" full disabled={!ready || printerOffline} busy={sending === 'upload'} onclick={() => send('upload')}>{t('print.upload')}</Button>
+      <p class="status" aria-live="polite">
+        {#if chaining}
+          <span class="spin small"></span>
+          <span>{slice?.status === 'done' ? t('print.chain_starting') : slice?.status === 'device' ? t('print.chain_device') : t(`print.chain_${chain.action}`)}</span>
+        {:else if slicing}
+          <span class="spin small"></span>
+          <span>{slice?.status === 'queued' ? t('print.slice_queued') : slice?.status === 'device' ? t('print.slicing_device') : t('print.slicing')}</span>
+        {:else if sliceErrorText() && !stale}
+          <span class="bad"><Icon name="warning" size={16} stroke={2} />{sliceErrorText()}</span>
+        {:else if held}
+          <span class="warn"><Icon name="warning" size={16} stroke={2} />{t('print.held', { reason: heldText(held) })}</span>
+        {:else if printerOffline}
+          <span>{t('print.offline')}</span>
+        {:else if result && !stale}
+          <span class="sum">{duration(groupTotal?.seconds ?? result.seconds)} · {grams(groupTotal?.grams ?? result.grams_total)}{end && !groupTotal ? ` · ${end.days > 0 ? t('printers.done_at_tomorrow', { time: end.time }) : t('printers.done_at', { time: end.time })}` : ''}</span>
+        {:else if stale}
+          <span>{t('print.slice_stale')}</span>
+        {:else}
+          <span>{t(primary === 'queue' ? 'print.ready_queue' : 'print.ready')}</span>
+        {/if}
+      </p>
+      <div class="go-row" class:two={chaining}>
+        {#if chaining}
+          <Button kind="secondary" onclick={cancelChain}>{t('common.cancel')}</Button>
+          <Button full disabled>{t(`print.chain_btn_${chain.action}`)}</Button>
+        {:else}
+          <Button kind="secondary" disabled={!(result && !stale) && (!canSlice || slicing)} busy={slicing && afterSlice === 'preview'} onclick={preview}>
+            <Icon name="eye" size={18} stroke={2} />{t('print.preview')}
+          </Button>
+          <Button full disabled={!canGo || printerOffline} busy={sending === primary} onclick={() => act(primary)}>
+            <Icon name="play" size={18} stroke={2.2} />{t(primary === 'queue' ? 'print.queue' : 'print.go')}
+          </Button>
+          <Button kind="secondary" aria-label={t('print.more_actions')} onclick={() => (actionsOpen = true)}>
+            <Icon name="more" size={20} stroke={2.6} />
+          </Button>
+        {/if}
       </div>
     </div>
   {/if}
 </Page>
+
+<Sheet open={printerPick} title={t('print.printer')} onclose={() => (printerPick = false)}>
+  <List>
+    {#each store.printers as p (p.id)}
+      <Row onclick={() => { choosePrinter(p.id); printerPick = false; }}>
+        <span class="prow">
+          <span class="pname">{p.name}</span>
+          <span class="psub">{modelLabel(p.model)} · {t(`printers.status.${p.state?.status ?? 'offline'}`)}</span>
+        </span>
+        {#snippet trailing()}
+          {#if p.id === printerId}<Icon name="check" size={20} stroke={2.4} class="tick" />{/if}
+        {/snippet}
+      </Row>
+    {/each}
+  </List>
+</Sheet>
+
+<Sheet open={actionsOpen} title={t('print.more_actions')} onclose={() => (actionsOpen = false)}>
+  <List footer={t('print.actions_hint')}>
+    {#if primary !== 'queue'}
+      <Row title={t('print.queue')} subtitle={t('print.queue_text')} disabled={!canGo} onclick={() => act('queue')} />
+    {/if}
+    <Row title={t('print.upload')} subtitle={t('print.upload_text')} disabled={!canGo || printerOffline} onclick={() => act('upload')} />
+  </List>
+</Sheet>
 
 <Sheet open={picking != null} title={tools.length ? t('print.pick_tool') : t('profiles.filament_profile')} onclose={() => { picking = null; filSearch = ''; }}>
   {#if tools.length}
@@ -1051,7 +1186,7 @@
 <Sheet open={!!plateAsk} title={t('print.plate_title')} onclose={() => (plateAsk = null)}>
   <p class="sheet-text">{t('print.plate_text', { name: printer?.name ?? '', job: finishedJob || '…' })}</p>
   {#snippet actions()}
-    <Button size="lg" full busy={!!sending} onclick={() => send(plateAsk, true)}>{t('print.plate_yes')}</Button>
+    <Button size="lg" full busy={!!sending} onclick={() => act(plateAsk, true)}>{t('print.plate_yes')}</Button>
   {/snippet}
 </Sheet>
 
@@ -1176,7 +1311,6 @@
     border-radius: var(--r-lg);
     background: var(--surface);
     box-shadow: var(--shadow-sm);
-    min-height: 92px;
     display: flex;
     flex-direction: column;
     justify-content: center;
@@ -1185,27 +1319,6 @@
     display: grid;
     grid-template-columns: repeat(3, 1fr);
     gap: 8px;
-  }
-  .stats.old {
-    opacity: 0.45;
-  }
-  .slicebar {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
-  .slicebar + .stats,
-  .slicebar + .working {
-    margin-top: 14px;
-  }
-  .slicebar .hint {
-    margin: 0;
-    text-align: center;
-    font-size: 13px;
-    color: var(--text-2);
-  }
-  .slicebar .err {
-    margin: 0;
   }
   .stat {
     display: flex;
@@ -1255,7 +1368,6 @@
     font-size: 13px;
     color: var(--warning, #ff9500);
   }
-  .working,
   .err {
     display: flex;
     align-items: center;
@@ -1299,9 +1411,6 @@
     display: flex;
     align-items: center;
     gap: 10px;
-  }
-  .maprow.unused {
-    opacity: 0.5;
   }
   .sw {
     width: 26px;
@@ -1441,8 +1550,115 @@
     }
   }
   .go-row {
-    display: flex;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) 44px;
     gap: 8px;
+  }
+  .go-row.two {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .go-row > :global(.btn:nth-child(3)) {
+    padding: 0;
+  }
+  .status {
+    margin: 0;
+    min-height: 18px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    text-align: center;
+    font-size: 13px;
+    line-height: 1.3;
+    color: var(--text-2);
+  }
+  .status span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .status .sum {
+    color: var(--text);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .status .bad {
+    color: var(--danger);
+  }
+  .status .warn {
+    color: var(--warning, #ff9500);
+  }
+  .jrow {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-width: 0;
+  }
+  .jrow.unused {
+    opacity: 0.5;
+  }
+  .jk {
+    flex: none;
+    color: var(--text-2);
+  }
+  .jv {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    text-align: right;
+  }
+  .jv small {
+    font-size: 13px;
+    color: var(--text-2);
+  }
+  .jv small.bad {
+    color: var(--danger);
+  }
+  .jv .mtext {
+    align-items: flex-end;
+  }
+  .inline-select {
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    font-size: 16px;
+    text-align: right;
+    text-align-last: right;
+    padding: 4px 0;
+    min-width: 0;
+    max-width: 60%;
+  }
+  .sw.small {
+    width: 16px;
+    height: 16px;
+  }
+  .morebtn {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 16px;
+    border: 0;
+    border-top: 0.5px solid var(--separator);
+    background: transparent;
+    color: var(--accent);
+    font-size: 16px;
+    text-align: left;
+  }
+  .moresum {
+    flex: 1;
+    text-align: right;
+    font-size: 13px;
+    color: var(--text-2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .morebtn :global(.flip) {
+    transform: rotate(180deg);
   }
   .loading {
     display: grid;
