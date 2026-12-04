@@ -741,6 +741,7 @@
           {bed}
           colors={filaments.map((f, i) => toolFor(i)?.color || f.color)}
           fallback={thumbUrl}
+          placeholder={thumbUrl || `/api/files/${fileId}/thumb.png`}
           onready={() => {
             canEdit = !!viewer?.canEdit();
             canPaint = !!viewer?.canPaint();
