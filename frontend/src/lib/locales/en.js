@@ -560,6 +560,16 @@ export default {
       print_sequence: { 'by layer': 'Layer by layer', 'by object': 'Object by object' },
     },
   },
+  smart: {
+    oriented: 'Laid down so there are fewer overhangs.',
+    orient_undo: 'As in the file',
+    no_supports: 'Detected: no overhangs that need supports.',
+    supports_auto: 'Detected: overhangs (marked red), supports from the bed.',
+    supports_everywhere: 'Detected: overhangs above other parts of the model (marked red), supports everywhere.',
+    brim_small: 'Brim on, the contact area is small for the height.',
+    brim_warp: 'Brim on, {type} tends to warp.',
+    apply: 'Use the suggestion',
+  },
   print: {
     job: 'Print job',
     color: 'Color',
