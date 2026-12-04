@@ -9,13 +9,16 @@
   // edit: edit restored when loading; onedit({edit, outside, info}) reports changes.
   // painting: paint (lib/painter.js), paint: painting to restore, onpaint({paint, version, colors, canUndo}).
   let {
-    url, ext, bed = 256, colors = [], fallback = '', sceneUrl = '', editing = false, edit = null,
+    url, ext, bed = 256, colors = [], fallback = '', placeholder = '', sceneUrl = '', editing = false, edit = null,
     painting = false, paint = null, onready, onfail, onedit, onpaint,
   } = $props();
 
   let box = $state();
   let failed = $state(false);
   let loading = $state(true);
+  let noPlaceholder = $state(false);
+  // shown while the 3D view loads (plate image of the 3MF, otherwise e.g. the image of the last slice)
+  const waitImage = $derived(placeholder && !noPlaceholder ? placeholder : fallback);
   let api = null;
   const DEFAULT_COLOR = '#c9ccd1';
 
@@ -96,7 +99,7 @@
           if (r2.ok) sceneInfo = await r2.json();
         }
         if (disposed) return;
-        const object = await parse(THREE, buf, ext, colors);
+        const object = await parse(THREE, buf, ext, colors, sceneInfo);
         if (disposed) return;
         const { createEditor, fromM12 } = await import('../lib/editor.js');
         const { createPainter } = await import('../lib/painter.js');
@@ -117,7 +120,7 @@
     };
   });
 
-  async function parse(THREE, buf, ext, colors) {
+  async function parse(THREE, buf, ext, colors, sceneInfo) {
     const material = (hex, n = 1) => {
       const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color(hex || DEFAULT_COLOR), roughness: 0.62, metalness: 0.02 });
       filamentMats.push({ mat, n });
@@ -136,9 +139,11 @@
     }
     // our own reader first: knows Bambu/Orca projects (meshes in 3D/Objects, filament per object)
     // and returns the meshes so they can be painted on. Otherwise the Three.js loader (e.g. colour groups).
+    // Only the objects of the plate shown are read (the others stay empty), in a worker.
     try {
-      const { parse3mf } = await import('../lib/threemf.js');
-      return parse3mf(THREE, buf, (ext) => material(colors[ext - 1] ?? colors[0], ext));
+      const { load3mf } = await import('../lib/threemf.js');
+      const items = sceneInfo?.items?.length ? sceneInfo.items.map((it) => it.index) : null;
+      return await load3mf(THREE, buf, (ext) => material(colors[ext - 1] ?? colors[0], ext), { items });
     } catch (e) {
       console.info('3MF through the Three.js loader', e?.message);
     }
@@ -400,7 +405,7 @@
   {#if failed}
     {#if fallback}<img src={fallback} alt="" />{/if}
   {:else if loading}
-    {#if fallback}<img src={fallback} alt="" class="dim" />{/if}
+    {#if waitImage}<img src={waitImage} alt="" class="dim" onerror={() => (noPlaceholder = true)} />{/if}
     <span class="spinner" aria-hidden="true"></span>
   {:else}
     <span class="bedsize">{bed} × {bed} mm</span>
@@ -434,7 +439,7 @@
     padding: 12%;
   }
   .dim {
-    opacity: 0.5;
+    opacity: 0.8;
   }
   .bedsize {
     position: absolute;
