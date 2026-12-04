@@ -209,11 +209,16 @@ def stats(days: int = 30, printer_id: int | None = None, user: dict = Depends(cu
 @router.get("/slices/{sid}/cost")
 async def slice_cost(sid: int, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
     """Estimated filament cost of a slice result: price of the spool in the mapped slot, otherwise the default price."""
-    from . import spools
-    from .printers.manager import manager
     from .printing import _get_slice
 
-    s = _get_slice(conn, sid, user)
+    return await estimate(conn, _get_slice(conn, sid, user))
+
+
+async def estimate(conn, s: dict) -> dict:
+    """Cost and spools running low for a slice row (also used before starting on its own)."""
+    from . import spools
+    from .printers.manager import manager
+
     settings = get_app_settings(conn)
     res = json.loads(s["result"] or "{}")
     params = json.loads(s["params"] or "{}")
