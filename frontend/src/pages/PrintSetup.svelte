@@ -211,13 +211,88 @@
     saveFlag('plateful-more-open', moreOpen);
   }
 
+  // quality and strength are remembered; supports and brim come from the model (smart settings) or the user
   function loadBasic() {
+    const b = { quality: 'standard', supports: 'off', adhesion: 'auto', strength: 'normal' };
     try {
-      return { quality: 'standard', supports: 'off', adhesion: 'auto', strength: 'normal', ...JSON.parse(localStorage.getItem('plateful-basic') || '{}') };
+      const saved = JSON.parse(localStorage.getItem('plateful-basic') || '{}');
+      if (saved.quality) b.quality = saved.quality;
+      if (saved.strength) b.strength = saved.strength;
     } catch {
-      return { quality: 'standard', supports: 'off', adhesion: 'auto', strength: 'normal' };
+      /* egal */
+    }
+    return b;
+  }
+
+  // smart settings (lib/detect.js): supports and brim from the shape of the model and the material,
+  // unless they were picked by hand for this model
+  let smart = $state(null);
+  let manual = { supports: false, adhesion: false };
+  const WARP = ['ABS', 'ASA', 'PC', 'PA', 'NYLON', 'PPS'];
+  const warpType = $derived(
+    shownIdx.map((i) => (toolFor(i)?.type || filaments[i]?.type || '').toUpperCase()).find((x) => WARP.some((w) => x.startsWith(w))) ?? null,
+  );
+  const smartAdhesion = $derived(smart ? (smart.adhesion === 'on' || warpType ? 'on' : 'auto') : null);
+  const smartOff = $derived(creatorPossible && useCreator);
+  let detectTimer = null;
+  function runDetect() {
+    clearTimeout(detectTimer);
+    detectTimer = setTimeout(async () => {
+      if (!viewer || editing || painting) return;
+      try {
+        smart = await viewer.detect();
+      } catch (e) {
+        console.warn('detect', e);
+        smart = null;
+      }
+    }, 250);
+  }
+  // after moving, rotating or arranging: look again
+  $effect(() => {
+    edit;
+    extraEdits;
+    if (!editing && !painting && viewerSettled) untrack(runDetect);
+  });
+  $effect(() => {
+    const s = smart;
+    const a = smartAdhesion;
+    if (!s || smartOff) return;
+    untrack(() => {
+      if (!manual.supports && basic.supports !== s.supports) basic.supports = s.supports;
+      if (!manual.adhesion && basic.adhesion !== a) basic.adhesion = a;
+    });
+  });
+  $effect(() => {
+    viewer?.showOverhangs(!painting && !smartOff);
+  });
+  // STL/OBJ: lie it on the face with the fewest overhangs (only when clearly better), sliced exactly as shown
+  let oriented = $state(null); // {overhang, before} after turning it
+  async function autoOrient() {
+    if (file?.ext === '.3mf' || edit || fromSlice) return;
+    try {
+      oriented = await viewer?.orientBest();
+    } catch (e) {
+      console.warn('orient', e);
     }
   }
+  function undoOrient() {
+    oriented = null;
+    viewer?.act('reset');
+  }
+
+  function applySmart() {
+    manual = { supports: false, adhesion: false };
+    basic.supports = smart.supports;
+    basic.adhesion = smartAdhesion;
+  }
+  const smartText = $derived.by(() => {
+    if (!smart) return '';
+    const sup = { off: 'smart.no_supports', auto: 'smart.supports_auto', everywhere: 'smart.supports_everywhere' }[smart.supports];
+    const out = [t(sup)];
+    if (warpType) out.push(t('smart.brim_warp', { type: warpType }));
+    else if (smart.adhesion === 'on') out.push(t('smart.brim_small'));
+    return out.join(' ');
+  });
 
   // load the file
   $effect(() => {
@@ -249,7 +324,10 @@
     const pr = store.printers.find((x) => x.id === s.printer_id);
     if (pr) choosePrinter(pr.id);
     if (plates.some((x) => x.index === p.plate)) plate = p.plate;
-    if (p.basic) basic = { ...basic, ...p.basic };
+    if (p.basic) {
+      basic = { ...basic, ...p.basic };
+      manual = { supports: true, adhesion: true };
+    }
     if (p.profiles?.process?.id) processProfile = p.profiles.process.id;
     if (p.profiles?.filaments) {
       const fp = [];
@@ -558,6 +636,11 @@
     sliceNow();
   }
 
+  // settings changed after slicing: the old layers no longer apply, back to the model
+  $effect(() => {
+    if (stale && view === 'layers') view = 'model';
+  });
+
   $effect(() => {
     if (afterSlice === 'preview' && result && !stale) {
       afterSlice = null;
@@ -595,7 +678,7 @@
   async function startSlice(then = null) {
     sliceErr = null;
     try {
-      localStorage.setItem('plateful-basic', JSON.stringify(basic));
+      localStorage.setItem('plateful-basic', JSON.stringify({ quality: basic.quality, strength: basic.strength }));
     } catch {
       /* egal */
     }
@@ -618,7 +701,8 @@
         mapping,
         thumbnail: snapshotWanted() ? viewer?.snapshot(300) : null,
         // painted but not moved: send the current placement too (Plateful then writes the 3MF itself)
-        edit: edit ?? (paintData || partsData || base ? viewer?.currentEdit() : null),
+        // STL/OBJ always as shown (otherwise Orca turns it on its own); painted but not moved: placement too
+        edit: edit ?? (paintData || partsData || base || file.ext !== '.3mf' ? viewer?.currentEdit() : null),
         paint: paintData,
         parts: partsData,
         mixes: validMixes,
@@ -832,6 +916,10 @@
             canEdit = !!viewer?.canEdit();
             canPaint = !!viewer?.canPaint();
             setTimeout(() => (viewerSettled = true), 50);
+            setTimeout(async () => {
+              await autoOrient();
+              runDetect();
+            }, 60);
           }}
           onfail={() => (viewerSettled = true)}
         />
@@ -992,7 +1080,17 @@
                 {#if !processProfile}
                   <label>{t('print.quality')}<Segmented options={qualityOpts} bind:value={basic.quality} label={t('print.quality')} /></label>
                 {/if}
-                <label>{t('print.supports')}<Segmented options={supportOpts} bind:value={basic.supports} label={t('print.supports')} /></label>
+                <label>{t('print.supports')}<Segmented options={supportOpts} bind:value={basic.supports} onchange={() => (manual.supports = true)} label={t('print.supports')} /></label>
+                {#if smart}
+                  <p class="smart">
+                    <Icon name="sparkles" size={15} stroke={2} />
+                    <span>{#if oriented}{t('smart.oriented')} <button type="button" class="link" onclick={undoOrient}>{t('smart.orient_undo')}</button>{' '}{/if}{smartText}
+                      {#if basic.supports !== smart.supports || basic.adhesion !== smartAdhesion}
+                        <button type="button" class="link" onclick={applySmart}>{t('smart.apply')}</button>
+                      {/if}
+                    </span>
+                  </p>
+                {/if}
               {/if}
             </div>
             <button type="button" class="morebtn" aria-expanded={moreOpen} onclick={toggleMore}>
@@ -1006,7 +1104,7 @@
             {#if !(creatorPossible && useCreator)}
               <List>
                 <div class="pad stack">
-                  <label>{t('print.adhesion')}<Segmented options={adhesionOpts} bind:value={basic.adhesion} label={t('print.adhesion')} /></label>
+                  <label>{t('print.adhesion')}<Segmented options={adhesionOpts} bind:value={basic.adhesion} onchange={() => (manual.adhesion = true)} label={t('print.adhesion')} /></label>
                   <label>{t('print.strength')}<Segmented options={strengthOpts} bind:value={basic.strength} label={t('print.strength')} /></label>
                   {#if ownProcesses.length || sysProfiles.processes.length}
                     <label>{t('profiles.process_profile')}
@@ -1647,6 +1745,27 @@
     color: var(--accent);
     font-size: 16px;
     text-align: left;
+  }
+  .smart {
+    display: flex;
+    gap: 6px;
+    margin: -4px 0 0;
+    font-size: 13px;
+    line-height: 1.35;
+    color: var(--text-2);
+  }
+  .smart :global(svg) {
+    flex: none;
+    margin-top: 1px;
+    color: var(--accent);
+  }
+  .smart .link {
+    border: 0;
+    padding: 0;
+    background: none;
+    color: var(--accent);
+    font-size: 13px;
+    font-weight: 600;
   }
   .moresum {
     flex: 1;

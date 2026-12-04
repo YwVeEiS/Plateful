@@ -560,6 +560,16 @@ export default {
       print_sequence: { 'by layer': 'Schicht für Schicht', 'by object': 'Objekt für Objekt' },
     },
   },
+  smart: {
+    oriented: 'Hingelegt, damit weniger Überhänge entstehen.',
+    orient_undo: 'Wie in der Datei',
+    no_supports: 'Erkannt: keine Überhänge, die Stützen brauchen.',
+    supports_auto: 'Erkannt: Überhänge (rot markiert), Stützen vom Bett aus.',
+    supports_everywhere: 'Erkannt: Überhänge über anderen Teilen des Modells (rot markiert), Stützen überall.',
+    brim_small: 'Brim an, weil die Auflagefläche für die Höhe klein ist.',
+    brim_warp: 'Brim an, weil {type} sich gern verzieht.',
+    apply: 'Empfehlung übernehmen',
+  },
   print: {
     job: 'Druckauftrag',
     color: 'Farbe',
