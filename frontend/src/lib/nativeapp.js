@@ -1,4 +1,4 @@
-// Is the web app running in the Plateful app (Tauri on desktop, Android)? The app's start page opens the server with
+// Is the web app running in the Plateful app (Tauri on desktop, Android, iOS)? The app's start page opens the server with
 // ?platefulApp=<address of the app's start page>. We remember it for "Change server" and the slicing switch.
 // If "Slice on this device" is on, the start page also passes ?platefulDevice=<port>.<device key>:
 // the app's built-in backend runs there and slices jobs from the server (lib/device.js).
@@ -10,7 +10,7 @@ const DEVICE = 'plateful-device';
 function init() {
   const params = new URLSearchParams(location.search);
   const origin = params.get('platefulApp');
-  if (origin && /^(tauri:\/\/localhost|https?:\/\/tauri\.localhost|https:\/\/appassets\.androidplatform\.net)$/.test(origin)) {
+  if (origin && /^(tauri:\/\/localhost|https?:\/\/tauri\.localhost|https:\/\/appassets\.androidplatform\.net|plateful:\/\/app)$/.test(origin)) {
     try {
       localStorage.setItem(KEY, origin);
       // every start from the app says anew whether slicing happens on the device (port and key change)

@@ -23,7 +23,7 @@ import java.util.zip.ZipInputStream;
  * Programs and libraries are lib*.so files in the app's lib folder (only there may an app run code,
  * see apps/android/runtime/pack.py). Here links under their real names are added (rt/o, rt/p, and the
  * Python extensions in the Python tree) plus the unpacked assets (Python library, backend, web app, profiles,
- * time zones). Both are recreated after every update: the lib folder then has a new path.
+ * Orca test models, time zones). Both are recreated after every update: the lib folder then has a new path.
  */
 final class Runtime {
     final File root;
@@ -45,7 +45,7 @@ final class Runtime {
         if (!root.mkdirs()) throw new IOException("mkdir " + root);
         for (String[] z : new String[][] {
                 {"py.zip", "py"}, {"backend.zip", "backend"}, {"web.zip", "web"},
-                {"profiles.zip", "profiles"}, {"zoneinfo.zip", "zoneinfo"}}) {
+                {"profiles.zip", "profiles"}, {"handy_models.zip", "handy_models"}, {"zoneinfo.zip", "zoneinfo"}}) {
             unzip(c, z[0], new File(root, z[1]));
         }
         try (BufferedReader r = new BufferedReader(new InputStreamReader(c.getAssets().open("libmap.txt"),

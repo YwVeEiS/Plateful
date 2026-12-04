@@ -8,6 +8,7 @@
   import Row from '../components/Row.svelte';
   import PrintSetup from './PrintSetup.svelte';
   import LinkImport from '../components/LinkImport.svelte';
+  import SamplePicker from '../components/SamplePicker.svelte';
   import { t, errorText, formatDate } from '../lib/i18n.svelte.js';
   import { route, go } from '../lib/router.svelte.js';
   import { get } from '../lib/api.js';
@@ -23,6 +24,8 @@
   let link = $state(''); // Eingabefeld
   let openLink = $state(null); // link being opened right now (dialog)
   let packed = $state(null); // dropped ZIP with several models
+  let samples = $state([]); // test models that come with the slicer
+  let showSamples = $state(false);
 
   // link from the address (share to the app, bookmark): #/print?link=…
   $effect(() => {
@@ -58,8 +61,19 @@
   }
 
   $effect(() => {
-    if (!fileId) loadRecent();
+    if (!fileId) {
+      loadRecent();
+      loadSamples();
+    }
   });
+
+  async function loadSamples() {
+    try {
+      samples = (await get('/samples')).models;
+    } catch {
+      samples = [];
+    }
+  }
 
   async function loadRecent() {
     try {
@@ -119,6 +133,7 @@
 />
 
 <LinkImport bind:url={openLink} bind:packed />
+<SamplePicker bind:open={showSamples} models={samples} />
 
 {#if fileId}
   {#key fileId}<PrintSetup {fileId} />{/key}
@@ -151,6 +166,14 @@
       <Button size="sm" type="submit" disabled={!link.trim()}>{findUrl(link) || /^[^\s]+\.[a-z]{2,}\/\S+/i.test(link.trim()) ? t('link.open') : t('search.go')}</Button>
     </form>
     <p class="link-hint caption">{t('link.hint')}</p>
+
+    {#if samples.length}
+      <div class="samples">
+        <Button kind="secondary" size="sm" onclick={() => (showSamples = true)}>
+          <Icon name="sparkles" size={15} stroke={2.2} />{t('samples.button')}
+        </Button>
+      </div>
+    {/if}
 
     {#if recent.length}
       <div class="recent">
@@ -225,6 +248,9 @@
   }
   .recent {
     margin-top: 28px;
+  }
+  .samples {
+    margin-top: 16px;
   }
   .link {
     display: flex;

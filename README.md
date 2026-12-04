@@ -76,6 +76,8 @@ are in [apps/android/README.md](apps/android/README.md).
 - **Layer preview** after slicing, colored by feature or by filament.
 - **Library and import:** all your models with thumbnails and "print again". Open links from Printables, MakerWorld
   and direct URLs, search Printables, and share links and files from other apps.
+- **Test models:** "Print a test model" offers the models that come with Orca (3DBenchy, Orca Cube, Voron Design
+  Cube, tolerance test, stringing test and more), read from the slicer installation, with rendered previews.
 - **Spools:** works with [Spoolman](https://github.com/Donkie/Spoolman). Spools with an RFID tag are created
   automatically, and usage and cost are booked after every print.
 - **Statistics and history:** prints, success rate, time, filament and cost per printer.
@@ -265,6 +267,13 @@ on the [Releases](https://github.com/YwVeEiS/Plateful/releases) page.
 To install, download the APK from the Releases page and open it. Allow installing from your browser or file manager
 when Android asks. The APK is about 95 MB and takes about 300 MB once installed.
 
+### iPhone and iPad app (preview)
+
+- Requires iOS/iPadOS 16.4 or newer. Connects to your server; local mode is planned.
+- Slicer buttons on MakerWorld and Printables open the model in Plateful; 3MF/STL/OBJ/ZIP files opened with
+  Plateful are added to your library.
+- There is no App Store build yet: build it yourself with Xcode, see [apps/ios/README.md](apps/ios/README.md).
+
 ### Mac app
 
 - Requires Apple silicon (arm64).
@@ -338,6 +347,7 @@ Backend environment variables (all optional):
 | `SLICE_PARALLEL` | `2` | Number of slicing jobs at the same time |
 | `SLICE_TIMEOUT` | `900` | Maximum duration of a slicing job in seconds |
 | `MAX_UPLOAD_MB` | `1024` | Largest allowed file |
+| `ORCA_MODELS` | `handy_models` next to `ORCA_PROFILES` | Folder with Orca's test models ("Print a test model"); without it the button is hidden |
 | `SPOOLMAN_URL` | – | Preset the Spoolman address |
 | `DETECT_URL` | – | Preset the Obico ML API address |
 | `PLATEFUL_PUSH_SUBJECT` | `mailto:plateful@example.com` | Contact sent to push services (VAPID `sub`) |

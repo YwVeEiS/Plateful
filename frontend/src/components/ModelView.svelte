@@ -9,14 +9,18 @@
   // edit: edit restored when loading; onedit({edit, outside, info}) reports changes.
   // painting: paint (lib/painter.js), paint: painting to restore, onpaint({paint, version, colors, canUndo}).
   let {
-    url, ext, bed = 256, colors = [], fallback = '', sceneUrl = '', editing = false, edit = null,
+    url, ext, bed = 256, colors = [], fallback = '', placeholder = '', sceneUrl = '', editing = false, edit = null,
     painting = false, paint = null, onready, onfail, onedit, onpaint,
   } = $props();
 
   let box = $state();
   let failed = $state(false);
   let loading = $state(true);
+  let noPlaceholder = $state(false);
+  // shown while the 3D view loads (plate image of the 3MF, otherwise e.g. the image of the last slice)
+  const waitImage = $derived(placeholder && !noPlaceholder ? placeholder : fallback);
   let api = null;
+  const DEFAULT_COLOR = '#c9ccd1';
 
   export function snapshot(size = 300) {
     return api?.snapshot(size) ?? null;
@@ -52,6 +56,71 @@
     return cutMesh(THREE, pos, min + z);
   }
 
+  /** Smart settings (lib/detect.js) for what the view shows now; marks overhangs red. null without a model. */
+  export async function detect() {
+    if (!api) return null;
+    const THREE = await import('three');
+    const { trianglesOf } = await import('../lib/cut.js');
+    const { analyze, markTriangles } = await import('../lib/detect.js');
+    if (!api) return null;
+    api.setOverhangs([]); // the marks themselves must not count
+    const parts = (api.editor ? api.editor.objects() : [api.root]).map((o) => trianglesOf(THREE, o, api.root));
+    const pos = new Float32Array(parts.reduce((a, x) => a + x.length, 0));
+    let o = 0;
+    for (const x of parts) {
+      pos.set(x, o);
+      o += x.length;
+    }
+    const res = analyze(pos);
+    api.setOverhangs(res ? markTriangles(pos, res) : [], pos);
+    if (!res) return null;
+    const { supports, adhesion, overhang, footprint, height, regions } = res;
+    return { supports, adhesion, overhang, footprint, height, regions };
+  }
+
+  /** Best orientation (STL/OBJ with one object): turn it onto the face with the fewest overhangs.
+   *  Returns {overhang, before} when it turned, otherwise null. */
+  export async function orientBest() {
+    const objs = api?.editor?.objects() ?? [];
+    if (objs.length !== 1) return null;
+    const THREE = await import('three');
+    const { trianglesOf } = await import('../lib/cut.js');
+    const { bestOrientation } = await import('../lib/detect.js');
+    const { toM12 } = await import('../lib/editor.js');
+    if (!api) return null;
+    const obj = objs[0];
+    const pos = trianglesOf(THREE, obj, api.root);
+    const b = bestOrientation(pos);
+    if (!b || !api) return null;
+    const r = b.rotation;
+    let cx = 0, cy = 0, cz = 0;
+    let lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < pos.length; i += 3) {
+      for (let k = 0; k < 3; k++) {
+        lo[k] = Math.min(lo[k], pos[i + k]);
+        hi[k] = Math.max(hi[k], pos[i + k]);
+      }
+    }
+    [cx, cy, cz] = [0, 1, 2].map((k) => (lo[k] + hi[k]) / 2);
+    let minZ = Infinity;
+    for (let i = 0; i < pos.length; i += 3) {
+      const z = r[6] * (pos[i] - cx) + r[7] * (pos[i + 1] - cy) + r[8] * (pos[i + 2] - cz);
+      if (z < minZ) minZ = z;
+    }
+    const R = new THREE.Matrix4().set(r[0], r[1], r[2], 0, r[3], r[4], r[5], 0, r[6], r[7], r[8], 0, 0, 0, 0, 1);
+    const m = new THREE.Matrix4().makeTranslation(cx, cy, -minZ)
+      .multiply(R)
+      .multiply(new THREE.Matrix4().makeTranslation(-cx, -cy, -cz))
+      .multiply(obj.matrix);
+    api.editor.restore([{ src: obj.userData.src, m: toM12(m) }]);
+    return { overhang: b.overhang, before: b.before };
+  }
+
+  /** Show or hide the red overhang marks. */
+  export function showOverhangs(on) {
+    api?.overhangVisible(on);
+  }
+
   export function currentEdit() {
     return api?.editor?.current() ?? null;
   }
@@ -65,9 +134,18 @@
     const on = painting;
     if (ready) api?.setPainting?.(on);
   });
+  // materials of the model per filament (1-based), so a changed colour (other spool, printer state arriving
+  // later) shows without reloading the model
+  const filamentMats = [];
+  function paintMaterials(list) {
+    // painted meshes show vertex colours on a white material (lib/painter.js), the palette covers those
+    for (const { mat, n } of filamentMats) if (!mat.vertexColors) mat.color.set(list[n - 1] || list[0] || DEFAULT_COLOR);
+  }
   $effect(() => {
     const list = colors;
-    if (ready) api?.painter?.setPalette(list);
+    if (!ready) return;
+    paintMaterials(list);
+    api?.painter?.setPalette(list);
   });
 
   onMount(() => {
@@ -86,7 +164,7 @@
           if (r2.ok) sceneInfo = await r2.json();
         }
         if (disposed) return;
-        const object = await parse(THREE, buf, ext, colors);
+        const object = await parse(THREE, buf, ext, colors, sceneInfo);
         if (disposed) return;
         const { createEditor, fromM12 } = await import('../lib/editor.js');
         const { createPainter } = await import('../lib/painter.js');
@@ -107,9 +185,12 @@
     };
   });
 
-  async function parse(THREE, buf, ext, colors) {
-    const material = (hex) =>
-      new THREE.MeshStandardMaterial({ color: new THREE.Color(hex || '#c9ccd1'), roughness: 0.62, metalness: 0.02 });
+  async function parse(THREE, buf, ext, colors, sceneInfo) {
+    const material = (hex, n = 1) => {
+      const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color(hex || DEFAULT_COLOR), roughness: 0.62, metalness: 0.02 });
+      filamentMats.push({ mat, n });
+      return mat;
+    };
     if (ext === '.stl') {
       const { STLLoader } = await import('three/examples/jsm/loaders/STLLoader.js');
       const geo = new STLLoader().parse(buf);
@@ -123,9 +204,11 @@
     }
     // our own reader first: knows Bambu/Orca projects (meshes in 3D/Objects, filament per object)
     // and returns the meshes so they can be painted on. Otherwise the Three.js loader (e.g. colour groups).
+    // Only the objects of the plate shown are read (the others stay empty), in a worker.
     try {
-      const { parse3mf } = await import('../lib/threemf.js');
-      return parse3mf(THREE, buf, (ext) => material(colors[ext - 1] ?? colors[0]));
+      const { load3mf } = await import('../lib/threemf.js');
+      const items = sceneInfo?.items?.length ? sceneInfo.items.map((it) => it.index) : null;
+      return await load3mf(THREE, buf, (ext) => material(colors[ext - 1] ?? colors[0], ext), { items });
     } catch (e) {
       console.info('3MF through the Three.js loader', e?.message);
     }
@@ -315,9 +398,36 @@
     resize();
     loop();
 
+    // overhangs: red marks, drawn through the model so they show from above too
+    const overhangMat = new THREE.MeshBasicMaterial({
+      color: 0xff3b30, transparent: true, opacity: 0.55, depthTest: false, side: THREE.DoubleSide,
+    });
+    let overhangs = null;
+    let overhangOn = true;
+
     let wasEditing = false;
     let wasPainting = false;
     api = {
+      setOverhangs(tris, pos) {
+        if (overhangs) {
+          root.remove(overhangs);
+          overhangs.geometry.dispose();
+          overhangs = null;
+        }
+        if (!tris.length) return;
+        const arr = new Float32Array(tris.length * 9);
+        tris.forEach((t, i) => arr.set(pos.subarray(t * 9, t * 9 + 9), i * 9));
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+        overhangs = new THREE.Mesh(geo, overhangMat);
+        overhangs.renderOrder = 10;
+        overhangs.visible = overhangOn;
+        root.add(overhangs);
+      },
+      overhangVisible(on) {
+        overhangOn = on;
+        if (overhangs) overhangs.visible = on;
+      },
       editor,
       painter,
       root,
@@ -339,6 +449,7 @@
         plate.visible = false;
         grid.visible = false;
         front.visible = false;
+        if (overhangs) overhangs.visible = false;
         renderer.setPixelRatio(1);
         renderer.setSize(px, px, false);
         camera.aspect = 1;
@@ -355,6 +466,7 @@
         plate.visible = true;
         grid.visible = true;
         front.visible = true;
+        if (overhangs) overhangs.visible = overhangOn;
         renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
         camera.position.copy(keep.pos);
         camera.lookAt(controls.target);
@@ -370,6 +482,7 @@
       ro.disconnect();
       painter?.dispose();
       editor?.dispose();
+      overhangMat.dispose();
       controls.dispose();
       renderer.dispose();
       scene.traverse((o) => {
@@ -387,7 +500,7 @@
   {#if failed}
     {#if fallback}<img src={fallback} alt="" />{/if}
   {:else if loading}
-    {#if fallback}<img src={fallback} alt="" class="dim" />{/if}
+    {#if waitImage}<img src={waitImage} alt="" class="dim" onerror={() => (noPlaceholder = true)} />{/if}
     <span class="spinner" aria-hidden="true"></span>
   {:else}
     <span class="bedsize">{bed} × {bed} mm</span>
@@ -421,7 +534,7 @@
     padding: 12%;
   }
   .dim {
-    opacity: 0.5;
+    opacity: 0.8;
   }
   .bedsize {
     position: absolute;

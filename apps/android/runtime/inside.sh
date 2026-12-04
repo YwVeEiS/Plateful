@@ -42,6 +42,8 @@ rm -rf $W/orca/all
 mkdir -p $W/profiles
 # profiles of every vendor, JSON only (no cover images): about 13 MB, so any printer works on the device
 (cd "$A/share/Snapmaker_Orca/profiles" && find . -name '*.json' -exec cp --parents {} $W/profiles/ \;)
+# Orca's test models (3DBenchy, calibration cubes …) for "Test models" on the print page, about 5 MB
+cp -a "$A/share/Snapmaker_Orca/handy_models" $W/handy_models
 
 step "Python with the backend's packages"
 python3 -m venv /venv
@@ -82,6 +84,7 @@ orca_sha256=$ORCA_SHA256
 gnome_runtime=$RT@$(readlink "$F"/runtime/"$RT"/active)
 python=$V
 requirements_sha256=$(sha256sum /req/requirements.txt | cut -d' ' -f1)
+handy_models=$(ls $W/handy_models | wc -l)
 INFO
 python3 /src/pack.py $W /out
 cat $W/runtime.txt

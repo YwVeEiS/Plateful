@@ -12,7 +12,7 @@
 # Result: apps/android/build/Plateful.apk
 #
 # The runtime (Orca + Python, runtime/build.sh, needs Docker) is only built when it is missing or
-# backend/requirements.txt has changed. Signed with ~/.android/plateful.keystore (created the first time,
+# backend/requirements.txt has changed (or it predates the test models). Signed with ~/.android/plateful.keystore (created the first time,
 # password next to it in plateful.keystore.pass). Keep it safe: an update must be signed with the same key,
 # otherwise it only installs after uninstalling, and then the local data is gone.
 set -euo pipefail
@@ -34,7 +34,8 @@ done
 
 RT="$B/runtime"
 REQ=$(shasum -a 256 "$ROOT/backend/requirements.txt" | cut -d' ' -f1)
-if ! grep -qs "requirements_sha256=$REQ" "$RT/runtime.txt"; then
+# runtimes from before the test models (handy_models) are built again too
+if ! grep -qs "requirements_sha256=$REQ" "$RT/runtime.txt" || ! grep -qs "^handy_models=" "$RT/runtime.txt"; then
   step "Build the runtime (Orca + Python, Docker)"
   "$HERE/runtime/build.sh"
 fi

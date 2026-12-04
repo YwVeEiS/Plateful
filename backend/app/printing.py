@@ -25,7 +25,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Upl
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
-from . import config, db, spools, stats, userprofiles
+from . import config, db, push, spools, stats, userprofiles
 from .auth import current_user
 from .db import get_db, row, rows, transaction
 from .engine import catalog, device, files3d, layers, nozzle, scene, slicer
@@ -285,6 +285,13 @@ def get_scene(file_id: int, plate: int = 1, user: dict = Depends(current_user),
 
 # --- Slicen -----------------------------------------------------------------------------
 
+class ThenIn(BaseModel):
+    """What happens after slicing ("Print" in one step): the server starts the job itself."""
+    action: Literal["print", "queue", "upload"] = "print"
+    plate_confirmed: bool = False
+    options: dict = Field(default_factory=dict)
+
+
 class SliceIn(BaseModel):
     file_id: int
     printer_id: int
@@ -309,6 +316,7 @@ class SliceIn(BaseModel):
     # Orca's own profiles picked by name (GET /printers/{id}/system-profiles); own profiles above win
     process_name: str | None = Field(default=None, max_length=300)
     filament_names: list[str | None] = Field(default_factory=list, max_length=32)
+    then: ThenIn | None = None                          # start a job right after slicing (Print in one step)
 
 
 def public_slice(r: dict) -> dict:
@@ -563,12 +571,18 @@ async def create_slice(body: SliceIn, user: dict = Depends(current_user), conn: 
     if edit:
         job.plate = 1  # edited projects only have one plate left
     more_jobs = [(i, dataclasses.replace(job, workdir=config.SLICES_DIR / str(i), edit=e)) for i, e in more]
+    if len(copies) > 1:
+        group = [{"id": i, "plate": p} for i, p in copies]
+    else:
+        group = [{"id": sid, "plate": body.plate}] + [{"id": i, "plate": p} for i, p in extras]
+    if body.then:
+        params["then"] = {"action": body.then.action, "options": _clean_options(body.then.options),
+                          "plate_confirmed": body.then.plate_confirmed, "group": [g["id"] for g in group],
+                          "state": "waiting"}
+        conn.execute("UPDATE slices SET params = ? WHERE id = ?", (json.dumps(params), sid))
     _slice_tasks[sid] = asyncio.create_task(_run_slice(sid, job, extras, more_jobs, body.device))
     out = public_slice(row(conn.execute("SELECT * FROM slices WHERE id = ?", (sid,))))
-    if len(copies) > 1:
-        out["group"] = [{"id": i, "plate": p} for i, p in copies]
-    else:
-        out["group"] = [{"id": sid, "plate": body.plate}] + [{"id": i, "plate": p} for i, p in extras]
+    out["group"] = group
     return out
 
 
@@ -616,6 +630,10 @@ async def _run_slice(sid: int, job: slicer.SliceJob, extras: list[tuple[int, int
                 log.warning("Slice %s: %s %s", mid, e.code, e.detail)
                 await _set_slice(mid, status="failed", error=json.dumps({"code": e.code, "detail": e.detail[:500]}),
                                  finished_at=_now())
+        try:
+            await run_then(sid)
+        except Exception:  # noqa: BLE001
+            log.exception("Slice %s: start after slicing", sid)
     except asyncio.CancelledError:
         shutil.rmtree(job.workdir, ignore_errors=True)
         for _, mjob in more:
@@ -645,6 +663,25 @@ def _get_slice(conn, sid: int, user: dict) -> dict:
 @router.get("/slices/{sid}")
 def get_slice(sid: int, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
     return public_slice(_get_slice(conn, sid, user))
+
+
+@router.post("/slices/{sid}/cancel")
+async def cancel_slice(sid: int, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
+    """Stop slicing (with its further plates) and drop a start that was asked for afterwards."""
+    s = _get_slice(conn, sid, user)
+    params = json.loads(s["params"] or "{}")
+    if (params.get("then") or {}).get("state") == "waiting":
+        params["then"]["state"] = "cancelled"
+        await _set_slice(sid, params=json.dumps(params))
+    if s["status"] in ("queued", "slicing", "device"):
+        ids = [sid] + [r["id"] for r in rows(conn.execute(
+            "SELECT id FROM slices WHERE json_extract(params, '$.group') = ?", (sid,)))]
+        for i in ids:
+            await _set_slice(i, status="cancelled", finished_at=_now())
+        t = _slice_tasks.pop(sid, None)
+        if t:
+            t.cancel()
+    return public_slice(row(conn.execute("SELECT * FROM slices WHERE id = ?", (sid,))))
 
 
 # --- Slicing on the device (engine/device.py) ---
@@ -812,6 +849,11 @@ def _ensure_can_start(printer_id: int, mapping: list[int], plate_confirmed: bool
 @router.post("/jobs")
 async def create_job(body: JobIn, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
     s = _get_slice(conn, body.slice_id, user)
+    return await _new_job(conn, s, user["id"], body.action, body.options, body.plate_confirmed)
+
+
+async def _new_job(conn, s: dict, user_id: int, action: str, options: dict, plate_confirmed: bool) -> dict:
+    """Job for a finished slice: print now, queue or only upload. HTTPException if it can't start."""
     if s["status"] != "done":
         raise HTTPException(409, {"code": "slice_not_ready"})
     printer_id = s["printer_id"]
@@ -819,25 +861,79 @@ async def create_job(body: JobIn, user: dict = Depends(current_user), conn: sqli
         raise HTTPException(404, {"code": "printer_not_found"})
     f = row(conn.execute("SELECT name FROM files WHERE id = ?", (s["file_id"],)))
     mapping = _job_mapping(s)
-    options = _clean_options(body.options)
-    if body.action == "print":
-        _ensure_can_start(printer_id, mapping, body.plate_confirmed)
-        if body.plate_confirmed:
+    options = _clean_options(options)
+    if action == "print":
+        _ensure_can_start(printer_id, mapping, plate_confirmed)
+        if plate_confirmed:
             await _mark_plate_clear(printer_id)
-    status = {"print": "sending", "queue": "queued", "upload": "sending"}[body.action]
+    status = {"print": "sending", "queue": "queued", "upload": "sending"}[action]
     with transaction(conn):
         pos = conn.execute("SELECT COALESCE(MAX(position), 0) + 1 FROM jobs WHERE printer_id = ?",
                            (printer_id,)).fetchone()[0]
         cur = conn.execute(
             "INSERT INTO jobs(slice_id, printer_id, user_id, name, status, mapping, options, position) "
             "VALUES (?,?,?,?,?,?,?,?)",
-            (s["id"], printer_id, user["id"], Path(f["name"]).stem if f else "Druck", status,
+            (s["id"], printer_id, user_id, Path(f["name"]).stem if f else "Druck", status,
              json.dumps(mapping), json.dumps(options), pos))
         jid = cur.lastrowid
-    if body.action in ("print", "upload"):
-        _job_tasks[jid] = asyncio.create_task(_send(jid, start=body.action == "print"))
+    if action in ("print", "upload"):
+        _job_tasks[jid] = asyncio.create_task(_send(jid, start=action == "print"))
     await _broadcast_job(jid)
     return public_job(row(conn.execute("SELECT * FROM jobs WHERE id = ?", (jid,))))
+
+
+async def _hold_reason(conn, s: dict) -> str | None:
+    """Reasons not to start on its own after slicing: the user should look first."""
+    result = json.loads(s["result"] or "{}")
+    if any(w.get("code") == "nozzle_too_soft" for w in result.get("warnings") or []):
+        return "nozzle_too_soft"
+    try:
+        if (await stats.estimate(conn, s))["short"]:
+            return "spool_short"
+    except Exception:  # noqa: BLE001
+        log.exception("Slice %s: cost", s["id"])
+    return None
+
+
+async def run_then(sid: int) -> None:
+    """Print in one step: after slicing start (or queue/upload) what the user asked for.
+    Further plates go into the queue one after another. Anything in the way → held, with a reason."""
+    conn = db.connect()
+    try:
+        s = row(conn.execute("SELECT * FROM slices WHERE id = ?", (sid,)))
+        params = json.loads(s["params"] or "{}") if s else {}
+        then = params.get("then")
+        if not then or then.get("state") != "waiting" or s["status"] != "done":
+            return
+        group = [row(conn.execute("SELECT * FROM slices WHERE id = ?", (i,))) for i in then.get("group") or [sid]]
+        state, reason, jobs = "started", None, []
+        if any(not g or g["status"] != "done" for g in group):
+            state, reason = "held", "slice_failed"
+        else:
+            reason = await _hold_reason(conn, s)
+            if reason:
+                state = "held"
+        if state == "started":
+            try:
+                j = await _new_job(conn, group[0], s["user_id"], then["action"], then.get("options") or {},
+                                   bool(then.get("plate_confirmed")))
+                jobs.append(j["id"])
+                rest = "upload" if then["action"] == "upload" else "queue"
+                for g in group[1:]:
+                    jobs.append((await _new_job(conn, g, s["user_id"], rest, then.get("options") or {}, False))["id"])
+            except HTTPException as e:
+                state = "held"
+                reason = (e.detail or {}).get("code", "send_failed") if isinstance(e.detail, dict) else "send_failed"
+        params["then"] = {**then, "state": state, "reason": reason, "jobs": jobs}
+        file_id = s["file_id"]
+        user_id = s["user_id"]
+    finally:
+        conn.close()
+    await _set_slice(sid, params=json.dumps(params))
+    if state == "held":
+        await push.notify("problem", "Druck nicht gestartet",
+                          "Das Slicen ist fertig, der Druck wartet auf dich.", f"#/print/{file_id}", f"slice-{sid}",
+                          user_id=user_id)
 
 
 async def _send(job_id: int, start: bool) -> None:
