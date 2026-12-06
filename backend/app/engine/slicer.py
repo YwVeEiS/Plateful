@@ -19,7 +19,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from .. import config
-from . import catalog, files3d, gcode, nozzle, scene
+from . import catalog, files3d, gcode, nozzle, scene, sinking
 from .profiles import Library, ProfileError
 
 log = logging.getLogger("plateful.slicer")
@@ -230,6 +230,9 @@ def build_command(job: SliceJob) -> list[str]:
             except OSError:
                 shutil.copyfile(job.source, inp)
 
+    if inp.suffix.lower() == ".3mf":
+        _flatten_sinking(inp, w)
+
     # Always all plates: `--slice N` (one plate) aborts in Snapmaker Orca 2.4.1 with "file is empty".
     # The wanted plate is then taken from the result. If only another plate fails,
     # run() tries the wanted one alone.
@@ -375,10 +378,10 @@ async def execute(cmd: list[str], workdir: Path, plate: int) -> tuple[int | None
                 log.info("Projektwerte angeglichen: %s", ", ".join(fixed))
                 _retry(workdir, logtext, "range")
                 continue
-        # Another plate failed (e.g. prime tower in the way), the wanted one went through:
-        # slice only that one
+        # Another plate failed (e.g. prime tower in the way), the wanted one went through, or Orca crashed
+        # (a plate it can't handle takes the whole run down): slice only the wanted one
         i = cmd.index("--slice") + 1  # a loader may come before Orca (ORCA_PREFIX, Android)
-        if not single and cmd[i] == "0" and (workdir / f"plate_{plate}.gcode").exists():
+        if not single and cmd[i] == "0" and ((workdir / f"plate_{plate}.gcode").exists() or crashed(code)):
             single = True
             log.info("Another plate failed, slicing only plate %s", plate)
             _retry(workdir, logtext, "all")
@@ -386,6 +389,25 @@ async def execute(cmd: list[str], workdir: Path, plate: int) -> tuple[int | None
             continue
         break
     return code, logtext, cmd
+
+
+def _flatten_sinking(inp: Path, w: Path) -> None:
+    """Objects sunk below the bed crash Orca 2.4.1's CLI: flatten the part below the bed (engine/sinking.py)."""
+    flat = w / "flat.3mf"
+    try:
+        changed = sinking.flatten_project(inp, flat)
+    except Exception:  # noqa: BLE001 - then Orca gets the file as it is
+        log.exception("flattening sunk objects failed")
+        flat.unlink(missing_ok=True)
+        return
+    if changed:
+        log.info("flattened sunk objects: %s", ", ".join(changed))
+        flat.replace(inp)
+
+
+def crashed(code: int | None) -> bool:
+    """Did Orca die from a signal (segfault, abort), directly (-11) or through a shell/loader (128 + n)?"""
+    return code is not None and (code < 0 or code in (134, 136, 139))
 
 
 def _retry(workdir: Path, logtext: str, tag: str) -> None:
@@ -465,10 +487,10 @@ def collect(job: SliceJob, code: int | None = 0, logtext: str = "", secs: float 
         out.write_bytes(gcode.insert_thumbnails(data, pngs))
     else:
         out = job.workdir / "print.gcode.3mf"
-        replace = {}
+        replace, drop = _one_plate(res3mf, plate_no)
         if thumb:
             replace[f"Metadata/plate_{plate_no}.png"] = thumb
-        gcode.rewrite_3mf(res3mf, out, replace)
+        gcode.rewrite_3mf(res3mf, out, replace, drop)
     if thumb:
         (job.workdir / "thumb.png").write_bytes(thumb)
     return {
@@ -488,6 +510,111 @@ def collect(job: SliceJob, code: int | None = 0, logtext: str = "", secs: float 
         "has_thumbnail": bool(thumb),
         **_warnings(job),
     }
+
+
+_MODEL_ID = re.compile(r'(<metadata key="printer_model_id" value=")([^"]*)(")')
+
+
+def _printer_model_id(res3mf: Path) -> dict:
+    """Orca's CLI leaves `printer_model_id` in slice_info.config empty. Bambu printers then warn that the file
+    wasn't sliced for them and wait until someone confirms on the printer. Fill it in from the printer model."""
+    try:
+        with zipfile.ZipFile(res3mf) as z:
+            info = z.read("Metadata/slice_info.config").decode()
+            cfg = json.loads(z.read(files3d.PROJECT_CFG))
+    except (KeyError, ValueError, OSError, zipfile.BadZipFile):
+        return {}
+    mid = catalog.BAMBU_MODEL_IDS.get(cfg.get("printer_model") or "")
+    new = _MODEL_ID.sub(lambda x: x[1] + mid + x[3], info) if mid else info  # one entry per plate
+    return {"Metadata/slice_info.config": new.encode()} if new != info else {}
+
+
+_PLATE_FILE = re.compile(r"Metadata/(?:plate|plate_no_light|top|pick)_(\d+)(?:\.|_)")
+_PLATE_INFO = re.compile(r'\s*<plate>.*?<metadata key="index" value="(\d+)"/>.*?</plate>', re.S)
+
+
+_REL = re.compile(r'[ \t]*<Relationship\b[^>]*\bTarget="/([^"]+)"[^>]*/>\n?')
+
+
+def _rel(m: re.Match, drop: set, names: set, plate: int) -> str:
+    if m[1] not in drop:
+        return m[0]
+    if not m[1].endswith(".png"):
+        return ""
+    own = _PLATE_FILE.sub(lambda x: x[0].replace(f"_{x[1]}", f"_{plate}", 1), m[1], count=1)
+    return m[0].replace(m[1], own) if own in names and own not in drop else ""
+
+
+def _one_plate(res3mf: Path, plate: int) -> tuple[dict, set]:
+    """Print file for Bambu printers: only the wanted plate, like Bambu Studio's export of one plate. Orca slices
+    all plates (see run()); with several G-codes in the file the printer could start another plate. Also names
+    the printer model (_printer_model_id). → (entries to replace, entries to leave out)"""
+    replace = _printer_model_id(res3mf)
+    with zipfile.ZipFile(res3mf) as z:
+        names = set(z.namelist())
+        try:
+            cfg = json.loads(z.read(files3d.PROJECT_CFG))
+        except (KeyError, ValueError):
+            cfg = {}
+        drop = {n for n in names if (m := _PLATE_FILE.match(n)) and int(m[1]) != plate}
+        for n in names:  # references to the entries left out: to this plate's (cover picture) or gone
+            if n.endswith(".rels"):
+                text = z.read(n).decode()
+                new = _REL.sub(lambda m: _rel(m, drop, names, plate), text)
+                if new != text:
+                    replace[n] = new.encode()
+        try:
+            info = replace.get("Metadata/slice_info.config") or z.read("Metadata/slice_info.config")
+        except KeyError:
+            info = None
+    if info is not None:
+        text = info.decode()
+        new = _PLATE_INFO.sub(lambda m: m[0] if int(m[1]) == plate else "", text)
+        new = _bbl_header(_nozzle_info(new, cfg))
+        if new != text:
+            replace["Metadata/slice_info.config"] = new.encode()
+    return replace, drop
+
+
+# Bambu Studio version the file is written for, as upstream Orca writes it (SLIC3R_VERSION in its version.inc)
+BBL_CLIENT_VERSION = "02.08.01.55"
+
+
+def _bbl_header(text: str) -> str:
+    """Snapmaker Orca writes its own header (X-SM-Client-…, empty version) where Bambu Studio and upstream Orca
+    write X-BBL-Client-Type and -Version."""
+    text = text.replace('key="X-SM-Client-Type"', 'key="X-BBL-Client-Type"')
+    return re.sub(r'key="X-SM-Client-Version" value="[^"]*"',
+                  f'key="X-BBL-Client-Version" value="{BBL_CLIENT_VERSION}"', text)
+
+
+_VOLUME = {"standard": ("0", "Standard"), "high_flow": ("1", "High Flow"), "hybrid": ("2", "Hybrid"),
+           "tpu_high_flow": ("3", "TPU High Flow")}
+
+
+def _nozzle_info(text: str, cfg: dict) -> str:
+    """The nozzle in slice_info.config the way Bambu Studio writes it (extruder and flow type, a <nozzle> entry,
+    nozzle per filament). Orca leaves it out, and an X1 then pauses at the start: "The current nozzle setting
+    does not match the slicing file" (0500803C)."""
+    if "<nozzle " in text:
+        return text
+    dia = cfg.get("nozzle_diameter") or ["0.4"]
+    dia = dia[0] if isinstance(dia, list) else dia
+    try:
+        dia = f"{float(dia):g}"
+    except (TypeError, ValueError):
+        return text
+    vol = cfg.get("nozzle_volume_type") or ["standard"]
+    vol = str(vol[0] if isinstance(vol, list) else vol).lower().replace(" ", "_")
+    vnum, vname = _VOLUME.get(vol, _VOLUME["standard"])
+    text = re.sub(r'(\s*)(<metadata key="printer_model_id")',
+                  rf'\1<metadata key="extruder_type" value="0"/>\1<metadata key="nozzle_volume_type" value="{vnum}"/>\1\2',
+                  text)
+    text = re.sub(r'(<filament id="[^"]*"(?:(?!nozzle_diameter=)[^>])*?)\s*/>',
+                  rf'\1 group_id="0" nozzle_diameter="{float(dia):.2f}" volume_type="{vname}"/>', text)
+    return re.sub(r'(\n?)(\s*)(<warning\b|</plate>)',
+                  rf'\1\2<nozzle id="0" extruder_id="1" nozzle_diameter="{dia}" volume_type="{vname}"/>\1\2\3',
+                  text, count=1)
 
 
 def _warnings(job: SliceJob) -> dict:

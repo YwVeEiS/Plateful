@@ -130,11 +130,13 @@ def solid_png(w: int, h: int, rgb=(200, 200, 200)) -> bytes:
             + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
 
 
-def rewrite_3mf(src: Path, dst: Path, replace: dict[str, bytes]) -> None:
-    """Copy a 3MF and replace or add single entries."""
+def rewrite_3mf(src: Path, dst: Path, replace: dict[str, bytes], drop=frozenset()) -> None:
+    """Copy a 3MF and replace or add single entries, leave out the ones in drop."""
     with zipfile.ZipFile(src) as zin, zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as zout:
         seen = set()
         for item in zin.infolist():
+            if item.filename in drop:
+                continue
             if item.filename in replace:
                 zout.writestr(item.filename, replace[item.filename])
                 seen.add(item.filename)

@@ -125,3 +125,23 @@ def test_prepare_drops_bambu_app_without_project_settings(models, tmp_path):
     files3d.prepare_project(src, dst)
     with zipfile.ZipFile(dst) as z:
         assert "BambuStudio-2.1.0" in z.read("3D/3dmodel.model").decode()
+
+
+def test_prepare_keeps_default_support_filament(models, tmp_path):
+    """Bambu Studio's `*_filament = 0` ("default"): walls and infill need ≥ 1 in Orca, the supports keep 0.
+    Support in filament 1 meant a filament change and a purge on every layer (31 h instead of 3.5 h)."""
+    import json
+    from app.engine import files3d
+    src = tmp_path / "bambu.3mf"
+    with zipfile.ZipFile(models / "3DBenchy.3mf") as z:
+        model = z.read("3D/3dmodel.model")
+    keys = ("wall_filament", "sparse_infill_filament", "solid_infill_filament", "support_filament",
+            "support_interface_filament")
+    with zipfile.ZipFile(src, "w") as z:
+        z.writestr("3D/3dmodel.model", model)
+        z.writestr(files3d.PROJECT_CFG, json.dumps({k: "0" for k in keys}))
+    dst = tmp_path / "out.3mf"
+    files3d.prepare_project(src, dst)
+    with zipfile.ZipFile(dst) as z:
+        cfg = json.loads(z.read(files3d.PROJECT_CFG))
+    assert [cfg[k] for k in keys] == ["1", "1", "1", "0", "0"]

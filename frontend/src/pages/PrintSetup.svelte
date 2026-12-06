@@ -37,6 +37,7 @@
     onColor,
     upsertJob,
   } from '../lib/printers.svelte.js';
+  import SlotFilament from '../components/SlotFilament.svelte';
   import { deviceSlicer } from '../lib/nativeapp.js';
   import { sliceOnDevice } from '../lib/device.js';
 
@@ -138,6 +139,9 @@
   // build plate of the chosen printer (mm); the 3D view is rebuilt on a change
   const bed = $derived(BED[printer?.model] ?? 256);
   const tools = $derived(usableTools(printer));
+  // slots with a spool the printer doesn't recognise: set their filament by hand (SlotFilament)
+  const unknownTools = $derived((printer?.state?.tools ?? []).filter((x) => !x.empty && !x.type && !x.color));
+  let slotFor = $state(null);
   const isBambu = $derived(printer?.protocol === 'bambu');
   // bed levelling and timelapse switches exist for Bambu and the U1; other Klipper printers start plainly
   const hasOptions = $derived(isBambu || printer?.model === 'snapmaker_u1');
@@ -1038,7 +1042,7 @@
             {#each shownIdx as i (i)}
               {@const f = filaments[i]}
               {@const tl = toolFor(i)}
-              <Row onclick={() => (picking = i)} disabled={!tools.length && !ownFilaments.length && !sysProfiles.filaments.length} chevron>
+              <Row onclick={() => (picking = i)} disabled={!tools.length && !unknownTools.length && !ownFilaments.length && !sysProfiles.filaments.length} chevron>
                 <span class="jrow" class:unused={used && !used.includes(i)}>
                   <span class="jk">{shownIdx.length > 1 ? t('print.color_n', { n: i + 1 }) : t('print.color')}</span>
                   <span class="jv maprow">
@@ -1049,8 +1053,8 @@
                     <span class="sw tool" style:background={tl?.color || 'var(--fill)'} style:color={onColor(tl?.color)}>{tl ? (tl.label === 'ext' ? 'E' : tl.label) : '?'}</span>
                     <span class="mtext">
                       <span>{tl ? `${tl.type || '?'}${tl.sub_type ? ` ${tl.sub_type}` : ''}` : '–'}</span>
-                      {#if (used && !used.includes(i)) || tl?.loaded === false || filProfiles[i]}
-                        <small>{[used && !used.includes(i) ? t('print.unused') : '', tl?.loaded === false ? t('printers.not_loaded') : '', filProfiles[i] ? profileName(filProfiles[i]) : ''].filter(Boolean).join(' · ')}</small>
+                      {#if (used && !used.includes(i)) || tl?.loaded === false || filProfiles[i] || tl?.profile?.name || (tl && !tl.type)}
+                        <small>{[used && !used.includes(i) ? t('print.unused') : '', tl?.loaded === false ? t('printers.not_loaded') : '', filProfiles[i] ? profileName(filProfiles[i]) : tl?.profile?.name || '', tl && !tl.type ? t('slots.set') : ''].filter(Boolean).join(' · ')}</small>
                       {/if}
                     </span>
                   </span>
@@ -1240,6 +1244,21 @@
       {/each}
     </List>
   {/if}
+  {#if unknownTools.length}
+    <List header={t('print.unknown_tools')} footer={t('print.unknown_tools_hint')}>
+      {#each unknownTools as tl (tl.index)}
+        <Row onclick={() => { picking = null; slotFor = tl; }}>
+          <span class="maprow">
+            <span class="sw tool" style:background="var(--fill)">{tl.label === 'ext' ? 'E' : tl.label}</span>
+            <span class="mtext">
+              <span class="set">{t('slots.set')}</span>
+              <small>{tl.label === 'ext' ? t('printers.external') : tl.label}</small>
+            </span>
+          </span>
+        </Row>
+      {/each}
+    </List>
+  {/if}
   {#if (ownFilaments.length || sysProfiles.filaments.length) && picking != null}
     <List header={t('profiles.filament_profile')}>
       <Row onclick={() => setFilProfile(picking, null)}>
@@ -1280,6 +1299,8 @@
     {/if}
   {/if}
 </Sheet>
+
+{#if printerId}<SlotFilament {printerId} bind:tool={slotFor} />{/if}
 
 <Sheet open={!!plateAsk} title={t('print.plate_title')} onclose={() => (plateAsk = null)}>
   <p class="sheet-text">{t('print.plate_text', { name: printer?.name ?? '', job: finishedJob || '…' })}</p>
@@ -1530,6 +1551,9 @@
     margin: 0 -4px;
   }
   :global(.tick) {
+    color: var(--accent);
+  }
+  .mtext .set {
     color: var(--accent);
   }
   .plates {

@@ -67,7 +67,7 @@
 
   function spoolLeft(tl) {
     const sp = spoolById(tl.spool_id);
-    return sp?.remaining_weight != null ? ` · ${t('spools.left', { g: grams(sp.remaining_weight) })}` : '';
+    return sp?.remaining_weight != null ? t('spools.left', { g: grams(sp.remaining_weight) }) : '';
   }
   $effect(() => {
     if (cams.length && !cams.find((c) => c.id === cam)) cam = cams[0].id;
@@ -302,7 +302,7 @@
                     <span class="sw" style:background={tl.empty ? 'transparent' : tl.color || 'var(--fill)'} style:color={onColor(tl.color)}>{tl.label === 'ext' ? 'E' : tl.label}</span>
                     <span class="tool-text">
                       <span>{tl.empty ? t('printers.empty_tool') : `${tl.type || '?'}${tl.sub_type ? ` ${tl.sub_type}` : ''}`}</span>
-                      <small>{tl.label === 'ext' ? t('printers.external') : tl.vendor || ''}{tl.loaded === true ? ` · ${t('detail.loaded')}` : tl.loaded === false ? ` · ${t('printers.not_loaded')}` : ''}{spoolLeft(tl)}</small>
+                      <small>{[tl.label === 'ext' ? t('printers.external') : tl.vendor || '', tl.manual ? t('slots.manual') : '', tl.profile?.name || '', tl.loaded === true ? t('detail.loaded') : tl.loaded === false ? t('printers.not_loaded') : '', spoolLeft(tl)].filter(Boolean).join(' · ')}</small>
                     </span>
                   </span>
                   {#snippet trailing()}
