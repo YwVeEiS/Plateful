@@ -102,3 +102,36 @@ def test_dns_servers_file(tmp_path):
     conf.write_text("# x\nnameserver 192.168.1.1\nnameserver fe80::1%wlan0\nnameserver kaputt\n")
     assert android_dns.servers(str(conf)) == ["192.168.1.1", "fe80::1%wlan0"]
     assert android_dns.servers(str(tmp_path / "fehlt")) == []
+
+
+def test_crash_on_another_plate_slices_the_wanted_one_alone(tmp_path, monkeypatch):
+    """Orca crashes on a plate that isn't wanted (seen with a Bambu Studio 2.4 project): try the wanted plate alone."""
+    import asyncio
+    from app.engine import slicer
+
+    calls = []
+
+    async def orca(cmd, workdir):
+        calls.append(cmd[cmd.index("--slice") + 1])
+        if cmd[cmd.index("--slice") + 1] == "0":
+            return -11, "Initializing StaticPrintConfigs\n"
+        (workdir / "result.gcode.3mf").write_bytes(b"x")
+        return 0, "ok"
+
+    monkeypatch.setattr(slicer, "_orca", orca)
+    inp = tmp_path / "input.stl"
+    inp.write_bytes(b"solid")
+    code, _log, cmd = asyncio.run(slicer.execute(["orca", "--slice", "0", str(inp)], tmp_path, 1))
+    assert calls == ["0", "1"] and code == 0 and cmd[2] == "1"
+    assert (tmp_path / "slice.all.log").exists()
+    # a crash of the wanted plate itself stays an error
+    calls.clear()
+
+    async def always(cmd, workdir):
+        calls.append(cmd[cmd.index("--slice") + 1])
+        return -11, ""
+
+    monkeypatch.setattr(slicer, "_orca", always)
+    (tmp_path / "result.gcode.3mf").unlink()
+    code, _log, _cmd = asyncio.run(slicer.execute(["orca", "--slice", "0", str(inp)], tmp_path, 2))
+    assert calls == ["0", "2"] and code == -11
