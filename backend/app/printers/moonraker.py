@@ -16,6 +16,7 @@ from urllib.parse import quote
 
 import httpx
 
+from . import slots
 from .base import SPEED_LEVELS, Adapter, PrinterError, empty_state
 
 log = logging.getLogger("plateful.moonraker")
@@ -432,6 +433,28 @@ class MoonrakerAdapter(Adapter):
             await self._gcode(name, timeout=300)
         else:
             raise PrinterError("invalid_action")
+
+    async def set_filament(self, index: int, entry: dict, info: dict) -> None:
+        """U1 with the extended firmware: set the channel's filament like on the printer's screen."""
+        if not self._u1:
+            raise PrinterError("not_supported")
+        if not self.client or self.state["status"] == "offline":
+            raise PrinterError("printer_offline")
+        try:
+            r = await self.client.post("/printer/filament_detect/set", json=slots.u1_body(index, entry, info))
+        except httpx.HTTPError as e:
+            raise PrinterError("printer_unreachable", str(e)) from None
+        if r.status_code == 404:
+            raise PrinterError("not_supported")  # stock firmware: no endpoint for it
+        try:
+            res = r.json()
+        except ValueError:
+            res = {}
+        res = res.get("result", res) if isinstance(res, dict) else {}
+        if r.status_code >= 300 or (isinstance(res, dict) and res.get("state") == "error"):
+            msg = (res.get("message") if isinstance(res, dict) else None) or r.text
+            raise PrinterError("printer_refused", str(msg)[:300])
+        self._wake.set()
 
     async def link_spool(self, index: int, spool_id: int | None) -> None:
         """Link a Spoolman spool to the channel (SpoolLink); after that Moonraker books the usage itself."""
