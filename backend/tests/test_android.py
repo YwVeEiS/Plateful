@@ -135,3 +135,19 @@ def test_crash_on_another_plate_slices_the_wanted_one_alone(tmp_path, monkeypatc
     (tmp_path / "result.gcode.3mf").unlink()
     code, _log, _cmd = asyncio.run(slicer.execute(["orca", "--slice", "0", str(inp)], tmp_path, 2))
     assert calls == ["0", "2"] and code == -11
+
+
+def test_bambu_print_file_names_the_printer_model(tmp_path):
+    """Orca's CLI leaves printer_model_id empty, the X1C then warns "not sliced for this printer"."""
+    import zipfile
+    from app.engine import slicer
+    def result(model):
+        src = tmp_path / f"{model}.gcode.3mf"
+        with zipfile.ZipFile(src, "w") as z:
+            z.writestr("Metadata/slice_info.config", '<config><plate><metadata key="printer_model_id" value=""/>'
+                                                     '</plate></config>')
+            z.writestr("Metadata/project_settings.config", f'{{"printer_model": "{model}"}}')
+        return slicer._printer_model_id(src)
+    fix = result("Bambu Lab X1 Carbon")
+    assert b'key="printer_model_id" value="BL-P001"' in fix["Metadata/slice_info.config"]
+    assert result("Snapmaker U1") == {}

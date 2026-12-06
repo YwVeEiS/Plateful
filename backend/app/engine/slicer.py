@@ -470,7 +470,7 @@ def collect(job: SliceJob, code: int | None = 0, logtext: str = "", secs: float 
         out.write_bytes(gcode.insert_thumbnails(data, pngs))
     else:
         out = job.workdir / "print.gcode.3mf"
-        replace = {}
+        replace = _printer_model_id(res3mf)
         if thumb:
             replace[f"Metadata/plate_{plate_no}.png"] = thumb
         gcode.rewrite_3mf(res3mf, out, replace)
@@ -493,6 +493,25 @@ def collect(job: SliceJob, code: int | None = 0, logtext: str = "", secs: float 
         "has_thumbnail": bool(thumb),
         **_warnings(job),
     }
+
+
+_MODEL_ID = re.compile(r'(<metadata key="printer_model_id" value=")([^"]*)(")')
+
+
+def _printer_model_id(res3mf: Path) -> dict:
+    """Orca's CLI leaves `printer_model_id` in slice_info.config empty. Bambu printers then warn that the file
+    wasn't sliced for them and wait until someone confirms on the printer. Fill it in from the printer model."""
+    try:
+        with zipfile.ZipFile(res3mf) as z:
+            info = z.read("Metadata/slice_info.config").decode()
+            cfg = json.loads(z.read(files3d.PROJECT_CFG))
+    except (KeyError, ValueError, OSError, zipfile.BadZipFile):
+        return {}
+    mid = catalog.BAMBU_MODEL_IDS.get(cfg.get("printer_model") or "")
+    m = _MODEL_ID.search(info)
+    if not mid or not m or m[2] == mid:
+        return {}
+    return {"Metadata/slice_info.config": _MODEL_ID.sub(lambda x: x[1] + mid + x[3], info, count=1).encode()}
 
 
 def _warnings(job: SliceJob) -> dict:
