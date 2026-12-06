@@ -375,10 +375,10 @@ async def execute(cmd: list[str], workdir: Path, plate: int) -> tuple[int | None
                 log.info("Projektwerte angeglichen: %s", ", ".join(fixed))
                 _retry(workdir, logtext, "range")
                 continue
-        # Another plate failed (e.g. prime tower in the way), the wanted one went through:
-        # slice only that one
+        # Another plate failed (e.g. prime tower in the way), the wanted one went through, or Orca crashed
+        # (a plate it can't handle takes the whole run down): slice only the wanted one
         i = cmd.index("--slice") + 1  # a loader may come before Orca (ORCA_PREFIX, Android)
-        if not single and cmd[i] == "0" and (workdir / f"plate_{plate}.gcode").exists():
+        if not single and cmd[i] == "0" and ((workdir / f"plate_{plate}.gcode").exists() or crashed(code)):
             single = True
             log.info("Another plate failed, slicing only plate %s", plate)
             _retry(workdir, logtext, "all")
@@ -386,6 +386,11 @@ async def execute(cmd: list[str], workdir: Path, plate: int) -> tuple[int | None
             continue
         break
     return code, logtext, cmd
+
+
+def crashed(code: int | None) -> bool:
+    """Did Orca die from a signal (segfault, abort), directly (-11) or through a shell/loader (128 + n)?"""
+    return code is not None and (code < 0 or code in (134, 136, 139))
 
 
 def _retry(workdir: Path, logtext: str, tag: str) -> None:
