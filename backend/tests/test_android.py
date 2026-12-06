@@ -151,3 +151,34 @@ def test_bambu_print_file_names_the_printer_model(tmp_path):
     fix = result("Bambu Lab X1 Carbon")
     assert fix["Metadata/slice_info.config"].count(b'key="printer_model_id" value="BL-P001"') == 3  # every plate
     assert result("Snapmaker U1") == {}
+
+
+def test_bambu_print_file_holds_only_the_wanted_plate(tmp_path):
+    """Orca slices all plates; the printer would start the first G-code in the file, so only the wanted one."""
+    import zipfile
+    from app.engine import gcode, slicer
+    src = tmp_path / "result.gcode.3mf"
+    with zipfile.ZipFile(src, "w") as z:
+        for n in (1, 2, 3):
+            for f in (f"plate_{n}.gcode", f"plate_{n}.gcode.md5", f"plate_{n}.png", f"plate_{n}_small.png",
+                      f"top_{n}.png", f"plate_no_light_{n}.png"):
+                z.writestr("Metadata/" + f, f)
+        z.writestr("Metadata/slice_info.config", "<config>" + "".join(
+            f'\n  <plate>\n    <metadata key="index" value="{n}"/>\n  </plate>' for n in (1, 2, 3)) + "\n</config>")
+        z.writestr("Metadata/project_settings.config", '{"printer_model": "Bambu Lab P1S"}')
+        z.writestr("_rels/.rels", '<R>\n <Relationship Target="/Metadata/plate_1.png" Id="a"/>\n</R>')
+        z.writestr("Metadata/_rels/model_settings.config.rels", "<R>\n" + "".join(
+            f' <Relationship Target="/Metadata/plate_{n}.gcode" Id="r{n}"/>\n' for n in (1, 2, 3)) + "</R>")
+    replace, drop = slicer._one_plate(src, 2)
+    out = tmp_path / "print.gcode.3mf"
+    gcode.rewrite_3mf(src, out, replace, drop)
+    with zipfile.ZipFile(out) as z:
+        names = set(z.namelist())
+        info = z.read("Metadata/slice_info.config").decode()
+        rels = z.read("_rels/.rels").decode()
+        mrels = z.read("Metadata/_rels/model_settings.config.rels").decode()
+    assert {n for n in names if n.endswith(".gcode")} == {"Metadata/plate_2.gcode"}
+    assert not any("_1" in n or "_3" in n for n in names)
+    assert 'value="2"' in info and 'value="1"' not in info and 'value="3"' not in info
+    assert "plate_2.png" in rels
+    assert "plate_2.gcode" in mrels and "plate_1" not in mrels and "plate_3" not in mrels
