@@ -53,6 +53,11 @@ import java.util.concurrent.Executors;
  */
 public class MainActivity extends Activity {
     static final String ORIGIN = "https://appassets.androidplatform.net";
+    /** Extras of a tapped notification: page of the web app (#/printer/2) and the server it came from */
+    static final String OPEN = "open";
+    static final String OPEN_BASE = "open_base";
+    private static final long WATCH_CHECK_MS = 30000;
+    private boolean askedNotifications;
     private static final int PICK = 1;
 
     private WebView web;
@@ -108,6 +113,64 @@ public class MainActivity extends Activity {
         web.setWebChromeClient(new Chrome());
         web.setDownloadListener(this::download);
         if (state == null || !restore(state)) handleIntent(getIntent());
+        NoticeJob.schedule(this);
+    }
+
+    // --- Notifications while printing (PrintWatch) ---
+
+    private final Runnable watchCheck = new Runnable() {
+        @Override
+        public void run() {
+            main.removeCallbacks(this);
+            String page = appPage();
+            if (page != null && !PrintWatch.running) {
+                String base = origin(Uri.parse(page));
+                Notices.remember(MainActivity.this, base);
+                work.execute(() -> {
+                    if (anyBusy(base)) main.post(() -> startWatch(base));
+                });
+            }
+            main.postDelayed(this, WATCH_CHECK_MS);
+        }
+    };
+
+    private static boolean anyBusy(String base) {
+        try {
+            org.json.JSONArray ps = Notices.get(base, "/api/printers").optJSONArray("printers");
+            for (int i = 0; ps != null && i < ps.length(); i++) {
+                org.json.JSONObject s = ps.optJSONObject(i) == null ? null : ps.optJSONObject(i).optJSONObject("state");
+                String st = s == null ? "" : s.optString("status");
+                if (st.equals("printing") || st.equals("paused") || st.equals("preparing")) return true;
+            }
+        } catch (IOException e) {
+            Log.d(LocalServer.TAG, "printers: " + e);
+        }
+        return false;
+    }
+
+    private void startWatch(String base) {
+        if (PrintWatch.running) return;
+        if (!askedNotifications) {
+            askedNotifications = true;
+            askNotifications();
+        }
+        try {
+            startForegroundService(new Intent(this, PrintWatch.class).putExtra(PrintWatch.BASE, base));
+        } catch (RuntimeException e) {  // not allowed right now (e.g. app went to the background)
+            Log.w(LocalServer.TAG, "PrintWatch", e);
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        main.postDelayed(watchCheck, 3000);
+    }
+
+    @Override
+    protected void onPause() {
+        main.removeCallbacks(watchCheck);
+        super.onPause();
     }
 
     private boolean restore(Bundle state) {
@@ -129,6 +192,18 @@ public class MainActivity extends Activity {
 
     /** Start, slicer link, shared text or shared/opened files */
     private void handleIntent(Intent intent) {
+        String open = intent != null ? intent.getStringExtra(OPEN) : null;
+        if (open != null && open.startsWith("#/")) {
+            // tapped notification: that page of the web app, if it's open on the same server
+            String page = appPage();
+            String base = intent.getStringExtra(OPEN_BASE);
+            if (page != null && (base == null || origin(Uri.parse(page)).equals(base))) {
+                web.loadUrl(strip(page) + open);
+            } else if (web.getUrl() == null) {
+                web.loadUrl(startUrl(null));
+            }
+            return;
+        }
         List<Uri> files = Share.uris(intent);
         String text = files.isEmpty() ? Share.text(intent) : null;
         if (!files.isEmpty()) {

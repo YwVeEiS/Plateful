@@ -230,6 +230,19 @@ MIGRATIONS: list[str] = [
     DROP TABLE printers;
     ALTER TABLE printers_new RENAME TO printers;
     """,
+    # notifications kept for apps without Web Push (Android polls /api/push/notices)
+    """
+    CREATE TABLE IF NOT EXISTS notices (
+        id          INTEGER PRIMARY KEY,
+        user_id     INTEGER REFERENCES users(id) ON DELETE CASCADE,
+        kind        TEXT NOT NULL,
+        title       TEXT NOT NULL,
+        body        TEXT NOT NULL,
+        url         TEXT NOT NULL,
+        tag         TEXT NOT NULL,
+        created_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    """,
 ]
 
 
