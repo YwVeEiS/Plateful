@@ -4,6 +4,7 @@
   import Button from './Button.svelte';
   import Sheet from './Sheet.svelte';
   import Camera from './Camera.svelte';
+  import SlotFilament from './SlotFilament.svelte';
   import { t, i18n, errorText } from '../lib/i18n.svelte.js';
   import { post } from '../lib/api.js';
   import { toast } from '../lib/ui.svelte.js';
@@ -26,6 +27,7 @@
   const needsClear = $derived(status === 'finished' && !printer.plate_clear);
 
   let busy = $state('');
+  let slotFor = $state(null); // tool whose filament is being set (SlotFilament)
   let confirmCancel = $state(false);
   let confirmPlate = $state(null); // job that should start after "Plate is clear"
 
@@ -176,12 +178,14 @@
     {#if tools.length}
       <div class="tools">
         {#each tools as tl (tl.index)}
-          <span class="tool" class:empty={tl.empty} class:unloaded={tl.loaded === false} title={toolTitle(tl)}>
+          <button type="button" class="tool" class:empty={tl.empty} class:unloaded={tl.loaded === false} title={toolTitle(tl)}
+                  aria-label={t('slots.title', { tool: tl.label === 'ext' ? t('printers.external') : tl.label })} onclick={() => (slotFor = tl)}>
             <span class="swatch" style:background={tl.empty ? 'transparent' : tl.color || 'var(--fill)'} style:color={onColor(tl.color)}>
               {tl.label === 'ext' ? 'E' : tl.label}
+              <span class="edit" aria-hidden="true"><Icon name="pencil" size={10} stroke={2.6} /></span>
             </span>
-            <span class="tool-type">{tl.empty ? t('printers.empty_tool') : tl.type || '?'}</span>
-          </span>
+            <span class="tool-type" class:unknown={!tl.empty && !tl.type}>{tl.empty ? t('printers.empty_tool') : tl.type || '?'}</span>
+          </button>
         {/each}
       </div>
     {/if}
@@ -228,6 +232,8 @@
     </div>
   {/if}
 </article>
+
+<SlotFilament printerId={printer.id} bind:tool={slotFor} />
 
 <Sheet bind:open={confirmCancel} title={t('printers.cancel')}>
   <p class="sheet-text">{t('printers.cancel_confirm')}</p>
@@ -421,8 +427,15 @@
     align-items: center;
     gap: 3px;
     min-width: 44px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
   }
   .swatch {
+    position: relative;
     display: grid;
     place-items: center;
     width: 34px;
@@ -439,6 +452,22 @@
   }
   .tool.unloaded .swatch {
     opacity: 0.45;
+  }
+  .edit {
+    position: absolute;
+    right: -4px;
+    bottom: -4px;
+    display: grid;
+    place-items: center;
+    width: 17px;
+    height: 17px;
+    border-radius: 50%;
+    background: var(--surface);
+    color: var(--accent);
+    box-shadow: 0 0 0 1px var(--separator);
+  }
+  .tool-type.unknown {
+    color: var(--accent);
   }
   .tool-type {
     font-size: 11px;
