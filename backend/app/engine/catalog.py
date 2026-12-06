@@ -71,6 +71,11 @@ MODELS: dict[str, dict] = {
     },
 }
 
+# Model code per Orca printer model (`model_id` in Orca's BBL machine models). Goes into the print file
+# (slice_info.config): without it a Bambu printer warns that the file was sliced for another printer.
+BAMBU_MODEL_IDS = {"Bambu Lab X1 Carbon": "BL-P001", "Bambu Lab X1": "BL-P002", "Bambu Lab X1E": "C13",
+                   "Bambu Lab P1P": "C11", "Bambu Lab P1S": "C12", "Bambu Lab A1 mini": "N1", "Bambu Lab A1": "N2S"}
+
 # Bambu meldet Modellcodes per SSDP/MQTT
 BAMBU_MODEL_CODES = {
     "C11": "bambu_p1s",   # P1P (often a P1P with the P1S upgrade)
