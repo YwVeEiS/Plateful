@@ -11,7 +11,9 @@
   import { pushSupport, pushStatus, enablePush, disablePush, savePrefs } from '../../lib/push.js';
 
   const KINDS = ['finished', 'problem', 'paused'];
-  const support = pushSupport();
+  // The Android app gets the messages itself (PrintWatch, /api/push/notices), not by Web Push
+  const androidApp = navigator.userAgent.includes('Plateful-Android/');
+  const support = androidApp ? 'android' : pushSupport();
   let on = $state(false);
   let loaded = $state(false);
   let busy = $state(false);
@@ -64,7 +66,12 @@
 </script>
 
 <Page title={t('notify.title')} backTo="/more" backLabel={t('more.title')} narrow>
-  {#if support !== 'ok'}
+  {#if androidApp}
+    <List footer={t('notify.android_hint')}>
+      <Row icon="bell" tint="#ff3b30" title={t('notify.this_device')} value={t('notify.android_on')} />
+      <Row title={t('notify.android_settings')} href="plateful-app://notification-settings" chevron />
+    </List>
+  {:else if support !== 'ok'}
     <List footer={t(`notify.${support}`)}>
       <Row icon="bell" tint="#ff3b30" title={t('notify.this_device')} value={t('notify.not_here')} />
     </List>

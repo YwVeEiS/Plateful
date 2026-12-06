@@ -473,6 +473,11 @@ public class MainActivity extends Activity {
             if (scheme.equals("plateful-app")) {
                 // More → Accounts: "Sign in to MakerWorld" (only on tap, only from the web app)
                 if ("makerworld-login".equals(u.getHost()) && req.hasGesture() && appPage() != null) openMakerWorldLogin();
+                // More → Notifications: Android's notification settings of the app
+                if ("notification-settings".equals(u.getHost()) && req.hasGesture() && appPage() != null) {
+                    startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName()));
+                }
                 return true;
             }
             if (scheme.equals("bambustudioopen") || scheme.equals("prusaslicer") || scheme.equals("orcaslicer")) {
