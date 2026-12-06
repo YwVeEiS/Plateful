@@ -221,6 +221,11 @@ export default {
     switch: 'Auf {model} umstellen',
   },
   printers: {
+    reports_code: 'Meldung am Drucker ({code}), Details auf dem Display',
+    bambu: {
+      '0500803C': 'Die Düse am Drucker passt nicht zur Druckdatei. Am Drucker bestätigen oder neu slicen.',
+      '05008036': 'Die Druckdatei ist für ein anderes Druckermodell. Am Drucker bestätigen oder neu slicen.',
+    },
     offline_title: 'Nicht erreichbar ({n})',
     model_hint: 'Ändern, wenn du eine andere Düsengröße einsetzt.',
     title: 'Drucker',

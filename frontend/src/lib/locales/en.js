@@ -221,6 +221,11 @@ export default {
     switch: 'Switch to {model}',
   },
   printers: {
+    reports_code: 'Message on the printer ({code}), see its display',
+    bambu: {
+      '0500803C': 'The nozzle on the printer doesn\'t match the print file. Confirm on the printer or slice again.',
+      '05008036': 'The print file is for another printer model. Confirm on the printer or slice again.',
+    },
     offline_title: 'Not reachable ({n})',
     model_hint: 'Change it when you swap the nozzle for another size.',
     title: 'Printers',

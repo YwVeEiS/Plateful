@@ -40,8 +40,22 @@
       .replace(/[_]+/g, ' ');
   }
 
+  // What the printer reports while paused or on an error: Bambu sends codes (print_error, HMS), Klipper text
+  function reportText() {
+    const bambu = (code) => {
+      const key = `printers.bambu.${code}`;
+      return t(key) === key ? t('printers.reports_code', { code: `${code.slice(0, 4)}-${code.slice(4)}` }) : t(key);
+    };
+    if (s.error) return String(s.error).startsWith('bambu_') ? bambu(String(s.error).slice(6)) : String(s.error);
+    const hms = /^([0-9A-F]{8})_([0-9A-F]{8})/.exec(s.message || '');
+    if (hms) return t('printers.reports_code', { code: `${hms[1].slice(0, 4)}-${hms[1].slice(4)}-${hms[2].slice(0, 4)}-${hms[2].slice(4)}` });
+    return s.message || '';
+  }
+  const pauseReport = $derived(status === 'paused' ? reportText() : '');
+
   function stageText() {
-    if (status === 'error') return s.error ? String(s.error) : t('printers.status.error');
+    if (status === 'error') return s.error ? reportText() : t('printers.status.error');
+    if (pauseReport) return pauseReport;
     if (s.stage) return t(`printers.stage.${s.stage}`) === `printers.stage.${s.stage}` ? s.stage : t(`printers.stage.${s.stage}`);
     return '';
   }
@@ -147,7 +161,7 @@
   {#if active || status === 'finished' || status === 'error'}
     <div class="job">
       {#if jobTitle}<p class="job-name">{jobTitle}</p>{/if}
-      {#if stageText()}<p class="stage" class:err={status === 'error'}>{stageText()}</p>{/if}
+      {#if stageText()}<p class="stage" class:err={status === 'error' || !!pauseReport}>{stageText()}</p>{/if}
       {#if active && pct != null}
         <div class="bar" role="progressbar" aria-valuenow={pct} aria-valuemin="0" aria-valuemax="100">
           <span style:width="{pct}%" class:paused={status === 'paused'}></span>
