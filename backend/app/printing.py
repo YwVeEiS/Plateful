@@ -353,8 +353,16 @@ def filament_profiles(model_id: str, tools: list[dict], mapping: list[int], want
     lib = slicer.library()
     by_index = {t["index"]: t for t in tools}
     out = []
+    allowed = None
     for i, want in enumerate(wanted or [{}]):
         t = by_index.get(mapping[i]) if i < len(mapping) else None
+        named = ((t or {}).get("profile") or {}).get("name") if not ((t or {}).get("profile") or {}).get("id") else None
+        if named:  # Orca profile set by hand for this slot (printers/slots.py)
+            if allowed is None:
+                allowed = {x["name"] for x in catalog.system_filaments(lib, catalog.model(model_id))}
+            if named in allowed:
+                out.append(named)
+                continue
         material = (t or {}).get("type") or want.get("type") or "PLA"
         try:
             out.append(catalog.pick_filament(lib, model_id, material, (t or {}).get("sub_type"),
@@ -397,6 +405,9 @@ def advanced_fields(printer_id: int, quality: str = "standard", plate_type: str 
         elif filament_name and filament_name in {x["name"] for x in catalog.system_filaments(lib, m)}:
             name = filament_name
             filament = lib.flat("filament", name)
+        elif own := ((next((t for t in tools if t["index"] == tool), None) or {}).get("profile") or {}).get("id"):
+            filament, info = userprofiles.resolve(conn, own, "filament", prow["model"])
+            name = info["name"]
         else:
             name = filament_profiles(prow["model"], tools, [tool], [{}])[0]
             filament = lib.flat("filament", name)
@@ -489,8 +500,11 @@ async def create_slice(body: SliceIn, user: dict = Depends(current_user), conn: 
     if body.process_profile:
         own_process, info = userprofiles.resolve(conn, body.process_profile, "process", model_id)
         own_info["process"] = info
+    by_index = {t["index"]: t for t in tools}
     for i in range(len(wanted)):
         pid = body.filament_profiles[i] if i < len(body.filament_profiles) else None
+        if not pid and not (i < len(body.filament_names) and body.filament_names[i]):
+            pid = ((by_index.get(mapping[i]) or {}).get("profile") or {}).get("id")  # own profile set for the slot
         if pid:
             flat, info = userprofiles.resolve(conn, pid, "filament", model_id)
             own_fils.append(flat)

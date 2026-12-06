@@ -104,7 +104,7 @@ class Manager:
         return {
             "id": row["id"], "name": row["name"], "model": row["model"], "protocol": row["protocol"],
             "host": row["host"], "serial": row.get("serial"), "has_access_code": bool(row.get("access_code")),
-            "settings": {k: v for k, v in settings.items() if k not in ("cleared", "cameras", "spools")},
+            "settings": {k: v for k, v in settings.items() if k not in ("cleared", "cameras", "spools", "slots")},
             "plate_clear": plate_clear,
             "cameras": self.cameras(printer_id),
             "state": state,

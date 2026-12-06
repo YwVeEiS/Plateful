@@ -24,6 +24,7 @@ from pathlib import Path
 import paho.mqtt.client as mqtt
 
 from ..engine import catalog
+from . import slots
 from .base import SPEED_LEVELS, Adapter, PrinterError, empty_state
 
 log = logging.getLogger("plateful.bambu")
@@ -226,13 +227,18 @@ class BambuAdapter(Adapter):
         }
         tools = []
         ams = (p.get("ams") or {}).get("ams") or []
+        try:  # which slots hold a spool, also one without a chip that was never set
+            exist = int(str((p.get("ams") or {}).get("tray_exist_bits")), 16)
+        except (TypeError, ValueError):
+            exist = None
         for unit in ams:
             uid = int(unit.get("id", 0))
             for tray in unit.get("tray") or []:
                 tid = int(tray.get("id", 0))
                 index = uid * 4 + tid
                 ttype = tray.get("tray_type") or None
-                tools.append(self._tool(index, f"{'ABCD'[uid] if uid < 4 else uid}{tid + 1}", tray, ttype))
+                present = None if exist is None else bool(exist >> index & 1)
+                tools.append(self._tool(index, f"{'ABCD'[uid] if uid < 4 else uid}{tid + 1}", tray, ttype, present))
         vt = p.get("vt_tray")
         if vt:
             tools.append(self._tool(EXTERNAL_SPOOL, "ext", vt, vt.get("tray_type") or None))
@@ -263,7 +269,7 @@ class BambuAdapter(Adapter):
         return st
 
     @staticmethod
-    def _tool(index: int, label: str, tray: dict, ttype: str | None) -> dict:
+    def _tool(index: int, label: str, tray: dict, ttype: str | None, present: bool | None = None) -> dict:
         color = tray.get("tray_color")
         uuid = tray.get("tray_uuid") or ""
         rfid = bool(uuid.strip("0"))  # Bambu spool with a chip
@@ -275,8 +281,8 @@ class BambuAdapter(Adapter):
             "sub_type": tray.get("tray_sub_brands") or None,
             "vendor": "Bambu Lab" if rfid else None,
             "color": f"#{color[:6].upper()}" if ttype and color else None,
-            "empty": not ttype,
-            "detected": bool(ttype),
+            "empty": not ttype and not present,
+            "detected": bool(ttype) or bool(present),
             "loaded": None,
             "remain": remain if isinstance(remain, int) and remain >= 0 else None,
             "bambu_id": tray.get("tray_info_idx") or None,
@@ -427,6 +433,13 @@ class BambuAdapter(Adapter):
             self._gcode_line(script)
         else:
             raise PrinterError("not_supported")
+
+    async def set_filament(self, index: int, entry: dict, info: dict) -> None:
+        """Set the filament of an AMS slot or the external spool, as in Bambu Studio."""
+        if not self.connected:
+            raise PrinterError("printer_offline")
+        self._seq += 1
+        self._publish(slots.bambu_payload(index, entry, info, str(self._seq)))
 
     async def command(self, action: str) -> None:
         cmds = {"pause": "pause", "resume": "resume", "cancel": "stop"}

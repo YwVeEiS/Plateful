@@ -17,8 +17,11 @@ Each adapter holds a connection to the printer and delivers a uniform state:
 """
 from __future__ import annotations
 
+import json
 import time
 from typing import Awaitable, Callable
+
+from . import slots
 
 STATUSES = ("offline", "idle", "preparing", "printing", "paused", "finished", "error")
 
@@ -51,6 +54,7 @@ class Adapter:
         self.printer = printer
         self.on_change = on_change
         self.state = empty_state()
+        self.reported_tools: list[dict] = []  # tools as the printer reports them, before the entries from slots.py
 
     @property
     def id(self) -> int:
@@ -64,11 +68,39 @@ class Adapter:
 
     async def _changed(self, new: dict) -> None:
         new["updated"] = time.time()
+        self.reported_tools = new.get("tools") or []
+        new["tools"] = self.apply_slots(self.reported_tools)
         old = self.state
         self.state = new
         keys = [k for k in new if k != "updated"]
         if any(old.get(k) != new.get(k) for k in keys):
             await self.on_change(self.id)
+
+    def apply_slots(self, tools: list[dict]) -> list[dict]:
+        """Apply the filament set by hand (slots.py); drop entries the printer contradicts and save that."""
+        settings = self.printer.get("settings")
+        if not isinstance(settings, dict) or not settings.get("slots"):
+            return tools
+        tools, kept, changed = slots.reconcile(tools, settings["slots"])
+        if changed:
+            settings["slots"] = kept
+            from .. import db  # late: db isn't needed by the adapters otherwise
+            conn = db.connect()
+            try:
+                conn.execute("UPDATE printers SET settings = json_set(settings, '$.slots', json(?)) WHERE id = ?",
+                             (json.dumps(kept), self.id))
+                conn.commit()
+            finally:
+                conn.close()
+        return tools
+
+    async def refresh_slots(self) -> None:
+        """After the entries changed: apply them to the current state right away."""
+        await self._changed({**self.state, "tools": self.reported_tools})
+
+    async def set_filament(self, index: int, entry: dict, info: dict) -> None:
+        """Write the filament of a slot to the printer (entry from slots.py, info: temp_min/max, bambu_id)."""
+        raise PrinterError("not_supported")
 
     # --- Aktionen --------------------------------------------------------------
     async def send_job(self, path, remote_name: str, mapping: list[int], start: bool, options: dict) -> str:

@@ -16,7 +16,7 @@ from ..cameras import CameraError, mjpeg_response_iter, relay
 from ..db import get_db, row, transaction
 from ..engine import catalog, machines, nozzle, slicer
 from ..engine.profiles import ProfileError, first_value
-from . import bambu, discovery, moonraker, prusalink
+from . import bambu, discovery, moonraker, prusalink, slots
 from .base import PrinterError
 from .manager import load_row, manager
 
@@ -404,3 +404,90 @@ async def plate_cleared(printer_id: int, user: dict = Depends(current_user), con
     manager.update_settings(printer_id, settings)
     await manager._send(printer_id)
     return manager.public(printer_id)
+
+
+# --- Filament per slot set by hand (slots.py) -------------------------------------------
+
+class SlotIn(BaseModel):
+    type: str = Field(min_length=1, max_length=16, pattern=r"^[A-Za-z0-9+\-]+$")
+    color: str = Field(pattern=r"^#?[0-9A-Fa-f]{6}$")
+    sub_type: str | None = Field(default=None, max_length=32)
+    vendor: str | None = Field(default=None, max_length=40)
+    profile_name: str | None = Field(default=None, max_length=300)  # Orca filament profile
+    profile_id: int | None = Field(default=None, ge=1)               # own filament profile
+    to_printer: bool = True                                           # also set it at the printer
+
+
+def _slot_profile(conn, prow: dict, body: SlotIn) -> tuple[dict | None, dict]:
+    """→ (profile reference for the entry, info for the printer: temp_min/max, bambu_id)."""
+    from .. import userprofiles  # late: userprofiles pulls in the slicer
+    if body.profile_id:
+        flat, info = userprofiles.resolve(conn, body.profile_id, "filament", prow["model"])
+        ref = {"id": info["id"], "name": info["name"]}
+    elif body.profile_name:
+        m = catalog.model(prow["model"])
+        lib = slicer.library()
+        if body.profile_name not in {x["name"] for x in catalog.system_filaments(lib, m)}:
+            raise HTTPException(400, {"code": "profile_unknown"})
+        flat = lib.flat("filament", body.profile_name)
+        ref = {"name": body.profile_name}
+    else:
+        return None, {}
+    return ref, {"temp_min": first_value(flat.get("nozzle_temperature_range_low")),
+                 "temp_max": first_value(flat.get("nozzle_temperature_range_high")),
+                 "bambu_id": str(flat.get("filament_id") or "") or None}
+
+
+async def _save_slots(conn, printer_id: int, settings: dict) -> None:
+    with transaction(conn):
+        conn.execute("UPDATE printers SET settings = ? WHERE id = ?", (json.dumps(settings), printer_id))
+    manager.update_settings(printer_id, settings)
+    a = manager.adapters.get(printer_id)
+    if a:
+        await a.refresh_slots()
+    await manager._send(printer_id)
+
+
+@router.put("/printers/{printer_id}/slots/{index}")
+async def set_slot(printer_id: int, index: int, body: SlotIn, user: dict = Depends(current_user),
+                   conn: sqlite3.Connection = Depends(get_db)):
+    """Set the filament of a tool or AMS slot by hand; with to_printer also at the printer (Bambu, U1)."""
+    prow = load_row(conn, printer_id)
+    a = manager.adapters.get(printer_id)
+    if not prow or not a:
+        raise HTTPException(404, {"code": "printer_not_found"})
+    tool = next((t for t in a.reported_tools if t.get("index") == index), None)
+    if not tool:
+        raise HTTPException(404, {"code": "tool_not_found"})
+    try:
+        ref, info = _slot_profile(conn, prow, body)
+    except (KeyError, ProfileError) as e:
+        raise HTTPException(503, {"code": "profile_missing", "detail": str(e)}) from None
+    entry = {"type": body.type.strip().upper(), "color": "#" + body.color.lstrip("#").upper(),
+             "sub_type": (body.sub_type or "").strip() or None, "vendor": (body.vendor or "").strip() or None,
+             "profile": ref, "fp": slots.fingerprint(tool)}
+    printer = None
+    if body.to_printer:
+        try:
+            await a.set_filament(index, entry, info)
+            printer = "ok"
+        except PrinterError as e:
+            printer = e.code
+    settings = prow["settings"]
+    settings.setdefault("slots", {})[str(index)] = entry
+    await _save_slots(conn, printer_id, settings)
+    return {"printer": printer, "state": manager.public(printer_id)}
+
+
+@router.delete("/printers/{printer_id}/slots/{index}")
+async def reset_slot(printer_id: int, index: int, user: dict = Depends(current_user),
+                     conn: sqlite3.Connection = Depends(get_db)):
+    """Forget the filament set by hand (what the printer reports applies again)."""
+    prow = load_row(conn, printer_id)
+    if not prow or printer_id not in manager.adapters:
+        raise HTTPException(404, {"code": "printer_not_found"})
+    settings = prow["settings"]
+    (settings.get("slots") or {}).pop(str(index), None)
+    await _save_slots(conn, printer_id, settings)
+    return {"state": manager.public(printer_id)}
+
