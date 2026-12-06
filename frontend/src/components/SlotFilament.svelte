@@ -27,6 +27,7 @@
   let sys = $state([]);
   let own = $state([]);
   let loadedFor = null;
+  let wantDefault = $state(false); // slot without a profile: pick Generic PLA/PETG once the profiles are there
 
   const label = $derived(tool ? (tool.label === 'ext' ? t('printers.external') : tool.label) : '');
   const custom = $derived(!MATERIALS.includes(type));
@@ -43,6 +44,7 @@
     type = (tool.type || 'PLA').toUpperCase();
     color = (tool.color || '#FFFFFF').toUpperCase();
     profile = tool.profile?.id ?? (tool.profile?.name ? 'sys:' + tool.profile.name : null);
+    wantDefault = profile == null;
     search = '';
     if (loadedFor !== printerId) {
       loadedFor = printerId;
@@ -51,19 +53,47 @@
     }
   });
 
+  // Orca's plain "Generic PLA"/"Generic PETG" for this printer (also "Generic PLA @BBL P1P" and the like);
+  // printers without one (U1) get the shortest other generic one, e.g. "Generic PLA High Speed"
+  function generic(material) {
+    const byLength = (a, b) => a.name.length - b.name.length;
+    const exact = new RegExp(`^Generic ${material}( ?@.*)?$`, 'i');
+    const other = new RegExp(`^Generic ${material} (?!.*(support|silk))`, 'i');
+    return sys.filter((f) => exact.test(f.name)).sort(byLength)[0]
+      ?? sys.filter((f) => f.type === material && other.test(f.name)).sort(byLength)[0] ?? null;
+  }
+  const pinned = $derived(['PLA', 'PETG'].map(generic).filter(Boolean));
+  const defaultFor = (m) => (['PLA', 'PETG'].includes(m) && generic(m) ? 'sys:' + generic(m).name : null);
+  $effect(() => {
+    if (wantDefault && tool && sys.length) {
+      wantDefault = false;
+      if (profile == null) profile = defaultFor(type) ?? defaultFor('PLA');
+      if (profile === defaultFor('PLA')) type = 'PLA';
+    }
+  });
+
   const sysChoices = $derived.by(() => {
     const q = search.trim().toLowerCase();
-    let list = sys;
+    const skip = new Set(pinned.map((f) => f.name));
+    let list = sys.filter((f) => !skip.has(f.name));
     if (q) list = list.filter((f) => `${f.name} ${f.type} ${f.vendor}`.toLowerCase().includes(q));
     else list = list.filter((f) => f.type === type);
-    return list.slice(0, 60);
+    return [...list].sort((a, b) => a.name.localeCompare(b.name)).slice(0, 60);
   });
-  const ownChoices = $derived(own.filter((p) => !p.material || p.material.toUpperCase() === type || profile === p.id));
+  const ownChoices = $derived(
+    own.filter((p) => !p.material || p.material.toUpperCase() === type || profile === p.id)
+      .sort((a, b) => a.name.localeCompare(b.name)),
+  );
 
   function pickType(m) {
     if (m === type) return;
     type = m;
-    profile = null; // a profile for another material doesn't fit any more
+    profile = defaultFor(m); // a profile for another material doesn't fit any more
+  }
+
+  function pickSys(f) {
+    profile = 'sys:' + f.name;
+    if (f.type && f.type !== type) type = f.type; // the profile decides the material
   }
 
   async function save() {
@@ -128,6 +158,18 @@
       </div>
     </List>
 
+    {#if pinned.length}
+      <div class="pinned">
+        <List header={t('slots.standard')}>
+          {#each pinned as f (f.name)}
+            <Row onclick={() => pickSys(f)} chevron={false}>
+              <span class="mtext"><span>{f.name}</span><small>{[f.type, f.vendor].filter(Boolean).join(' · ')}</small></span>
+              {#snippet trailing()}{#if profile === 'sys:' + f.name}<Icon name="check" size={20} stroke={2.4} class="tick" />{/if}{/snippet}
+            </Row>
+          {/each}
+        </List>
+      </div>
+    {/if}
     <List header={t('profiles.filament_profile')} footer={t('slots.profile_hint')}>
       <Row onclick={() => (profile = null)} chevron={false}>
         <span class="mtext"><span>{t('profiles.auto')}</span><small>{t('slots.auto_text', { material: type })}</small></span>
@@ -144,7 +186,7 @@
       <input class="select fsearch" type="search" bind:value={search} placeholder={t('profiles.orca_search')} aria-label={t('profiles.orca_search')} />
       <List header={t('profiles.orca')}>
         {#each sysChoices as f (f.name)}
-          <Row onclick={() => (profile = 'sys:' + f.name)} chevron={false}>
+          <Row onclick={() => pickSys(f)} chevron={false}>
             <span class="mtext"><span>{f.name}</span><small>{[f.type, f.vendor].filter(Boolean).join(' · ')}</small></span>
             {#snippet trailing()}{#if profile === 'sys:' + f.name}<Icon name="check" size={20} stroke={2.4} class="tick" />{/if}{/snippet}
           </Row>
@@ -255,6 +297,13 @@
   }
   .chip.on {
     color: #fff;
+  }
+  .pinned :global(.card) {
+    background: var(--accent-soft);
+    box-shadow: inset 0 0 0 1.5px var(--accent);
+  }
+  .pinned :global(.header) {
+    color: var(--accent);
   }
   :global(.tick) {
     color: var(--accent);

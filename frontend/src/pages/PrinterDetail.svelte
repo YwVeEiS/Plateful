@@ -15,7 +15,6 @@
   import EmptyState from '../components/EmptyState.svelte';
   import Timelapses from '../components/Timelapses.svelte';
   import DetectSettings from '../components/DetectSettings.svelte';
-  import SlotFilament from '../components/SlotFilament.svelte';
   import { t, errorText, formatDate } from '../lib/i18n.svelte.js';
   import { get, post, put } from '../lib/api.js';
   import { spoolStore, loadSpools, spoolById, spoolTitle, grams } from '../lib/spools.svelte.js';
@@ -43,7 +42,6 @@
   let cam = $state(null);
   let showLapses = $state(false);
   let assignFor = $state(null); // tool a spool is being assigned to
-  let slotFor = $state(null); // tool whose filament is being set by hand
   let assigning = $state(false);
 
   loadSpools();
@@ -300,17 +298,13 @@
             <List header={t('detail.filament')} footer={isBambu ? t('detail.filament_hint_bambu') : t('detail.filament_hint')}>
               {#each toolsForFilament as tl (tl.index)}
                 <Row>
-                  <button type="button" class="tool-row" onclick={() => (slotFor = tl)} aria-label={t('slots.title', { tool: tl.label === 'ext' ? t('printers.external') : tl.label })}>
+                  <span class="tool-row">
                     <span class="sw" style:background={tl.empty ? 'transparent' : tl.color || 'var(--fill)'} style:color={onColor(tl.color)}>{tl.label === 'ext' ? 'E' : tl.label}</span>
                     <span class="tool-text">
-                      {#if !tl.empty && !tl.type}
-                        <span class="set">{t('slots.set')}</span>
-                      {:else}
-                        <span>{tl.empty ? t('printers.empty_tool') : `${tl.type || '?'}${tl.sub_type ? ` ${tl.sub_type}` : ''}`}</span>
-                      {/if}
+                      <span>{tl.empty ? t('printers.empty_tool') : `${tl.type || '?'}${tl.sub_type ? ` ${tl.sub_type}` : ''}`}</span>
                       <small>{[tl.label === 'ext' ? t('printers.external') : tl.vendor || '', tl.manual ? t('slots.manual') : '', tl.profile?.name || '', tl.loaded === true ? t('detail.loaded') : tl.loaded === false ? t('printers.not_loaded') : '', spoolLeft(tl)].filter(Boolean).join(' · ')}</small>
                     </span>
-                  </button>
+                  </span>
                   {#snippet trailing()}
                     {#if !tl.empty && spoolStore.configured && !tl.uuid && !tl.card_uid}
                       <Button kind="gray" size="sm" onclick={() => (assignFor = tl)}>{t('spools.assign')}</Button>
@@ -419,8 +413,6 @@
     </List>
   {/if}
 </Sheet>
-
-<SlotFilament {printerId} bind:tool={slotFor} />
 
 <Sheet open={!!tempSheet} title={tempSheet?.label ?? ''} onclose={() => (tempSheet = null)}>
   <div class="presets">
@@ -548,23 +540,10 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    min-width: 0;
-    flex: 1;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: inherit;
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
   }
   .tool-text {
     display: flex;
     flex-direction: column;
-    min-width: 0;
-  }
-  .tool-text .set {
-    color: var(--accent);
   }
   .tool-text small {
     color: var(--text-2);
