@@ -225,6 +225,7 @@ export default {
     bambu: {
       '0500803C': 'The nozzle on the printer doesn\'t match the print file. Confirm on the printer or slice again.',
       '05008036': 'The print file is for another printer model. Confirm on the printer or slice again.',
+      '03008009': 'The heatbed isn\'t heating properly. Turn the printer off and on again, otherwise check the heatbed cable.',
     },
     offline_title: 'Not reachable ({n})',
     model_hint: 'Change it when you swap the nozzle for another size.',
