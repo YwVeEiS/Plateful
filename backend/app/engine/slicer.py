@@ -552,6 +552,10 @@ def _one_plate(res3mf: Path, plate: int) -> tuple[dict, set]:
     replace = _printer_model_id(res3mf)
     with zipfile.ZipFile(res3mf) as z:
         names = set(z.namelist())
+        try:
+            cfg = json.loads(z.read(files3d.PROJECT_CFG))
+        except (KeyError, ValueError):
+            cfg = {}
         drop = {n for n in names if (m := _PLATE_FILE.match(n)) and int(m[1]) != plate}
         for n in names:  # references to the entries left out: to this plate's (cover picture) or gone
             if n.endswith(".rels"):
@@ -566,9 +570,51 @@ def _one_plate(res3mf: Path, plate: int) -> tuple[dict, set]:
     if info is not None:
         text = info.decode()
         new = _PLATE_INFO.sub(lambda m: m[0] if int(m[1]) == plate else "", text)
+        new = _bbl_header(_nozzle_info(new, cfg))
         if new != text:
             replace["Metadata/slice_info.config"] = new.encode()
     return replace, drop
+
+
+# Bambu Studio version the file is written for, as upstream Orca writes it (SLIC3R_VERSION in its version.inc)
+BBL_CLIENT_VERSION = "02.08.01.55"
+
+
+def _bbl_header(text: str) -> str:
+    """Snapmaker Orca writes its own header (X-SM-Client-…, empty version) where Bambu Studio and upstream Orca
+    write X-BBL-Client-Type and -Version."""
+    text = text.replace('key="X-SM-Client-Type"', 'key="X-BBL-Client-Type"')
+    return re.sub(r'key="X-SM-Client-Version" value="[^"]*"',
+                  f'key="X-BBL-Client-Version" value="{BBL_CLIENT_VERSION}"', text)
+
+
+_VOLUME = {"standard": ("0", "Standard"), "high_flow": ("1", "High Flow"), "hybrid": ("2", "Hybrid"),
+           "tpu_high_flow": ("3", "TPU High Flow")}
+
+
+def _nozzle_info(text: str, cfg: dict) -> str:
+    """The nozzle in slice_info.config the way Bambu Studio writes it (extruder and flow type, a <nozzle> entry,
+    nozzle per filament). Orca leaves it out, and an X1 then pauses at the start: "The current nozzle setting
+    does not match the slicing file" (0500803C)."""
+    if "<nozzle " in text:
+        return text
+    dia = cfg.get("nozzle_diameter") or ["0.4"]
+    dia = dia[0] if isinstance(dia, list) else dia
+    try:
+        dia = f"{float(dia):g}"
+    except (TypeError, ValueError):
+        return text
+    vol = cfg.get("nozzle_volume_type") or ["standard"]
+    vol = str(vol[0] if isinstance(vol, list) else vol).lower().replace(" ", "_")
+    vnum, vname = _VOLUME.get(vol, _VOLUME["standard"])
+    text = re.sub(r'(\s*)(<metadata key="printer_model_id")',
+                  rf'\1<metadata key="extruder_type" value="0"/>\1<metadata key="nozzle_volume_type" value="{vnum}"/>\1\2',
+                  text)
+    text = re.sub(r'(<filament id="[^"]*"(?:(?!nozzle_diameter=)[^>])*?)\s*/>',
+                  rf'\1 group_id="0" nozzle_diameter="{float(dia):.2f}" volume_type="{vname}"/>', text)
+    return re.sub(r'(\n?)(\s*)(<warning\b|</plate>)',
+                  rf'\1\2<nozzle id="0" extruder_id="1" nozzle_diameter="{dia}" volume_type="{vname}"/>\1\2\3',
+                  text, count=1)
 
 
 def _warnings(job: SliceJob) -> dict:
