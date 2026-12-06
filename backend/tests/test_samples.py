@@ -145,3 +145,27 @@ def test_prepare_keeps_default_support_filament(models, tmp_path):
     with zipfile.ZipFile(dst) as z:
         cfg = json.loads(z.read(files3d.PROJECT_CFG))
     assert [cfg[k] for k in keys] == ["1", "1", "1", "0", "0"]
+
+
+def test_swap_filament_puts_the_chosen_material_in():
+    """Settings from the file, but the file has PETG where the printer holds PLA: the PLA profile replaces it,
+    also in Bambu's lists per nozzle variant (filament_self_index); the colour stays."""
+    from app.engine import files3d
+    cfg = {
+        "filament_settings_id": ["Bambu PLA Basic", "Bambu PETG HF"],
+        "filament_type": ["PLA", "PETG"],
+        "filament_ids": ["GFA00", "GFG02"],
+        "filament_colour": ["#FFFFFF", "#BC0900"],
+        "filament_self_index": ["1", "2", "2"],
+        "nozzle_temperature": ["220", "245", "245"],
+        "hot_plate_temp": ["55", "70"],
+        "supertack_plate_temp": ["45", "70"],
+    }
+    prof = {"name": "Generic PLA", "filament_type": ["PLA"], "filament_id": "GFL99",
+            "nozzle_temperature": ["215"], "hot_plate_temp": ["60"], "filament_colour": ["#000000"]}
+    files3d.swap_filament(cfg, 1, prof, "Generic PLA")
+    assert cfg["filament_settings_id"] == ["Bambu PLA Basic", "Generic PLA"]
+    assert cfg["filament_type"] == ["PLA", "PLA"] and cfg["filament_ids"] == ["GFA00", "GFL99"]
+    assert cfg["nozzle_temperature"] == ["220", "215", "215"] and cfg["hot_plate_temp"] == ["55", "60"]
+    assert cfg["supertack_plate_temp"] == ["45", "45"]  # missing in the profile: from the other PLA
+    assert cfg["filament_colour"] == ["#FFFFFF", "#BC0900"]
