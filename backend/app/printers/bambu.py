@@ -209,6 +209,8 @@ class BambuAdapter(Adapter):
                 st["progress"] = 0.0 if status == "preparing" else (p.get("mc_percent") or 0) / 100
             rem = p.get("mc_remaining_time")
             st["remaining"] = rem * 60 if isinstance(rem, (int, float)) and status != "finished" else None
+        if status in ("printing", "paused", "preparing"):
+            st["skipped_objects"] = [str(x) for x in p.get("s_obj") or []]
         if status == "error" or (err and status in ("paused", "error")):
             st["error"] = f"bambu_{err:08X}" if err else "print_failed"
         nd = p.get("nozzle_diameter")
@@ -440,6 +442,17 @@ class BambuAdapter(Adapter):
             raise PrinterError("printer_offline")
         self._seq += 1
         self._publish(slots.bambu_payload(index, entry, info, str(self._seq)))
+
+    async def skip_objects(self, ids: list[str]) -> None:
+        """As Bambu Studio's "skip parts": the label ids from the G-code."""
+        if not self.connected:
+            raise PrinterError("printer_offline")
+        try:
+            obj = [int(i) for i in ids]
+        except ValueError:
+            raise PrinterError("object_unknown") from None
+        self._seq += 1
+        self._publish({"print": {"sequence_id": str(self._seq), "command": "skip_objects", "obj_list": obj}})
 
     async def command(self, action: str) -> None:
         cmds = {"pause": "pause", "resume": "resume", "cancel": "stop"}

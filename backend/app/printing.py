@@ -28,9 +28,9 @@ from pydantic import BaseModel, Field
 from . import config, db, push, spools, stats, userprofiles
 from .auth import current_user
 from .db import get_db, row, rows, transaction
-from .engine import catalog, device, files3d, layers, nozzle, scene, slicer
+from .engine import catalog, device, files3d, layers, nozzle, objects, scene, slicer
 from .live import hub
-from .printers.base import PrinterError
+from .printers.base import BUSY, PrinterError
 from .printers.manager import load_row, manager
 
 log = logging.getLogger("plateful.printing")
@@ -815,7 +815,10 @@ def _job_mapping(slice_row: dict) -> list[int]:
 
 
 def _clean_options(o: dict) -> dict:
-    return {k: bool(o[k]) for k in ("bed_level", "flow_cali", "timelapse") if k in o}
+    out = {k: bool(o[k]) for k in ("bed_level", "flow_cali", "timelapse") if k in o}
+    if isinstance(o.get("skip"), list) and o["skip"]:
+        out["skip"] = [str(x) for x in o["skip"]][:200]  # objects to skip (engine/objects.py ids)
+    return out
 
 
 async def _broadcast_job(job_id: int) -> None:
@@ -967,6 +970,8 @@ async def _send(job_id: int, start: bool) -> None:
         remote = await a.send_job(path, remote_name, json.loads(j["mapping"]), start, json.loads(j["options"]))
         _set_job(conn, job_id, status="printing" if start else "uploaded", remote_file=remote,
                  started_at=_now() if start else None, error=None)
+        if start and json.loads(j["options"] or "{}").get("skip"):
+            asyncio.create_task(_apply_skip(job_id))
     except asyncio.CancelledError:
         raise
     except PrinterError as e:
@@ -1017,6 +1022,173 @@ async def start_job(job_id: int, body: StartIn, user: dict = Depends(current_use
     return public_job(row(conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,))))
 
 
+# --- Skipping objects --------------------------------------------------------------
+
+def _slice_objects(s: dict | None) -> list[dict]:
+    if not s:
+        return []
+    result = json.loads(s["result"] or "{}")
+    try:
+        return objects.for_slice(config.SLICES_DIR / str(s["id"]), result.get("output") or "")
+    except (OSError, zipfile.BadZipFile, ValueError):
+        log.exception("Objects of slice %s", s["id"])
+        return []
+
+
+def _bed(model_id: str) -> list[float] | None:
+    try:
+        m = catalog.model(model_id)
+        flat = m.get("machine_flat") or slicer.library().flat("machine", m["machine"], m["vendor"])
+        return list(scene.bed_size(flat))
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _running_job(conn, printer_id: int, state: dict) -> dict | None:
+    """Our job the printer is running (also one already marked as ended)."""
+    for j in rows(conn.execute("SELECT * FROM jobs WHERE printer_id = ? AND remote_file IS NOT NULL "
+                               "ORDER BY status = 'printing' DESC, id DESC LIMIT 20", (printer_id,))):
+        if _matches(j, state):
+            return j
+    return None
+
+
+def _printer_objects(conn, printer_id: int) -> dict:
+    a = manager.adapters.get(printer_id)
+    prow = load_row(conn, printer_id)
+    if not a or not prow:
+        raise HTTPException(404, {"code": "printer_not_found"})
+    st = a.state
+    busy = st.get("status") in BUSY
+    job = _running_job(conn, printer_id, st) if busy else None
+    own = _slice_objects(row(conn.execute("SELECT * FROM slices WHERE id = ?", (job["slice_id"],))) if job else None)
+    live = a.printer_objects() if busy else []
+    if live:
+        names = {o["id"].upper(): o["name"] for o in own}
+        objs = [{"id": o["id"], "name": names.get(o["id"].upper()) or objects.pretty(o["id"]),
+                 "polygon": [[round(float(x), 1), round(float(y), 1)] for x, y in o["polygon"]]} for o in live]
+    else:
+        objs = own if busy else []
+    return {"objects": objs, "skipped": list(st.get("skipped_objects") or []), "current": st.get("current_object"),
+            "bed": _bed(prow["model"]), "job_id": job["id"] if job else None}
+
+
+@router.get("/printers/{printer_id}/objects")
+def printer_objects(printer_id: int, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
+    """Objects of the running print: outline, which are skipped, which is printing."""
+    return _printer_objects(conn, printer_id)
+
+
+class SkipIn(BaseModel):
+    ids: list[str] = Field(default_factory=list, max_length=200)
+
+
+def _check_skip(ids: list[str], objs: list[dict], skipped: list[str]) -> list[str]:
+    known = {o["id"].upper() for o in objs}
+    new = [i for i in dict.fromkeys(ids) if i.upper() not in {x.upper() for x in skipped}]
+    if any(i.upper() not in known for i in new):
+        raise HTTPException(400, {"code": "object_unknown"})
+    if known and known <= {x.upper() for x in [*skipped, *new]}:
+        raise HTTPException(409, {"code": "skip_all"})  # that's cancelling the print
+    return new
+
+
+@router.post("/printers/{printer_id}/objects/skip")
+async def skip_printer_objects(printer_id: int, body: SkipIn, user: dict = Depends(current_user),
+                               conn: sqlite3.Connection = Depends(get_db)):
+    """Skip objects of the running print. Can't be undone."""
+    data = _printer_objects(conn, printer_id)
+    if manager.adapters[printer_id].state.get("status") not in BUSY:
+        raise HTTPException(409, {"code": "printer_not_printing"})
+    new = _check_skip(body.ids, data["objects"], data["skipped"])
+    if new:
+        try:
+            await manager.adapters[printer_id].skip_objects(new)
+        except PrinterError as e:
+            raise HTTPException(409, {"code": e.code, "detail": e.detail}) from None
+    if data["job_id"]:
+        j = row(conn.execute("SELECT options FROM jobs WHERE id = ?", (data["job_id"],)))
+        opts = json.loads(j["options"] or "{}")
+        opts["skip"] = list(dict.fromkeys([*(opts.get("skip") or []), *new]))
+        with transaction(conn):
+            _set_job(conn, data["job_id"], options=json.dumps(opts))
+        await _broadcast_job(data["job_id"])
+    return {"ok": True, "skipped": new}
+
+
+def _job_with_objects(conn, job_id: int) -> tuple[dict, list[dict]]:
+    j = row(conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)))
+    if not j:
+        raise HTTPException(404, {"code": "job_not_found"})
+    return j, _slice_objects(row(conn.execute("SELECT * FROM slices WHERE id = ?", (j["slice_id"],))))
+
+
+@router.get("/jobs/{job_id}/objects")
+def job_objects(job_id: int, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
+    """Objects of a job's plate and the ones chosen to skip at the start."""
+    j, objs = _job_with_objects(conn, job_id)
+    prow = load_row(conn, j["printer_id"])
+    return {"objects": objs, "skipped": json.loads(j["options"] or "{}").get("skip") or [],
+            "bed": _bed(prow["model"]) if prow else None}
+
+
+@router.put("/jobs/{job_id}/skip")
+async def set_job_skip(job_id: int, body: SkipIn, user: dict = Depends(current_user),
+                       conn: sqlite3.Connection = Depends(get_db)):
+    """Choose objects to skip before the job starts; sent to the printer once it runs it."""
+    j, objs = _job_with_objects(conn, job_id)
+    if j["status"] not in ("queued", "uploaded", "failed"):
+        raise HTTPException(409, {"code": "job_running"})
+    _check_skip(body.ids, objs, [])
+    opts = json.loads(j["options"] or "{}")
+    opts["skip"] = list(dict.fromkeys(body.ids))
+    if not opts["skip"]:
+        opts.pop("skip")
+    with transaction(conn):
+        _set_job(conn, job_id, options=json.dumps(opts))
+    await _broadcast_job(job_id)
+    return public_job(row(conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,))))
+
+
+async def _apply_skip(job_id: int) -> None:
+    """Objects chosen before the start: send them once the printer runs the job (Klipper only after the
+    G-code defined its objects). Checked and sent again: while preparing a printer may not take it."""
+    sent, last = 0, 0.0
+    loop = asyncio.get_running_loop()
+    for _ in range(600):  # ~20 min
+        await asyncio.sleep(2)
+        conn = db.connect()
+        try:
+            j = row(conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)))
+        finally:
+            conn.close()
+        ids = json.loads(j["options"] or "{}").get("skip") or [] if j else []
+        a = manager.adapters.get(j["printer_id"]) if j else None
+        if not ids or not a or j["status"] != "printing":
+            return
+        st = a.state
+        if st.get("status") not in BUSY or not _matches(j, st):
+            continue
+        if a.protocol == "moonraker" and not a.printer_objects():
+            continue
+        done = {x.upper() for x in st.get("skipped_objects") or []}
+        missing = [i for i in ids if i.upper() not in done]
+        if not missing:
+            return
+        if sent >= 5:
+            log.warning("Job %s: printer doesn't skip %s", job_id, missing)
+            return
+        if sent and loop.time() - last < 20:
+            continue
+        try:
+            await a.skip_objects(missing)
+        except PrinterError as e:
+            log.warning("Job %s: skip %s: %s", job_id, missing, e)
+            if e.code in ("object_unknown", "not_supported"):
+                return
+        sent, last = sent + 1, loop.time()
+
+
 @router.post("/jobs/{job_id}/cancel")
 async def cancel_job(job_id: int, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
     """Take a waiting job out of the queue. Running prints are cancelled at the printer."""
@@ -1055,7 +1227,8 @@ async def on_printer_change(printer_id: int, prev: dict, cur: dict) -> None:
                 continue
             st = cur.get("status")
             part = prev.get("progress") or cur.get("progress") or 0
-            if st == "finished":
+            if st == "finished" and prev.get("status") in BUSY:
+                # only after the printer ran it: right after sending, Bambu reports the new file while still FINISH
                 _set_job(conn, j["id"], status="done", finished_at=_now())
                 changed.append(j["id"])
                 ended.append((j["id"], 1.0))

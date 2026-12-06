@@ -50,6 +50,7 @@ class MoonrakerAdapter(Adapter):
         self._meta: dict[str, dict] = {}
         self._fails = 0
         self._objects: list[str] | None = None
+        self._printer_objects: list[dict] = []
         self._query = QUERY
         self._leds: list[str] = []
         self._fans: dict[str, str] = {}      # display name → Klipper object
@@ -96,6 +97,8 @@ class MoonrakerAdapter(Adapter):
         except Exception:  # noqa: BLE001
             self._nozzle = None
         extra = self._extruders + self._leds + list(self._fans.values())
+        if "exclude_object" in objs:
+            extra.append("exclude_object")
         self._query = QUERY + "".join("&" + quote(o) for o in extra)
         try:
             w = await self.client.get("/server/webcams/list")
@@ -249,6 +252,12 @@ class MoonrakerAdapter(Adapter):
             st["speed_percent"] = round(pct)
         st["fans"] = {k: round((s.get(o) or {}).get("speed") or 0, 2) for k, o in self._fans.items()}
         st["homed"] = (s.get("toolhead") or {}).get("homed_axes") or ""
+        ex = s.get("exclude_object") or {}
+        self._printer_objects = [{"id": o.get("name"), "polygon": o.get("polygon") or []}
+                                 for o in ex.get("objects") or [] if o.get("name")] if status in ("printing", "paused") else []
+        if self._printer_objects:
+            st["skipped_objects"] = list(ex.get("excluded_objects") or [])
+            st["current_object"] = ex.get("current_object")
         ext = (s.get("toolhead") or {}).get("extruder") or ""
         if ext in self._extruders:
             st["active_tool"] = self._extruders.index(ext)
@@ -487,6 +496,23 @@ class MoonrakerAdapter(Adapter):
             return []
         return [{"time": i.get("time"), "type": i.get("type"), "text": i.get("message", "")} for i in items
                 if not (i.get("type") == "response" and TEMP_REPORT.match(i.get("message", "")))]
+
+    def printer_objects(self) -> list[dict]:
+        return self._printer_objects
+
+    async def skip_objects(self, ids: list[str]) -> None:
+        # Klipper keeps the names in capitals, the G-code (and a choice made before the start) has them as written
+        known = {o["id"].upper(): o["id"] for o in self._printer_objects}
+        if not known:
+            raise PrinterError("not_supported")
+        names = []
+        for i in ids:
+            name = known.get(str(i).upper())
+            if not name or not re.fullmatch(r"\S+", name):
+                raise PrinterError("object_unknown", str(i))
+            names.append(name)
+        for name in names:
+            await self._gcode(f"EXCLUDE_OBJECT NAME={name}")
 
     async def command(self, action: str) -> None:
         paths = {"pause": "/printer/print/pause", "resume": "/printer/print/resume", "cancel": "/printer/print/cancel"}
