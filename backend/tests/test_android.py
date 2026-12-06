@@ -182,3 +182,19 @@ def test_bambu_print_file_holds_only_the_wanted_plate(tmp_path):
     assert 'value="2"' in info and 'value="1"' not in info and 'value="3"' not in info
     assert "plate_2.png" in rels
     assert "plate_2.gcode" in mrels and "plate_1" not in mrels and "plate_3" not in mrels
+
+
+def test_bambu_print_file_describes_the_nozzle():
+    """Without the nozzle in slice_info.config an X1 pauses at the start (0500803C)."""
+    from app.engine import slicer
+    text = ('<config>\n  <header>\n    <header_item key="X-SM-Client-Type" value="slicer"/>\n'
+            '    <header_item key="X-SM-Client-Version" value=""/>\n  </header>\n  <plate>\n'
+            '    <metadata key="index" value="1"/>\n    <metadata key="printer_model_id" value="BL-P001"/>\n'
+            '    <filament id="2" type="PLA" color="#F4F400" used_m="3.72" used_g="11.10" />\n'
+            '    <warning msg="x" level="1" />\n  </plate>\n</config>')
+    out = slicer._bbl_header(slicer._nozzle_info(text, {"nozzle_diameter": ["0.4"], "nozzle_volume_type": ["High Flow"]}))
+    assert '<metadata key="extruder_type" value="0"/>' in out and '<metadata key="nozzle_volume_type" value="1"/>' in out
+    assert 'used_g="11.10" group_id="0" nozzle_diameter="0.40" volume_type="High Flow"/>' in out
+    assert out.index('<nozzle id="0" extruder_id="1" nozzle_diameter="0.4" volume_type="High Flow"/>') < out.index("<warning")
+    assert 'X-BBL-Client-Version" value="02.08.01.55"' in out and "X-SM" not in out
+    assert slicer._nozzle_info(out, {}) == out  # already there
