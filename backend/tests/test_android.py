@@ -144,10 +144,10 @@ def test_bambu_print_file_names_the_printer_model(tmp_path):
     def result(model):
         src = tmp_path / f"{model}.gcode.3mf"
         with zipfile.ZipFile(src, "w") as z:
-            z.writestr("Metadata/slice_info.config", '<config><plate><metadata key="printer_model_id" value=""/>'
-                                                     '</plate></config>')
+            plate = '<plate><metadata key="printer_model_id" value=""/></plate>'
+            z.writestr("Metadata/slice_info.config", f"<config>{plate * 3}</config>")
             z.writestr("Metadata/project_settings.config", f'{{"printer_model": "{model}"}}')
         return slicer._printer_model_id(src)
     fix = result("Bambu Lab X1 Carbon")
-    assert b'key="printer_model_id" value="BL-P001"' in fix["Metadata/slice_info.config"]
+    assert fix["Metadata/slice_info.config"].count(b'key="printer_model_id" value="BL-P001"') == 3  # every plate
     assert result("Snapmaker U1") == {}

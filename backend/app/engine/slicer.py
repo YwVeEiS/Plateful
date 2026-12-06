@@ -525,10 +525,8 @@ def _printer_model_id(res3mf: Path) -> dict:
     except (KeyError, ValueError, OSError, zipfile.BadZipFile):
         return {}
     mid = catalog.BAMBU_MODEL_IDS.get(cfg.get("printer_model") or "")
-    m = _MODEL_ID.search(info)
-    if not mid or not m or m[2] == mid:
-        return {}
-    return {"Metadata/slice_info.config": _MODEL_ID.sub(lambda x: x[1] + mid + x[3], info, count=1).encode()}
+    new = _MODEL_ID.sub(lambda x: x[1] + mid + x[3], info) if mid else info  # one entry per plate
+    return {"Metadata/slice_info.config": new.encode()} if new != info else {}
 
 
 def _warnings(job: SliceJob) -> dict:
