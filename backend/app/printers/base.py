@@ -14,6 +14,7 @@ Each adapter holds a connection to the printer and delivers a uniform state:
     speed      speed level 1..4 (silent, normal, sport, turbo) or None
     fans       {"part": 0..1, "aux": …, "chamber": …} depending on the printer
     active_tool  index of the tool or AMS slot that is printing right now (or None)
+    skipped_objects  ids of the objects the printer skips in this print, current_object  the one printing now
 """
 from __future__ import annotations
 
@@ -39,6 +40,7 @@ def empty_state() -> dict:
             "layer": None, "layers": None, "job_file": None, "job_name": None,
             "temps": {}, "tools": [], "error": None, "message": None, "updated": None,
             "light": None, "speed": None, "fans": {}, "active_tool": None,
+            "skipped_objects": [], "current_object": None,
             "nozzle": None}  # what the printer reports: {"diameter": "0.4", "type": "hardened_steel" | None}
 
 
@@ -115,6 +117,14 @@ class Adapter:
         """Steuerbefehl: light{on}, temp{heater, index, target}, speed{level}, fan{name, speed},
         home{}, move{axis, dist}, filament{action, tool}, gcode{script}, macro{name}."""
         raise PrinterError("not_supported")
+
+    async def skip_objects(self, ids: list[str]) -> None:
+        """Skip objects of the running print (ids from engine/objects.py)."""
+        raise PrinterError("not_supported")
+
+    def printer_objects(self) -> list[dict]:
+        """Objects of the running print as the printer knows them (Klipper), else empty: then the slice's."""
+        return []
 
     async def link_spool(self, index: int, spool_id: int | None) -> None:
         """Link a spool at the printer (only where the printer books usage itself, e.g. U1 with SpoolLink)."""

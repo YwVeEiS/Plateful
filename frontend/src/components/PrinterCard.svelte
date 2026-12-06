@@ -5,8 +5,9 @@
   import Sheet from './Sheet.svelte';
   import Camera from './Camera.svelte';
   import SlotFilament from './SlotFilament.svelte';
+  import SkipObjects from './SkipObjects.svelte';
   import { t, i18n, errorText } from '../lib/i18n.svelte.js';
-  import { post } from '../lib/api.js';
+  import { get, post } from '../lib/api.js';
   import { toast } from '../lib/ui.svelte.js';
   import { session } from '../lib/session.svelte.js';
   import { store, modelLabel, queueOf, failedOf, duration, endClock, onColor, upsertPrinter, upsertJob } from '../lib/printers.svelte.js';
@@ -30,6 +31,34 @@
   let slotFor = $state(null); // tool whose filament is being set (SlotFilament)
   let confirmCancel = $state(false);
   let confirmPlate = $state(null); // job that should start after "Plate is clear"
+  let skipOpen = $state(false); // skip objects of the running print
+  let skipJob = $state(null); // … or of a job that hasn't started
+  let skipJobOpen = $state(false);
+
+  // Number of objects of the running print and of the waiting jobs: "Objects" only with two or more
+  const canSkip = $derived(['bambu', 'moonraker'].includes(printer.protocol));
+  let objectCount = $state(0);
+  let countFor = '';
+  $effect(() => {
+    const key = active && canSkip ? `${s.job_file}|${status === 'preparing'}` : '';
+    if (key === countFor) return;
+    countFor = key;
+    objectCount = 0;
+    if (!key) return;
+    get(`/printers/${printer.id}/objects`)
+      .then((r) => { if (countFor === key) objectCount = r.objects.length; })
+      .catch(() => {});
+  });
+  let jobCounts = $state({});
+  $effect(() => {
+    if (!canSkip) return;
+    for (const j of queue) {
+      if (j.status === 'sending' || j.id in jobCounts) continue;
+      jobCounts[j.id] = 0;
+      get(`/jobs/${j.id}/objects`).then((r) => (jobCounts[j.id] = r.objects.length)).catch(() => {});
+    }
+  });
+  const skippedCount = $derived((s.skipped_objects ?? []).length);
 
   function prettyName(n) {
     if (!n) return '';
@@ -212,6 +241,9 @@
       {:else}
         <Button kind="gray" size="sm" busy={busy === 'pause'} onclick={() => action('pause')}><Icon name="pause" size={15} stroke={2.2} />{t('printers.pause')}</Button>
       {/if}
+      {#if objectCount >= 2}
+        <Button kind="gray" size="sm" onclick={() => (skipOpen = true)}><Icon name="cube" size={15} stroke={2} />{t('skip.button')}{skippedCount ? ` · ${t('skip.queued_n', { n: skippedCount })}` : ''}</Button>
+      {/if}
       <Button kind="danger" size="sm" onclick={() => (confirmCancel = true)}><Icon name="stop" size={14} stroke={2.2} />{t('printers.cancel')}</Button>
     </div>
   {/if}
@@ -234,10 +266,13 @@
               {#if job.status === 'sending'}{t('printers.queue_sending')}
               {:else if job.status === 'uploaded'}{t('printers.queue_uploaded')}
               {:else if job.status === 'failed'}{t('printers.queue_failed')}{job.error ? ` · ${errorText(job.error)}` : ''}
-              {:else}#{job.position}{/if}
+              {:else}#{job.position}{/if}{#if job.options?.skip?.length} · {t('skip.queued_n', { n: job.options.skip.length })}{/if}
             </span>
           </div>
           {#if job.status !== 'sending'}
+            {#if jobCounts[job.id] >= 2}
+              <Button kind="gray" size="sm" onclick={() => { skipJob = job; skipJobOpen = true; }} aria-label={t('skip.title')}><Icon name="cube" size={15} stroke={2} /></Button>
+            {/if}
             <Button kind="secondary" size="sm" busy={busy === `job${job.id}`} disabled={active || status === 'offline'} onclick={() => startJob(job)}>{t('printers.start_next')}</Button>
             <button type="button" class="x" aria-label={t('printers.remove')} disabled={busy === `rm${job.id}`} onclick={() => removeJob(job)}><Icon name="close" size={16} stroke={2.2} /></button>
           {/if}
@@ -248,6 +283,8 @@
 </article>
 
 <SlotFilament printerId={printer.id} bind:tool={slotFor} />
+<SkipObjects bind:open={skipOpen} printerId={printer.id} />
+<SkipObjects bind:open={skipJobOpen} job={skipJob} />
 
 <Sheet bind:open={confirmCancel} title={t('printers.cancel')}>
   <p class="sheet-text">{t('printers.cancel_confirm')}</p>
@@ -494,6 +531,7 @@
   .actions {
     display: flex;
     gap: 8px;
+    flex-wrap: wrap;
   }
   .clear {
     display: flex;
