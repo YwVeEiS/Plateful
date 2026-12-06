@@ -19,7 +19,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from .. import config
-from . import catalog, files3d, gcode, nozzle, scene
+from . import catalog, files3d, gcode, nozzle, scene, sinking
 from .profiles import Library, ProfileError
 
 log = logging.getLogger("plateful.slicer")
@@ -230,6 +230,9 @@ def build_command(job: SliceJob) -> list[str]:
             except OSError:
                 shutil.copyfile(job.source, inp)
 
+    if inp.suffix.lower() == ".3mf":
+        _flatten_sinking(inp, w)
+
     # Always all plates: `--slice N` (one plate) aborts in Snapmaker Orca 2.4.1 with "file is empty".
     # The wanted plate is then taken from the result. If only another plate fails,
     # run() tries the wanted one alone.
@@ -386,6 +389,20 @@ async def execute(cmd: list[str], workdir: Path, plate: int) -> tuple[int | None
             continue
         break
     return code, logtext, cmd
+
+
+def _flatten_sinking(inp: Path, w: Path) -> None:
+    """Objects sunk below the bed crash Orca 2.4.1's CLI: flatten the part below the bed (engine/sinking.py)."""
+    flat = w / "flat.3mf"
+    try:
+        changed = sinking.flatten_project(inp, flat)
+    except Exception:  # noqa: BLE001 - then Orca gets the file as it is
+        log.exception("flattening sunk objects failed")
+        flat.unlink(missing_ok=True)
+        return
+    if changed:
+        log.info("flattened sunk objects: %s", ", ".join(changed))
+        flat.replace(inp)
 
 
 def crashed(code: int | None) -> bool:
