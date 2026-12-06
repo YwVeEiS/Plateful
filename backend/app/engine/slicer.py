@@ -487,10 +487,10 @@ def collect(job: SliceJob, code: int | None = 0, logtext: str = "", secs: float 
         out.write_bytes(gcode.insert_thumbnails(data, pngs))
     else:
         out = job.workdir / "print.gcode.3mf"
-        replace = _printer_model_id(res3mf)
+        replace, drop = _one_plate(res3mf, plate_no)
         if thumb:
             replace[f"Metadata/plate_{plate_no}.png"] = thumb
-        gcode.rewrite_3mf(res3mf, out, replace)
+        gcode.rewrite_3mf(res3mf, out, replace, drop)
     if thumb:
         (job.workdir / "thumb.png").write_bytes(thumb)
     return {
@@ -527,6 +527,48 @@ def _printer_model_id(res3mf: Path) -> dict:
     mid = catalog.BAMBU_MODEL_IDS.get(cfg.get("printer_model") or "")
     new = _MODEL_ID.sub(lambda x: x[1] + mid + x[3], info) if mid else info  # one entry per plate
     return {"Metadata/slice_info.config": new.encode()} if new != info else {}
+
+
+_PLATE_FILE = re.compile(r"Metadata/(?:plate|plate_no_light|top|pick)_(\d+)(?:\.|_)")
+_PLATE_INFO = re.compile(r'\s*<plate>.*?<metadata key="index" value="(\d+)"/>.*?</plate>', re.S)
+
+
+_REL = re.compile(r'[ \t]*<Relationship\b[^>]*\bTarget="/([^"]+)"[^>]*/>\n?')
+
+
+def _rel(m: re.Match, drop: set, names: set, plate: int) -> str:
+    if m[1] not in drop:
+        return m[0]
+    if not m[1].endswith(".png"):
+        return ""
+    own = _PLATE_FILE.sub(lambda x: x[0].replace(f"_{x[1]}", f"_{plate}", 1), m[1], count=1)
+    return m[0].replace(m[1], own) if own in names and own not in drop else ""
+
+
+def _one_plate(res3mf: Path, plate: int) -> tuple[dict, set]:
+    """Print file for Bambu printers: only the wanted plate, like Bambu Studio's export of one plate. Orca slices
+    all plates (see run()); with several G-codes in the file the printer could start another plate. Also names
+    the printer model (_printer_model_id). → (entries to replace, entries to leave out)"""
+    replace = _printer_model_id(res3mf)
+    with zipfile.ZipFile(res3mf) as z:
+        names = set(z.namelist())
+        drop = {n for n in names if (m := _PLATE_FILE.match(n)) and int(m[1]) != plate}
+        for n in names:  # references to the entries left out: to this plate's (cover picture) or gone
+            if n.endswith(".rels"):
+                text = z.read(n).decode()
+                new = _REL.sub(lambda m: _rel(m, drop, names, plate), text)
+                if new != text:
+                    replace[n] = new.encode()
+        try:
+            info = replace.get("Metadata/slice_info.config") or z.read("Metadata/slice_info.config")
+        except KeyError:
+            info = None
+    if info is not None:
+        text = info.decode()
+        new = _PLATE_INFO.sub(lambda m: m[0] if int(m[1]) == plate else "", text)
+        if new != text:
+            replace["Metadata/slice_info.config"] = new.encode()
+    return replace, drop
 
 
 def _warnings(job: SliceJob) -> dict:
