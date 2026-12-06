@@ -10,6 +10,7 @@ import base64
 import json
 import logging
 import os
+import re
 import sqlite3
 import time
 
@@ -139,7 +140,10 @@ def _send_one(sub: dict, payload: str) -> int:
 
 async def notify(kind: str, title: str, body: str, url: str = "#/", tag: str | None = None,
                  user_id: int | None = None) -> int:
-    """Send to all subscriptions (or one account's) that want this kind of notification. Returns the count."""
+    """Send to all subscriptions (or one account's) that want this kind of notification. Returns the count.
+    Also kept as a notice for apps without Web Push (Android, /api/push/notices)."""
+    if kind != "test":
+        _keep_notice(kind, title, body, url, tag or kind, user_id)
     if not public_key():
         return 0
     conn = db.connect()
@@ -171,6 +175,36 @@ async def notify(kind: str, title: str, body: str, url: str = "#/", tag: str | N
     return len(ok)
 
 
+# --- Notices for apps without Web Push ---------------------------------------------------
+
+NOTICE_DAYS = 3
+
+
+def _keep_notice(kind: str, title: str, body: str, url: str, tag: str, user_id: int | None) -> None:
+    conn = db.connect()
+    try:
+        conn.execute("INSERT INTO notices(user_id, kind, title, body, url, tag) VALUES (?,?,?,?,?,?)",
+                     (user_id, kind, title, body, url, tag))
+        conn.execute("DELETE FROM notices WHERE created_at < datetime('now', ?)", (f"-{NOTICE_DAYS} days",))
+    except sqlite3.Error:
+        log.exception("Keeping notice")
+    finally:
+        conn.close()
+
+
+@router.get("/notices")
+def notices(after: int = -1, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
+    """Notifications after the id `after` (the Android app asks every few seconds while a printer is busy).
+    after=-1: none, only the latest id to start from."""
+    last = conn.execute("SELECT COALESCE(MAX(id), 0) FROM notices").fetchone()[0]
+    if after < 0:
+        return {"notices": [], "last": last}
+    items = rows(conn.execute(
+        "SELECT id, kind, title, body, url, tag, created_at FROM notices "
+        "WHERE id > ? AND (user_id IS NULL OR user_id = ?) ORDER BY id LIMIT 50", (after, user["id"])))
+    return {"notices": items, "last": max([last, *[n["id"] for n in items]])}
+
+
 # --- Events from the printer -----------------------------------------------------------
 
 def _pretty(name: str | None) -> str:
@@ -183,6 +217,29 @@ def _pretty(name: str | None) -> str:
     if len(parts) == 2 and parts[1].isdigit():
         n = parts[0]
     return n.replace("_", " ")
+
+
+# Bambu error codes with a text (as in the web app's printers.bambu), others are named by their code
+BAMBU_TEXTS = {"0500803C": "Die Düse am Drucker passt nicht zur Druckdatei",
+               "05008036": "Die Druckdatei ist für ein anderes Druckermodell",
+               "03008009": "Das Druckbett heizt nicht richtig"}
+
+
+def report(cur: dict) -> str:
+    """What the printer reports, readable: Bambu codes (print_error, HMS) or Klipper's text."""
+    err = str(cur.get("error") or "")
+    if err.startswith("bambu_"):
+        code = err[6:]
+        return BAMBU_TEXTS.get(code) or f"Meldung am Drucker ({code[:4]}-{code[4:]})"
+    if err == "print_failed":
+        return "Der Druck ist fehlgeschlagen"
+    if err:
+        return err
+    msg = str(cur.get("message") or "")
+    m = re.match(r"^([0-9A-F]{8})_([0-9A-F]{8})", msg)
+    if m:
+        return f"Meldung am Drucker ({m[1][:4]}-{m[1][4:]}-{m[2][:4]}-{m[2][4:]})"
+    return msg
 
 
 async def on_printer_change(printer_id: int, prev: dict, cur: dict) -> None:
@@ -199,10 +256,10 @@ async def on_printer_change(printer_id: int, prev: dict, cur: dict) -> None:
         await notify("finished", f"{printer}: fertig", f"„{job}“ ist fertig. Platte abnehmen nicht vergessen."
                      if job else "Der Druck ist fertig.", url, tag)
     elif now == "error" and was != "offline":
-        await notify("problem", f"{printer}: Problem", str(cur.get("error") or "Der Drucker meldet einen Fehler."),
+        await notify("problem", f"{printer}: Problem", report(cur) or "Der Drucker meldet einen Fehler.",
                      url, tag)
     elif (now == "paused" and was in ("printing", "preparing") and cur.get("stage") != "paused_user"
           and time.time() - manual_pause.get(printer_id, 0) > 120):
-        reason = cur.get("message") or cur.get("stage") or ""
+        reason = report(cur) or cur.get("stage") or ""
         await notify("paused", f"{printer}: pausiert", f"„{job}“ wurde angehalten{f' ({reason})' if reason else ''}.",
                      url, tag)

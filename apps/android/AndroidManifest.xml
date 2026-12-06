@@ -63,5 +63,11 @@
       <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
           android:value="Local slicer server (Plateful backend and Snapmaker Orca) for the app's web app" />
     </service>
+    <!-- While a printer is busy: progress and the server's messages (finished, errors) as notifications -->
+    <service android:name=".PrintWatch" android:exported="false" android:foregroundServiceType="specialUse">
+      <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+          android:value="Shows the progress of a running 3D print and the printer's messages from the user's own Plateful server" />
+    </service>
+    <service android:name=".NoticeJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
   </application>
 </manifest>
