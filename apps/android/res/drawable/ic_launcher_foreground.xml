@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- App icon foreground: nozzle printing layers -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+  <!-- Motif from frontend/public/icon.svg (512 grid), scaled into the safe zone (circle, 33dp radius) -->
+  <group android:scaleX="0.13" android:scaleY="0.13" android:translateX="20.72" android:translateY="20.72">
+    <path android:fillColor="#FFFFFF" android:fillAlpha="0.8" android:pathData="M238,82H274A6,6 0,0 1,280,88V116A6,6 0,0 1,274,122H238A6,6 0,0 1,232,116V88A6,6 0,0 1,238,82Z"/>
+    <path android:fillColor="#FFFFFF" android:fillAlpha="1" android:pathData="M198,112H314A14,14 0,0 1,328,126V170A14,14 0,0 1,314,184H198A14,14 0,0 1,184,170V126A14,14 0,0 1,198,112Z"/>
+    <path android:fillColor="#FFC94A" android:fillAlpha="1" android:pathData="M218,184L294,184L268,228L244,228Z"/>
+    <path android:fillColor="#FF7A3D" android:fillAlpha="1" android:pathData="M256,220H256A10,10 0,0 1,266,230V266A10,10 0,0 1,256,276H256A10,10 0,0 1,246,266V230A10,10 0,0 1,256,220Z"/>
+    <path android:fillColor="#FF7A3D" android:fillAlpha="1" android:pathData="M142,268H248A18,18 0,0 1,266,286V286A18,18 0,0 1,248,304H142A18,18 0,0 1,124,286V286A18,18 0,0 1,142,268Z"/>
+    <path android:fillColor="#FFFFFF" android:fillAlpha="1" android:pathData="M142,312H370A18,18 0,0 1,388,330V330A18,18 0,0 1,370,348H142A18,18 0,0 1,124,330V330A18,18 0,0 1,142,312Z"/>
+    <path android:fillColor="#FFFFFF" android:fillAlpha="1" android:pathData="M142,356H370A18,18 0,0 1,388,374V374A18,18 0,0 1,370,392H142A18,18 0,0 1,124,374V374A18,18 0,0 1,142,356Z"/>
+    <path android:fillColor="#FFFFFF" android:fillAlpha="0.55" android:pathData="M96,406H416A12,12 0,0 1,428,418V418A12,12 0,0 1,416,430H96A12,12 0,0 1,84,418V418A12,12 0,0 1,96,406Z"/>
+  </group>
+</vector>
