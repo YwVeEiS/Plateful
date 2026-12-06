@@ -18,6 +18,9 @@ ROOT_MODEL = "3D/3dmodel.model"
 ANALYSIS_VERSION = 2
 FILAMENT_INDEX_KEYS = ("solid_infill_filament", "sparse_infill_filament", "wall_filament",
                        "support_filament", "support_interface_filament")
+# Orca wants ≥ 1 for these; for the supports 0 is fine there too ("default": the filament being printed, no
+# extra filament change). 1 would print every support layer in filament 1, with a change and a purge each layer.
+MIN_ONE_KEYS = ("solid_infill_filament", "sparse_infill_filament", "wall_filament")
 
 
 class FileError(Exception):
@@ -320,7 +323,7 @@ def prepare_project(src: Path, dst: Path, overrides: dict | None = None,
                     grow: tuple | None = None) -> int:
     """Make a Bambu Studio project readable for Orca; optionally set values in the project.
 
-    Bambu Studio writes e.g. `wall_filament = 0` ("default"), Orca expects ≥ 1.
+    Bambu Studio writes e.g. `wall_filament = 0` ("default"), Orca expects ≥ 1 (except for the supports).
     grow = (count, machine keys, filament keys, colours): extend the project to more filaments
     (grow_filaments).
     Returns the number of filaments.
@@ -329,7 +332,7 @@ def prepare_project(src: Path, dst: Path, overrides: dict | None = None,
         cfg = _cfg(zin)
         n = len(cfg.get("filament_settings_id", []) or cfg.get("filament_colour", [])) if cfg else 1
         if cfg:
-            for k in FILAMENT_INDEX_KEYS:
+            for k in MIN_ONE_KEYS:
                 if str(cfg.get(k, "1")) == "0":
                     cfg[k] = "1"
             cfg.pop("wipe_tower_filament", None)
