@@ -2,10 +2,11 @@
   // Tools for editing in 3D (below the model view). Commands go through viewer.act(…) to lib/editor.js.
   import { t } from '../lib/i18n.svelte.js';
   import PartsPanel from './PartsPanel.svelte';
+  import Icon from './Icon.svelte';
 
   let { viewer, info = {}, outside = false, changed = false, plates = 1, project = false, oncut, cutting = false, filaments = 1, mixes = 0 } = $props();
 
-  let tool = $state('rotate'); // rotate | size | place | cut | parts
+  let tool = $state('rotate'); // rotate | size | place | copies | cut | parts
   let cutZ = $state(null); // mm above the bottom
   let keepPart = $state('both'); // both | lower | upper
   const cutInfo = $derived(tool === 'cut' && info ? viewer?.act('cutTarget') : null);
@@ -80,28 +81,61 @@
 </script>
 
 <div class="panel">
+  <!-- what is chosen and what can be done with it: always in view, whatever tool is open -->
+  <div class="selbar">
+    {#if info?.count > 1}
+      <select class="pick" value={info?.selected ?? -1} onchange={(e) => act('select', Number(e.currentTarget.value))} aria-label={t('edit.pick')}>
+        <option value={-1}>{t('edit.all', { n: info.count })}</option>
+        {#each info.objects ?? [] as name, i (i)}
+          <option value={i}>{i + 1} · {name || t('edit.object_n', { n: i + 1 })}</option>
+        {/each}
+      </select>
+    {:else}
+      <span class="pick one">{info?.objects?.[0] || t('edit.object_n', { n: 1 })}</span>
+    {/if}
+    <button type="button" class="icon" onclick={() => act('undo')} disabled={!info?.canUndo} aria-label={t('edit.undo')} title={t('edit.undo')}>
+      <Icon name="undo" size={18} stroke={2} />
+    </button>
+    <button type="button" class="icon redo" onclick={() => act('redo')} disabled={!info?.canRedo} aria-label={t('edit.redo')} title={t('edit.redo')}>
+      <Icon name="undo" size={18} stroke={2} />
+    </button>
+  </div>
+  <div class="actions">
+    <button type="button" class="chip" onclick={() => act('duplicate', 1)} disabled={!sel && info?.count !== 1}>
+      <Icon name="copy" size={16} stroke={2} />{t('edit.duplicate')}
+    </button>
+    <button type="button" class="chip" class:on={flat} onclick={toggleFlat}>
+      <Icon name="arrow_down" size={16} stroke={2} />{t('edit.lay_flat')}
+    </button>
+    <button type="button" class="chip danger" onclick={() => act('remove')} disabled={!sel || info?.count <= 1}>
+      <Icon name="trash" size={16} stroke={2} />{t('edit.remove')}
+    </button>
+  </div>
   <p class="hint">
     {#if flat}{t('edit.flat_hint')}{:else if info?.count > 1 && !sel}{t('edit.select_hint')}{:else}{t('edit.drag_hint')}{/if}
   </p>
 
-  <div class="tools">
+  <div class="tools tabs">
     <button type="button" class:on={tool === 'rotate'} onclick={() => (tool = 'rotate')}>{t('edit.rotate')}</button>
     <button type="button" class:on={tool === 'size'} onclick={() => (tool = 'size')}>{t('edit.size')}</button>
     <button type="button" class:on={tool === 'place'} onclick={() => (tool = 'place')}>{t('edit.place')}</button>
+    <button type="button" class:on={tool === 'copies'} onclick={() => (tool = 'copies')}>{t('edit.copies_tab')}</button>
     <button type="button" class:on={tool === 'parts'} onclick={() => (tool = 'parts')}>{t('parts.tool')}</button>
     {#if oncut}<button type="button" class:on={tool === 'cut'} onclick={() => (tool = 'cut')}>{t('cut.tool')}</button>{/if}
   </div>
 
   {#if tool === 'rotate'}
-    <div class="grid">
-      {#each ['x', 'y', 'z'] as ax (ax)}
-        <span class="ax">{ax.toUpperCase()}</span>
-        {#each [-90, -15, 15, 90] as d (d)}
-          <button type="button" class="chip" onclick={() => act('rotate', ax, d)}>{d > 0 ? '+' : '−'}{Math.abs(d)}°</button>
-        {/each}
+    {#if info?.count > 1 && !sel}<p class="hint">{t('edit.rotate_all')}</p>{/if}
+    <div class="rot">
+      {#each ['z', 'x', 'y'] as ax (ax)}
+        <span class="ax">{t(`edit.rot_${ax}`)}</span>
+        <div class="steps">
+          {#each [-90, -15, 15, 90] as d (d)}
+            <button type="button" class="chip" onclick={() => act('rotate', ax, d)}>{d > 0 ? '+' : '−'}{Math.abs(d)}°</button>
+          {/each}
+        </div>
       {/each}
     </div>
-    <button type="button" class="wide" class:on={flat} onclick={toggleFlat}>{t('edit.lay_flat')}</button>
   {:else if tool === 'size'}
     {#if sel}
       <div class="fields">
@@ -136,13 +170,8 @@
     {:else}
       <p class="hint">{t('edit.select_hint')}</p>
     {/if}
-  {:else}
-    {#if sel}
-      <div class="fields two">
-        <label>X<span class="in"><input type="number" inputmode="decimal" step="1" value={fmt(info.x).replace(',', '.')} onchange={(e) => setPos('x', e.currentTarget.value)} /><small>mm</small></span></label>
-        <label>Y<span class="in"><input type="number" inputmode="decimal" step="1" value={fmt(info.y).replace(',', '.')} onchange={(e) => setPos('y', e.currentTarget.value)} /><small>mm</small></span></label>
-      </div>
-    {/if}
+  {:else if tool === 'copies'}
+    <p class="hint">{t('edit.copies_hint')}</p>
     <div class="copies">
       <label>{t('edit.copies')}<span class="in"><input type="number" inputmode="numeric" min="1" max="5000" step="1" bind:value={copies} /></span></label>
       <button type="button" class="chip" onclick={fill} disabled={!info?.count}>{t('edit.fill')}</button>
@@ -152,11 +181,16 @@
     {:else if filled && plates > 1}
       <p class="hint">{t('edit.fill_plates', { n: filled.plates.reduce((a, b) => a + b, 0), p: filled.plates.length, per: filled.perPlate })}</p>
     {/if}
+  {:else}
+    {#if sel}
+      <div class="fields two">
+        <label>X<span class="in"><input type="number" inputmode="decimal" step="1" value={fmt(info.x).replace(',', '.')} onchange={(e) => setPos('x', e.currentTarget.value)} /><small>mm</small></span></label>
+        <label>Y<span class="in"><input type="number" inputmode="decimal" step="1" value={fmt(info.y).replace(',', '.')} onchange={(e) => setPos('y', e.currentTarget.value)} /><small>mm</small></span></label>
+      </div>
+    {/if}
     <div class="row">
-      <button type="button" class="chip" onclick={() => act('duplicate', 1)} disabled={!sel && info?.count !== 1}>{t('edit.duplicate')}</button>
       <button type="button" class="chip" onclick={() => act('arrange')}>{t('edit.arrange')}</button>
       <button type="button" class="chip" onclick={() => act('center')}>{t('edit.center')}</button>
-      <button type="button" class="chip" onclick={() => act('remove')} disabled={!sel || info?.count <= 1}>{t('edit.remove')}</button>
     </div>
   {/if}
 
@@ -169,6 +203,7 @@
 
 <style>
   .panel {
+    container: editpanel / inline-size;
     margin-top: 10px;
     padding: 12px;
     border-radius: var(--r-lg);
@@ -193,6 +228,10 @@
     background: var(--fill);
   }
   .tools button {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     border: 0;
     border-radius: 8px;
     padding: 6px 4px;
@@ -204,6 +243,13 @@
     background: var(--surface);
     color: var(--text);
     box-shadow: var(--shadow-sm);
+  }
+  /* six tabs need about 85 px each; on a narrower panel (phone, larger font) two rows of three */
+  @container editpanel (max-width: 540px) {
+    .tabs {
+      grid-template-columns: repeat(3, 1fr);
+      grid-auto-flow: row;
+    }
   }
   .cutrow {
     display: grid;
@@ -218,16 +264,82 @@
   .wide:disabled {
     opacity: 0.6;
   }
-  .grid {
-    display: grid;
-    grid-template-columns: 22px repeat(4, 1fr);
+  .selbar {
+    display: flex;
     gap: 6px;
     align-items: center;
   }
-  .ax {
+  .pick {
+    flex: 1;
+    min-width: 0;
+    height: 36px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 9px;
+    background: var(--fill);
+    color: var(--text);
+    font-size: 15px;
     font-weight: 600;
+  }
+  .pick.one {
+    display: flex;
+    align-items: center;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    background: none;
+    padding: 0 2px;
+  }
+  .icon {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border: 0;
+    border-radius: 9px;
+    background: var(--fill);
+    color: var(--text);
+  }
+  .icon:disabled {
+    opacity: 0.35;
+  }
+  .redo :global(svg) {
+    transform: scaleX(-1);
+  }
+  .actions {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+  }
+  .actions .chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-width: 0;
+    white-space: nowrap;
+  }
+  .chip.on {
+    background: var(--accent);
+    color: #fff;
+  }
+  .chip.danger:not(:disabled) {
+    color: var(--red, #e5484d);
+  }
+  .rot {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .steps {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+    margin-bottom: 4px;
+  }
+  .ax {
+    font-size: 13px;
     color: var(--text-2);
-    text-align: center;
   }
   .chip,
   .wide {
@@ -247,7 +359,7 @@
   }
   .row {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(2, 1fr);
     gap: 6px;
   }
   .fields {

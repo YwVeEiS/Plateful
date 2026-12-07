@@ -26,7 +26,8 @@
     return api?.snapshot(size) ?? null;
   }
 
-  // command to the editor: rotate(axis, deg), scale(%), moveTo(x, y), arrange(), duplicate(n), remove(), reset(), setMode(m)
+  // command to the editor: rotate(axis, deg), scale(%), moveTo(x, y), arrange(), duplicate(n), remove(), reset(), setMode(m),
+  // undo(), redo(), select(i)
   export function act(name, ...args) {
     return api?.editor?.[name]?.(...args);
   }
@@ -257,7 +258,7 @@
       t.quaternion.identity();
       t.scale.set(1, 1, 1);
       t.updateMatrix();
-      sources.push({ src: it.index, object: t });
+      sources.push({ src: it.index, object: t, name: it.name || '' });
       const m = [...it.m];
       m[9] += dx;
       m[10] += dy;
