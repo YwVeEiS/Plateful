@@ -353,6 +353,11 @@
     if (pr && Array.isArray(p.mapping) && p.mapping.length >= baseFilaments.length) {
       const valid = new Set(usableTools(pr).map((x) => x.index));
       const m = p.mapping.slice(0, baseFilaments.length);
+      // "Print again" with other slots (#/print/<id>?from=<slice>&slots=<filament>:<slot>,…)
+      for (const pair of String(route.query.slots || '').split(',')) {
+        const [i, slot] = pair.split(':').map(Number);
+        if (Number.isInteger(i) && i >= 0 && i < m.length && valid.has(slot)) m[i] = slot;
+      }
       if (m.every((x) => valid.has(x))) mapping = m;
     }
     toast(t(p.edit || p.painted ? 'library.again_lost' : 'library.again_hint'), { ms: 3500 });

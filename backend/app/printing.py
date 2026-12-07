@@ -869,7 +869,8 @@ async def create_job(body: JobIn, user: dict = Depends(current_user), conn: sqli
     return await _new_job(conn, s, user["id"], body.action, body.options, body.plate_confirmed)
 
 
-async def _new_job(conn, s: dict, user_id: int, action: str, options: dict, plate_confirmed: bool) -> dict:
+async def _new_job(conn, s: dict, user_id: int, action: str, options: dict, plate_confirmed: bool,
+                   mapping: list[int] | None = None) -> dict:
     """Job for a finished slice: print now, queue or only upload. HTTPException if it can't start."""
     if s["status"] != "done":
         raise HTTPException(409, {"code": "slice_not_ready"})
@@ -877,7 +878,7 @@ async def _new_job(conn, s: dict, user_id: int, action: str, options: dict, plat
     if not printer_id or printer_id not in manager.adapters:
         raise HTTPException(404, {"code": "printer_not_found"})
     f = row(conn.execute("SELECT name FROM files WHERE id = ?", (s["file_id"],)))
-    mapping = _job_mapping(s)
+    mapping = mapping if mapping is not None else _job_mapping(s)
     options = _clean_options(options)
     if action == "print":
         _ensure_can_start(printer_id, mapping, plate_confirmed)
@@ -1189,6 +1190,84 @@ async def _apply_skip(job_id: int) -> None:
         sent, last = sent + 1, loop.time()
 
 
+# --- Print again ---------------------------------------------------------------------
+
+def _can_remap(printer_id: int) -> bool:
+    """Can the printer take another filament → slot assignment at the start, without new G-code?
+    Bambu: ams_mapping of the start command, U1: MAP_TABLE. Other Klipper printers and Prusa can't."""
+    a = manager.adapters.get(printer_id)
+    return bool(a) and (a.protocol == "bambu" or getattr(a, "_u1", False))
+
+
+def _repeat_info(conn, j: dict) -> dict:
+    s = row(conn.execute("SELECT * FROM slices WHERE id = ?", (j["slice_id"],)))
+    result = json.loads(s["result"] or "{}") if s else {}
+    out = config.SLICES_DIR / str(s["id"]) / (result.get("output") or "") if s else None
+    f = row(conn.execute("SELECT id FROM files WHERE id = ? AND deleted_at IS NULL", (s["file_id"],))) if s else None
+    old = json.loads(j["mapping"] or "[]")
+    types = result.get("filament_types") or []
+    colours = result.get("filament_colours") or []
+    fils = [{"index": i, "slot": m, "type": types[i] if i < len(types) else None,
+             "color": colours[i] if i < len(colours) else None}
+            for i, m in enumerate(old) if m is not None and m >= 0]
+    return {"job_id": j["id"], "name": j["name"], "printer_id": j["printer_id"], "slice_id": j["slice_id"],
+            "file_id": f["id"] if f else None, "filaments": fils, "options": json.loads(j["options"] or "{}"),
+            "slice_ready": bool(s and s["status"] == "done" and out and out.is_file()),
+            "can_remap": _can_remap(j["printer_id"])}
+
+
+def _repeat_job(conn, job_id: int, user: dict) -> dict:
+    j = row(conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)))
+    if not j or (j["user_id"] != user["id"] and user["role"] != "admin"):
+        raise HTTPException(404, {"code": "job_not_found"})
+    return j
+
+
+@router.get("/jobs/{job_id}/repeat")
+def repeat_info(job_id: int, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
+    """What "Print again" needs: the filaments with their slot, whether the slice result is still there and
+    whether the printer can take another assignment without slicing again."""
+    return _repeat_info(conn, _repeat_job(conn, job_id, user))
+
+
+class RepeatIn(BaseModel):
+    slots: dict[int, int] = Field(default_factory=dict)   # filament index → tool/slot (only the changed ones)
+    action: Literal["print", "queue"] = "print"
+    plate_confirmed: bool = False
+
+
+@router.post("/jobs/{job_id}/repeat")
+async def repeat_job(job_id: int, body: RepeatIn, user: dict = Depends(current_user),
+                     conn: sqlite3.Connection = Depends(get_db)):
+    """Print the same G-code again, optionally with other slots for its filaments. 409 needs_slice if that
+    takes new G-code: result deleted, printer can't reassign, or the slot holds another material."""
+    j = _repeat_job(conn, job_id, user)
+    info = _repeat_info(conn, j)
+    if not info["slice_ready"]:
+        raise HTTPException(409, {"code": "needs_slice", "reason": "slice_gone"})
+    mapping = json.loads(j["mapping"] or "[]")
+    used = {f["index"]: f for f in info["filaments"]}
+    a = manager.adapters.get(j["printer_id"])
+    tools = {t["index"]: t for t in (a.state.get("tools") or [])} if a else {}
+    for i, slot in body.slots.items():
+        if i not in used:
+            raise HTTPException(400, {"code": "filament_unknown"})
+        if slot == mapping[i]:
+            continue
+        if not info["can_remap"]:
+            raise HTTPException(409, {"code": "needs_slice", "reason": "no_remap"})
+        tool = tools.get(slot)
+        if not tool or tool.get("empty"):
+            raise HTTPException(400, {"code": "slot_unknown"})
+        have, want = str(tool.get("type") or "").upper(), str(used[i]["type"] or "").upper()
+        if have and want and have != want:
+            raise HTTPException(409, {"code": "needs_slice", "reason": "material"})
+        mapping[i] = slot
+    s = row(conn.execute("SELECT * FROM slices WHERE id = ?", (j["slice_id"],)))
+    opts = {k: v for k, v in info["options"].items() if k != "skip"}
+    return await _new_job(conn, s, user["id"], body.action, opts, body.plate_confirmed, mapping=mapping)
+
+
 @router.post("/jobs/{job_id}/cancel")
 async def cancel_job(job_id: int, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
     """Take a waiting job out of the queue. Running prints are cancelled at the printer."""
@@ -1263,17 +1342,19 @@ manager.listeners.append(on_printer_change)
 # --- Cleanup --------------------------------------------------------------------------
 
 SLICE_KEEP_HOURS = 48
+REPEAT_KEEP_DAYS = 7  # result of a print stays this long after it ended, for "Print again" without slicing
 
 
 def cleanup_slices(conn) -> int:
-    """Delete old slice folders unless they belong to a job that can still start.
+    """Delete old slice folders unless they belong to a job that can still start or ended in the last days.
     After a restart mark hanging slices as cancelled."""
     running = ",".join(str(i) for i in _slice_tasks) or "0"
     conn.execute("UPDATE slices SET status = 'failed', error = ?, finished_at = ? "
                  f"WHERE status IN ('queued', 'slicing', 'device') AND id NOT IN ({running})",
                  (json.dumps({"code": "slice_failed", "detail": "restart"}), _now()))
     keep = {r[0] for r in conn.execute(
-        "SELECT slice_id FROM jobs WHERE status IN ('queued', 'sending', 'printing', 'uploaded', 'failed')")}
+        "SELECT slice_id FROM jobs WHERE status IN ('queued', 'sending', 'printing', 'uploaded', 'failed') "
+        "OR finished_at > datetime('now', ?)", (f"-{REPEAT_KEEP_DAYS} days",))}
     old = [r[0] for r in conn.execute(
         "SELECT id FROM slices WHERE created_at < datetime('now', ?)", (f"-{SLICE_KEEP_HOURS} hours",))]
     removed = 0
