@@ -62,10 +62,14 @@
   const skippedCount = $derived((s.skipped_objects ?? []).length);
   // "Print again": the job that just ended on this printer
   let repeatOpen = $state(false);
-  const lastJob = $derived(status === 'finished' || status === 'idle'
-    ? store.jobs.filter((j) => j.printer_id === printer.id && ['done', 'cancelled', 'failed'].includes(j.status) && j.started_at)
-        .sort((a, b) => (b.finished_at || '').localeCompare(a.finished_at || '') || b.id - a.id)[0]
-    : null);
+  // the printer's newest job, if it has ended (also cancelled at the printer or in the app)
+  const lastJob = $derived.by(() => {
+    const j = store.jobs.filter((x) => x.printer_id === printer.id).sort((a, b) => b.id - a.id)[0];
+    return j && ['done', 'cancelled', 'failed'].includes(j.status) && j.started_at ? j : null;
+  });
+  // after a cancel or failure the printer is idle again: offer it for a day
+  const showRepeat = $derived(!!lastJob && (status === 'finished' || (['idle', 'error'].includes(status)
+    && lastJob.status !== 'done' && Date.now() - Date.parse((lastJob.finished_at || '').replace(' ', 'T') + 'Z') < 864e5)));
 
   function prettyName(n) {
     if (!n) return '';
@@ -261,7 +265,7 @@
       <Button kind="primary" size="sm" busy={busy === 'clear'} onclick={clearPlate}><Icon name="check" size={16} stroke={2.4} />{t('printers.plate_clear')}</Button>
     </div>
   {/if}
-  {#if status === 'finished' && lastJob}
+  {#if showRepeat}
     <div class="actions">
       <Button kind="secondary" size="sm" onclick={() => (repeatOpen = true)}><Icon name="refresh" size={15} stroke={2.2} />{t('repeat.button')}</Button>
     </div>
