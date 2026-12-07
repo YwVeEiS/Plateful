@@ -6,6 +6,7 @@
   import Camera from './Camera.svelte';
   import SlotFilament from './SlotFilament.svelte';
   import SkipObjects from './SkipObjects.svelte';
+  import RepeatPrint from './RepeatPrint.svelte';
   import { t, i18n, errorText } from '../lib/i18n.svelte.js';
   import { get, post } from '../lib/api.js';
   import { toast } from '../lib/ui.svelte.js';
@@ -59,6 +60,12 @@
     }
   });
   const skippedCount = $derived((s.skipped_objects ?? []).length);
+  // "Print again": the job that just ended on this printer
+  let repeatOpen = $state(false);
+  const lastJob = $derived(status === 'finished' || status === 'idle'
+    ? store.jobs.filter((j) => j.printer_id === printer.id && ['done', 'cancelled', 'failed'].includes(j.status) && j.started_at)
+        .sort((a, b) => (b.finished_at || '').localeCompare(a.finished_at || '') || b.id - a.id)[0]
+    : null);
 
   function prettyName(n) {
     if (!n) return '';
@@ -254,6 +261,11 @@
       <Button kind="primary" size="sm" busy={busy === 'clear'} onclick={clearPlate}><Icon name="check" size={16} stroke={2.4} />{t('printers.plate_clear')}</Button>
     </div>
   {/if}
+  {#if status === 'finished' && lastJob}
+    <div class="actions">
+      <Button kind="secondary" size="sm" onclick={() => (repeatOpen = true)}><Icon name="refresh" size={15} stroke={2.2} />{t('repeat.button')}</Button>
+    </div>
+  {/if}
 
   {#if queue.length || failed.length}
     <div class="queue">
@@ -284,6 +296,7 @@
 
 <SlotFilament printerId={printer.id} bind:tool={slotFor} />
 <SkipObjects bind:open={skipOpen} printerId={printer.id} />
+<RepeatPrint bind:open={repeatOpen} jobId={lastJob?.id} />
 <SkipObjects bind:open={skipJobOpen} job={skipJob} />
 
 <Sheet bind:open={confirmCancel} title={t('printers.cancel')}>
