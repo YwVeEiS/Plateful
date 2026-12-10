@@ -207,6 +207,22 @@ for (const size of WIDTHS) {
       expect(errors, 'JS errors').toEqual([]);
     });
 
+    test('statistics with electricity cost and printer power', async ({ page }) => {
+      const errors = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      await mockApi(page);
+      await page.goto('/#/more/stats');
+      await page.locator('.legend').waitFor();
+      await expect(page.locator('.tile .split').first()).toContainText('Strom');
+      await expect(page.locator('.stack .pw').first()).toBeAttached();
+      await expectFits(page, 'stats electricity');
+      await page.goto('/#/printer/1');
+      await page.locator('button[aria-label="Drucker-Einstellungen"]').first().click();
+      await page.locator('dialog[open] input[placeholder="120"]').waitFor();
+      await expectFits(page, 'printer power');
+      expect(errors, 'JS errors').toEqual([]);
+    });
+
     for (const path of ['/printer/1', '/print/1', '/more/profiles/1']) {
       test(`bar title ${path} does not run under the buttons`, async ({ page }) => {
         await mockApi(page);

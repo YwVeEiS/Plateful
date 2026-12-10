@@ -27,6 +27,11 @@ def load_row(conn, printer_id: int) -> dict | None:
     return r
 
 
+def _power_default(model_id: str) -> int:
+    from ..engine import catalog  # engine imports are heavy, only when needed
+    return catalog.power_watts(model_id)
+
+
 class Manager:
     def __init__(self) -> None:
         self.adapters: dict[int, Adapter] = {}
@@ -106,6 +111,7 @@ class Manager:
             "host": row["host"], "serial": row.get("serial"), "has_access_code": bool(row.get("access_code")),
             "settings": {k: v for k, v in settings.items() if k not in ("cleared", "cameras", "spools", "slots")},
             "plate_clear": plate_clear,
+            "power_w_default": _power_default(row["model"]),
             "cameras": self.cameras(printer_id),
             "state": state,
         }

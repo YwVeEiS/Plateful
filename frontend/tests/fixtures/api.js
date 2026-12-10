@@ -10,7 +10,7 @@ const user = {
 };
 const app = {
   instance_name: SHORT_LONG, default_language: 'de', accent: 'blue', spoolman_url: 'http://spoolman.invalid',
-  price_per_kg: 20, currency: 'EUR', detect_url: '', detect_base: '', detect_token_set: false,
+  price_per_kg: 20, price_per_kwh: 0.35, currency: 'EUR', detect_url: '', detect_base: '', detect_token_set: false,
 };
 
 const catalog = {
@@ -30,7 +30,7 @@ const tool = (index, color) => ({
 function printer(id, status) {
   return {
     id, name: SHORT_LONG, model: id === 1 ? 'snapmaker_u1' : 'bambu_p1s', protocol: id === 1 ? 'moonraker' : 'bambu',
-    host: 'printer.invalid', serial: null, has_access_code: false, settings: {}, plate_clear: true,
+    host: 'printer.invalid', serial: null, has_access_code: false, settings: {}, plate_clear: true, power_w_default: 120,
     cameras: id === 1 ? [{ id: 'main', name: LONG }] : [], // printer 1: camera, so its page shows the failure detection
     state: {
       status, stage: null, progress: status === 'printing' ? 0.42 : null, remaining: status === 'printing' ? 5400 : null,
@@ -66,7 +66,7 @@ const file = (id) => ({
 
 const historyItem = (id, status) => ({
   id, name: LONG, status, printer_id: 1, printer: SHORT_LONG, user: SHORT_LONG, started_at: now, finished_at: now,
-  seconds: 3600, planned_seconds: 3600, file_id: 1, slice_id: id, grams: 12.3, cost: 0.25, estimated: false,
+  seconds: 3600, planned_seconds: 3600, file_id: 1, slice_id: id, grams: 12.3, cost: 0.25, energy_kwh: 0.12, energy_cost: 0.04, cost_total: 0.29, power_w: 120, estimated: false,
   filaments: [{ material: 'PLA', color: '#FF3B30', grams: 12.3, cost: 0.25, spool_id: 1 }],
   error: status === 'failed' ? { code: LONG } : null, thumbnail: null,
 });
@@ -112,11 +112,11 @@ const answers = {
   '/files/1': file(1),
   '/history': { items: [historyItem(1, 'done'), historyItem(2, 'failed'), historyItem(3, 'cancelled')], more: false, currency: 'EUR' },
   '/stats': {
-    days: 30, currency: 'EUR', estimated: false,
-    totals: { prints: 3, done: 1, failed: 1, cancelled: 1, seconds: 10800, grams: 36.9, cost: 0.75, success_rate: 0.5 },
-    printers: [{ printer_id: 1, name: SHORT_LONG, prints: 3, done: 1, seconds: 10800, grams: 36.9, cost: 0.75 }],
+    days: 30, currency: 'EUR', estimated: false, price_per_kwh: 0.35,
+    totals: { prints: 3, done: 1, failed: 1, cancelled: 1, seconds: 10800, grams: 36.9, cost: 0.75, energy_kwh: 0.36, energy_cost: 0.13, cost_total: 0.88, success_rate: 0.5 },
+    printers: [{ printer_id: 1, name: SHORT_LONG, prints: 3, done: 1, failed: 1, seconds: 10800, grams: 36.9, cost: 0.75, energy_kwh: 0.36, energy_cost: 0.13, cost_total: 0.88, cost_avg: 0.29, success_rate: 0.5, power_w: 120 }],
     materials: [{ material: LONG, grams: 36.9, cost: 0.75, colors: [{ color: '#FF3B30', grams: 36.9 }] }],
-    months: [{ month: '2026-12', prints: 3, grams: 36.9, cost: 0.75, seconds: 10800 }],
+    months: [{ month: '2026-11', prints: 2, grams: 20, cost: 0.4, seconds: 7200, energy_kwh: 0.24, energy_cost: 0.08, cost_total: 0.48 }, { month: '2026-12', prints: 3, grams: 36.9, cost: 0.75, seconds: 10800, energy_kwh: 0.36, energy_cost: 0.13, cost_total: 0.88 }],
     top: [{ name: LONG, prints: 3, file_id: 1 }],
   },
   '/spools': { configured: true, spools: [spool(1), spool(2)], currency: 'EUR' },
@@ -190,7 +190,7 @@ export function onboardingPost(path) {
 /** Answer for a path (unknown paths get an empty object and are noted in `missing`). */
 export function answer(path, missing) {
   if (path in answers) return answers[path];
-  if (/^\/slices\/\d+\/cost$/.test(path)) return { cost: 0.25, currency: 'EUR' };
+  if (/^\/slices\/\d+\/cost$/.test(path)) return { cost: 0.25, currency: 'EUR', energy_kwh: 0.12, energy_cost: 0.04, cost_total: 0.29, power_w: 120, short: [] };
   if (/^\/printers\/\d+\/system-profiles$/.test(path)) return { processes: [], filaments: [{ name: LONG, material: 'PLA' }] };
   if (/^\/files\/\d+\/prints$/.test(path)) {
     const settings = { quality: 'fine', supports: 'auto', adhesion: 'on', strength: 'normal', plate_type: 'textured',

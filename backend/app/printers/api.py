@@ -173,6 +173,7 @@ class PrinterPatch(BaseModel):
     plate: str | None = None
     model: str | None = Field(default=None, max_length=300)   # e.g. another nozzle size
     nozzle_type: str | None = None   # brass / stainless_steel / hardened_steel, "" = as reported / profile
+    power_w: int | None = Field(default=None, ge=0, le=3000)   # power while printing, 0 = model default
 
 
 @router.patch("/printers/{printer_id}")
@@ -206,6 +207,13 @@ async def patch_printer(printer_id: int, body: PrinterPatch, user: dict = Depend
             settings["nozzle_type"] = body.nozzle_type
         else:
             settings.pop("nozzle_type", None)
+    if body.power_w is not None and body.power_w != settings.get("power_w", 0):
+        if user["role"] != "admin":
+            raise HTTPException(403, {"code": "admin_only"})
+        if body.power_w:
+            settings["power_w"] = body.power_w
+        else:
+            settings.pop("power_w", None)
     if body.plate is not None:
         if body.plate not in catalog.model(model_id)["plates"]:
             raise HTTPException(400, {"code": "plate_unknown"})

@@ -125,6 +125,7 @@ class AppSettingsIn(BaseModel):
     spoolman_url: str | None = Field(default=None, max_length=300)
     price_per_kg: float | None = Field(default=None, ge=0, le=10000)
     currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
+    price_per_kwh: float | None = Field(default=None, ge=0, le=100)
     detect_url: str | None = Field(default=None, max_length=300)
     detect_token: str | None = Field(default=None, max_length=300)  # "" = delete
     detect_base: str | None = Field(default=None, max_length=300)
