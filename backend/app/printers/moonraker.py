@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import time
 from pathlib import Path
 from urllib.parse import quote
 
@@ -30,6 +31,14 @@ HIDDEN_MACRO = re.compile(r"^(_|INNER_|T\d+$|SM_PRINT_|PRINT_START|PRINT_END|PRI
                           r"FEEDING_RUNOUT|CONTROL_|FEED_HANG|CANCEL_PRINT$|PAUSE$|RESUME$)")
 TEMP_REPORT = re.compile(r"^(ok\s+)?(B|T\d?):\s*-?\d")
 UPLOAD_DIR = "plateful"
+
+# Automatic refill on the U1 (u1-klipper, print_task_config.cmd_INNER_AUTO_REPLENISH_FILAMENT):
+# on runout Klipper pauses (print_stats "paused", exception module 523 / code 0 = filament runout),
+# looks for a slot with the same filament, notes it in extruders_replenished[old] = new and resumes with
+# action code PRINT_REPLENISHING (131). print_stats stays "paused" until the new filament is printing.
+RUNOUT_MODULE, RUNOUT_CODE = 523, 0
+ACTION_REPLENISHING = 131
+REFILL_DECIDE_S = 45  # paused on runout with action IDLE this long: the printer found nothing, it waits for someone
 
 
 def _rgba_to_hex(v: str | None) -> str | None:
@@ -59,6 +68,7 @@ class MoonrakerAdapter(Adapter):
         self._camera: dict | None = None
         self._u1 = False  # Snapmaker U1: print_task_config, MAP_TABLE
         self._nozzle: str | None = None  # nozzle_diameter of [extruder] in the Klipper config
+        self._paused_at: float | None = None  # since when print_stats says "paused" (automatic refill)
 
     async def start(self) -> None:
         self.client = httpx.AsyncClient(base_url=self.base, timeout=httpx.Timeout(8, connect=4))
@@ -99,6 +109,8 @@ class MoonrakerAdapter(Adapter):
         extra = self._extruders + self._leds + list(self._fans.values())
         if "exclude_object" in objs:
             extra.append("exclude_object")
+        if "machine_state_manager" in objs:
+            extra.append("machine_state_manager")
         self._query = QUERY + "".join("&" + quote(o) for o in extra)
         try:
             w = await self.client.get("/server/webcams/list")
@@ -261,7 +273,26 @@ class MoonrakerAdapter(Adapter):
         ext = (s.get("toolhead") or {}).get("extruder") or ""
         if ext in self._extruders:
             st["active_tool"] = self._extruders.index(ext)
+        if self._u1:
+            self._refill(st, s, ptc, feed)
         return st
+
+    def _refill(self, st: dict, s: dict, ptc: dict, feed: dict) -> None:
+        """U1 refills from another slot by itself: report it as printing with an info, not as a pause."""
+        if st["status"] in ("printing", "paused", "preparing"):
+            done = refills_done(ptc)
+            if done:
+                st["refills"] = done
+        if st["status"] != "paused":
+            self._paused_at = None
+            return
+        now = time.monotonic()
+        if self._paused_at is None:
+            self._paused_at = now
+        info = refill_info(s.get("print_stats") or {}, s.get("machine_state_manager") or {}, ptc, feed,
+                           now - self._paused_at)
+        if info:
+            st["status"], st["stage"], st["message"], st["refill"] = "printing", "refilling", None, info
 
     # --- Aktionen ----------------------------------------------------------------
     def check_ready(self, mapping: list[int]) -> None:
@@ -524,6 +555,71 @@ class MoonrakerAdapter(Adapter):
             raise PrinterError("printer_unreachable", str(e)) from None
         if r.status_code >= 300:
             raise PrinterError("printer_refused", r.text[:300])
+
+
+def _label(i) -> str | None:
+    return str(i + 1) if isinstance(i, int) and i >= 0 else None
+
+
+def refills_done(ptc: dict) -> list[dict]:
+    """Slots the printer has replaced in this print: extruders_replenished[old] = new."""
+    rep = ptc.get("extruders_replenished") or []
+    return [{"from": _label(i), "to": _label(r)} for i, r in enumerate(rep)
+            if isinstance(r, int) and 0 <= r < len(rep) and r != i]
+
+
+def refill_info(ps: dict, msm: dict, ptc: dict, feed: dict, paused_for: float) -> dict | None:
+    """While print_stats is "paused": is the U1 refilling by itself? {"from": "4", "to": "3" | None} or None.
+
+    Sure once the action code is PRINT_REPLENISHING. In the seconds before (runout reported, action still
+    IDLE) the printer is still choosing: if refilling is on and a slot with the same filament is ready,
+    expect it, for at most REFILL_DECIDE_S."""
+    exc = ps.get("exception") or {}
+    runout = exc.get("id") == RUNOUT_MODULE and exc.get("code") == RUNOUT_CODE
+    action = msm.get("action_code")
+    replenishing = action in (ACTION_REPLENISHING, "PRINT_REPLENISHING")
+    if not (runout or replenishing):
+        return None
+    src = exc.get("index") if runout and isinstance(exc.get("index"), int) else None
+    rep = ptc.get("extruders_replenished") or []
+    if src is None:
+        done = [i for i, r in enumerate(rep) if isinstance(r, int) and r != i]
+        src = done[-1] if done else None
+    to = rep[src] if src is not None and src < len(rep) and isinstance(rep[src], int) and rep[src] != src else None
+    if replenishing:
+        return {"from": _label(src), "to": _label(to)}
+    if not ptc.get("auto_replenish_filament") or paused_for > REFILL_DECIDE_S or action not in (0, "IDLE", None):
+        return None
+    cand = refill_candidate(src, ptc, feed)
+    return {"from": _label(src), "to": _label(cand)} if cand is not None else None
+
+
+def refill_candidate(src: int | None, ptc: dict, feed: dict) -> int | None:
+    """Which slot the U1 will take (like the firmware: the same slot if refilled, else the same vendor,
+    type and sub-type and colour (any colour with replenish_ignore_color) in a slot that is loaded or ready)."""
+    if src is None:
+        return None
+    f = feed.get(src) or {}
+    if f.get("module_exist") and not f.get("disable_auto") and f.get("filament_detected"):
+        return src
+    keys = ("filament_vendor", "filament_type", "filament_sub_type")
+    want = [_at(ptc.get(k), src) for k in keys]
+    if not want[0] or want[0] == "NONE" or not want[1] or want[1] == "NONE":
+        return None
+    color = _at(ptc.get("filament_color_rgba"), src)
+    near = None
+    for i in range(len(ptc.get("filament_type") or [])):
+        if i == src or [_at(ptc.get(k), i) for k in keys] != want:
+            continue
+        fd = feed.get(i) or {}
+        if fd.get("channel_state") != "load_finish" and not (
+                fd.get("module_exist") and not fd.get("disable_auto") and fd.get("filament_detected")):
+            continue
+        if _at(ptc.get("filament_color_rgba"), i) == color:
+            return i
+        if ptc.get("replenish_ignore_color") and near is None:
+            near = i
+    return near
 
 
 def _num(v, lo: float, hi: float) -> float:

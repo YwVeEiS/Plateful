@@ -92,6 +92,15 @@
     return s.message || '';
   }
   const pauseReport = $derived(status === 'paused' ? reportText() : '');
+  // The printer refills by itself from another slot (U1, AMS backup): an info, nothing to do
+  const refilling = $derived(s.stage === 'refilling');
+  function refillText() {
+    const r = s.refill ?? {};
+    if (!r.from) return t('printers.refill.now_unknown');
+    if (!r.to || r.to === r.from) return t(r.to ? 'printers.refill.now_same' : 'printers.refill.now_unknown', r);
+    return t('printers.refill.now', r);
+  }
+  const refillsDone = $derived(active && !refilling ? (s.refills ?? []).filter((r) => r.from && r.to) : []);
 
   function stageText() {
     if (status === 'error') return s.error ? reportText() : t('printers.status.error');
@@ -202,6 +211,11 @@
     <div class="job">
       {#if jobTitle}<p class="job-name">{jobTitle}</p>{/if}
       {#if stageText()}<p class="stage" class:err={status === 'error' || !!pauseReport}>{stageText()}</p>{/if}
+      {#if refilling}
+        <p class="refill" role="status"><Icon name="info" size={16} stroke={2.2} /><span>{refillText()}</span></p>
+      {:else}
+        {#each refillsDone as r}<p class="refill done"><Icon name="spool" size={15} stroke={2} /><span>{t('printers.refill.done', r)}</span></p>{/each}
+      {/if}
       {#if active && pct != null}
         <div class="bar" role="progressbar" aria-valuenow={pct} aria-valuemin="0" aria-valuemax="100">
           <span style:width="{pct}%" class:paused={status === 'paused'}></span>
@@ -247,7 +261,9 @@
 
   {#if active}
     <div class="actions">
-      {#if status === 'paused'}
+      {#if refilling}
+        <!-- the printer is busy refilling; pause/resume would only get in the way -->
+      {:else if status === 'paused'}
         <Button kind="secondary" size="sm" busy={busy === 'resume'} onclick={() => action('resume')}><Icon name="play" size={15} stroke={2} />{t('printers.resume')}</Button>
       {:else}
         <Button kind="gray" size="sm" busy={busy === 'pause'} onclick={() => action('pause')}><Icon name="pause" size={15} stroke={2.2} />{t('printers.pause')}</Button>
@@ -448,6 +464,31 @@
   }
   .stage.err {
     color: var(--danger);
+  }
+  .refill {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+    margin-top: 8px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    font-size: 14px;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+  .refill :global(svg) {
+    flex: none;
+    margin-top: 1px;
+    color: var(--accent);
+  }
+  .refill.done {
+    padding: 0;
+    background: none;
+    color: var(--text-2);
+  }
+  .refill.done :global(svg) {
+    color: var(--text-2);
   }
   .bar {
     margin-top: 10px;

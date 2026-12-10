@@ -11,14 +11,14 @@
   import { pushSupport, pushStatus, enablePush, disablePush, savePrefs } from '../../lib/push.js';
   import { session } from '../../lib/session.svelte.js';
 
-  const KINDS = ['finished', 'problem', 'paused'];
+  const KINDS = ['finished', 'problem', 'paused', 'refill'];
   // The Android app gets the messages itself (PrintWatch, /api/push/notices), not by Web Push
   const androidApp = navigator.userAgent.includes('Plateful-Android/');
   const support = androidApp ? 'android' : pushSupport();
   let on = $state(false);
   let loaded = $state(false);
   let busy = $state(false);
-  let prefs = $state({ finished: true, problem: true, paused: true, queue: true });
+  let prefs = $state({ finished: true, problem: true, paused: true, queue: true, refill: true });
 
   if (support === 'ok') {
     pushStatus()

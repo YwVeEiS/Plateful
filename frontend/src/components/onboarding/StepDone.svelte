@@ -21,7 +21,7 @@
   async function turnOn() {
     busy = true;
     try {
-      await enablePush({ finished: true, problem: true, paused: true, queue: true });
+      await enablePush({ finished: true, problem: true, paused: true, queue: true, refill: true });
       pushOn = true;
     } catch (e) {
       toast(errorText(e), { kind: 'error' });
