@@ -63,6 +63,9 @@ are in [apps/android/README.md](apps/android/README.md).
   Bambu Lab P1S and X1C. Every printer the slicer has a profile for can be picked as the model, one entry per nozzle
   size, and you can import your own printer profiles from Orca. Plateful finds printers on your network. You get the live camera, temperatures, fans, speed, filament load/unload, jog controls, console, macros
   and timelapses.
+- **Timelapse gallery:** after each print Plateful copies its timelapse from the printer to the server and links it
+  to the print (More → Timelapses). Star a video to keep it forever; the others are deleted after 90 days or when
+  the gallery grows beyond 20 GB. Bambu P1/A1 videos are converted to MP4 with ffmpeg.
 - **Queue and multiple plates:** each printer has its own queue. Multi-plate 3MF projects are sliced in one go and
   printed one after another. Before the next print starts, Plateful asks "Is the plate clear?".
 - **Edit in 3D:** move, rotate, lay on face, scale, arrange, center, fill the plate with copies and cut. You can add
@@ -380,7 +383,7 @@ Database migrations run automatically on start. Open apps notice the new version
 - uploaded models, slices and timelapses,
 - daily database backups in `backups/`.
 
-Old slice results are removed after 48 hours unless a queued job still needs them. Include the folder in your own
+Timelapse copies of the gallery are in `timelapses/archive/`. Old slice results are removed after 48 hours unless a queued job still needs them. Include the folder in your own
 backups.
 
 ## Architecture

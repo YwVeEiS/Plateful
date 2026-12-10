@@ -97,6 +97,15 @@ const answers = {
   '/printers/1': printer(1, 'printing'),
   '/printers/1/macros': { macros: [{ name: LONG }] },
   '/printers/1/timelapses': { timelapses: [{ name: `${LONG}.mp4`, size: 1e6, modified: 1, thumb: null }] },
+  '/timelapses': {
+    timelapses: [1, 2].map((id) => ({
+      id, printer_id: 1, printer_name: LONG, job_id: id, name: id === 1 ? LONG : '', remote_name: `${LONG}.mp4`,
+      size: 2e7, seconds: 3725, favorite: id === 1, recorded_at: '2026-12-01 10:00:00', created_at: '2026-12-01 11:00:00',
+      video_url: `/api/timelapses/${id}/video`, thumb_url: null,
+    })),
+    printers: [{ id: 1, name: LONG }, { id: 2, name: LONG }],
+    keep_days: 90, max_gb: 20,
+  },
   '/printers/1/objects': { objects: [{ id: '1', name: LONG }] },
   '/jobs': { jobs: [job(1, 'printing'), job(2, 'queued', 1), job(3, 'queued', 2), job(4, 'failed')] },
   '/files': { files: [file(1), file(2), file(3)] },

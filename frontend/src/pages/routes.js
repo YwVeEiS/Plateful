@@ -24,6 +24,7 @@ import Users from './more/Users.svelte';
 import Instance from './more/Instance.svelte';
 import About from './more/About.svelte';
 import Onboarding from '../components/onboarding/Onboarding.svelte';
+import Gallery from './Gallery.svelte';
 
 /** Groups on the More page, in this order (header: locale key, none = without header). */
 export const moreGroups = [
@@ -48,6 +49,7 @@ export const routes = [
   { path: '/more/accounts', component: Accounts, more: { group: 'you', order: 40, icon: 'link', tint: '#00ae42', label: 'more.accounts' } },
   { path: '/more/spools', component: Spools, more: { group: 'workshop', order: 20, icon: 'spool', tint: '#ff9500', label: 'more.spools' } },
   { path: '/more/stats', component: Stats, more: { group: 'workshop', order: 30, icon: 'gauge', tint: '#af52de', label: 'more.stats' } },
+  { path: '/more/timelapses', component: Gallery, key: (p, q) => q.job || '', more: { group: 'workshop', order: 35, icon: 'camera', tint: '#ff2d55', label: 'more.timelapses' } },
   { path: '/more/profiles', component: Profiles, more: { group: 'workshop', order: 40, icon: 'sliders', tint: '#34c759', label: 'more.profiles' } },
   { path: '/more/profiles/:id', component: ProfileEdit, props: (p) => ({ profileId: Number(p.id) }), key: (p) => p.id },
   { path: '/more/users', component: Users, role: 'admin', more: { group: 'admin', order: 10, icon: 'people', tint: '#007aff', label: 'more.users' } },

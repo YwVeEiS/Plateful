@@ -350,6 +350,8 @@ APP_DEFAULTS: dict[str, Any] = {
     "detect_url": os.environ.get("DETECT_URL", "").strip(),  # Obico ML API, empty = no failure detection
     "detect_token": "",
     "detect_base": "",  # Plateful's address for the ML API, empty = automatic
+    "timelapse_keep_days": 90,  # gallery: copies that are not favorites are deleted after this many days …
+    "timelapse_max_gb": 20,  # … or, oldest first, when all copies together are bigger
 }
 SECRET_SETTINGS = ("detect_token",)
 
