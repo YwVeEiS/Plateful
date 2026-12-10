@@ -3,6 +3,9 @@
 Based on the jobs (`jobs`) and the usage per tool (`spool_usage`, see spools.py).
 For older jobs without usage rows the statistics use the grams from the slicer and the
 default price. Only what was really printed counts (`started_at` set).
+
+Electricity is estimated for display and not stored: kWh = power of the printer (`settings.power_w`, otherwise
+the default of its model, see catalog.POWER_W) × print time. Changing price or watts changes old values too.
 """
 from __future__ import annotations
 
@@ -43,7 +46,7 @@ def _period(days: int) -> tuple[str, list]:
 
 def _job_rows(conn: sqlite3.Connection, where: str, args: list, limit: int | None = None) -> list[dict]:
     q = ("SELECT j.id, j.name, j.status, j.printer_id, j.user_id, j.started_at, j.finished_at, j.slice_id, j.error, "
-         "s.file_id, s.result, p.name AS printer, COALESCE(NULLIF(u.display_name, ''), u.username) AS user, f.deleted_at AS file_deleted, "
+         "s.file_id, s.result, p.name AS printer, p.model AS printer_model, p.settings AS printer_settings, COALESCE(NULLIF(u.display_name, ''), u.username) AS user, f.deleted_at AS file_deleted, "
          "(julianday(j.finished_at) - julianday(j.started_at)) * 86400 AS seconds "
          "FROM jobs j JOIN slices s ON s.id = j.slice_id "
          "LEFT JOIN printers p ON p.id = j.printer_id LEFT JOIN users u ON u.id = j.user_id "
@@ -82,7 +85,28 @@ def _fallback_usage(j: dict, per_kg: float) -> list[dict]:
     return out
 
 
-def _public(j: dict, usage: list[dict]) -> dict:
+def power_w(model_id: str | None, settings: dict | str | None) -> int:
+    """Power while printing: own value of the printer, otherwise the default of its model."""
+    from .engine import catalog
+
+    if isinstance(settings, str):
+        try:
+            settings = json.loads(settings)
+        except ValueError:
+            settings = None
+    own = (settings or {}).get("power_w") if isinstance(settings, dict) else None
+    if isinstance(own, (int, float)) and own > 0:
+        return int(own)
+    return catalog.power_watts(model_id)
+
+
+def energy(watts: float, seconds: float | None, per_kwh: float) -> tuple[float, float]:
+    """(kWh, cost) for a print of `seconds` at `watts`."""
+    kwh = (watts or 0) * max(0.0, float(seconds or 0)) / 3600 / 1000
+    return kwh, kwh * (per_kwh or 0)
+
+
+def _public(j: dict, usage: list[dict], watts: float = 0, per_kwh: float = 0) -> dict:
     thumb = None
     if (thumbs_dir() / f"{j['id']}.png").exists():
         thumb = f"/api/history/{j['id']}/thumb.png"
@@ -91,6 +115,9 @@ def _public(j: dict, usage: list[dict]) -> dict:
     elif j["file_id"] and not j["file_deleted"]:
         thumb = f"/api/files/{j['file_id']}/thumb.png"
     res = json.loads(j["result"] or "{}")
+    seconds = j["seconds"] if j["seconds"] and j["seconds"] > 0 else 0
+    kwh, e_cost = energy(watts, seconds, per_kwh)
+    cost = round(sum(u["cost"] or 0 for u in usage), 2)
     return {
         "id": j["id"], "name": j["name"], "status": j["status"], "printer_id": j["printer_id"],
         "printer": j["printer"], "user": j["user"], "started_at": j["started_at"], "finished_at": j["finished_at"],
@@ -98,7 +125,9 @@ def _public(j: dict, usage: list[dict]) -> dict:
         "planned_seconds": res.get("seconds"), "file_id": None if j["file_deleted"] else j["file_id"],
         "slice_id": j["slice_id"],
         "grams": round(sum(u["grams"] or 0 for u in usage), 1),
-        "cost": round(sum(u["cost"] or 0 for u in usage), 2),
+        "cost": cost,   # filament
+        "energy_kwh": round(kwh, 3), "energy_cost": round(e_cost, 2), "power_w": watts,
+        "cost_total": round(cost + e_cost, 2),
         "estimated": any(u.get("estimated") for u in usage),
         "filaments": [{"material": u["material"], "color": u["color"], "grams": u["grams"], "cost": u["cost"],
                        "spool_id": u["spool_id"]} for u in usage],
@@ -108,10 +137,19 @@ def _public(j: dict, usage: list[dict]) -> dict:
 
 
 def _collect(conn, where: str, args: list, limit: int | None = None) -> list[dict]:
-    per_kg = get_app_settings(conn).get("price_per_kg") or 0
+    settings = get_app_settings(conn)
+    per_kg = settings.get("price_per_kg") or 0
+    per_kwh = settings.get("price_per_kwh") or 0
     jobs = _job_rows(conn, where, args, limit)
     usage = _usage(conn, [j["id"] for j in jobs])
-    return [_public(j, usage.get(j["id"]) or _fallback_usage(j, per_kg)) for j in jobs]
+    watts: dict = {}
+    out = []
+    for j in jobs:
+        key = (j["printer_model"], j["printer_settings"])
+        if key not in watts:
+            watts[key] = power_w(*key)
+        out.append(_public(j, usage.get(j["id"]) or _fallback_usage(j, per_kg), watts[key], per_kwh))
+    return out
 
 
 @router.get("/history")
@@ -151,7 +189,7 @@ def stats(days: int = 30, printer_id: int | None = None, user: dict = Depends(cu
         args.append(printer_id)
     items = _collect(conn, where, args)
     totals = {"prints": len(items), "done": 0, "failed": 0, "cancelled": 0, "seconds": 0, "grams": 0.0,
-              "cost": 0.0}
+              "cost": 0.0, "energy_kwh": 0.0, "energy_cost": 0.0, "cost_total": 0.0}
     printers: dict[int, dict] = {}
     materials: dict[str, dict] = {}
     months: dict[str, dict] = {}
@@ -162,13 +200,18 @@ def stats(days: int = 30, printer_id: int | None = None, user: dict = Depends(cu
         totals["grams"] += it["grams"]
         totals["cost"] += it["cost"]
         p = printers.setdefault(it["printer_id"], {"printer_id": it["printer_id"], "name": it["printer"],
-                                                   "prints": 0, "done": 0, "seconds": 0, "grams": 0.0,
-                                                   "cost": 0.0})
+                                                   "prints": 0, "done": 0, "failed": 0, "seconds": 0,
+                                                   "grams": 0.0, "cost": 0.0, "energy_kwh": 0.0,
+                                                   "energy_cost": 0.0, "cost_total": 0.0,
+                                                   "power_w": it["power_w"]})
         p["prints"] += 1
         p["done"] += it["status"] == "done"
+        p["failed"] += it["status"] == "failed"
         p["seconds"] += it["seconds"] or 0
         p["grams"] += it["grams"]
         p["cost"] += it["cost"]
+        totals["energy_kwh"] += it["energy_kwh"]
+        p["energy_kwh"] += it["energy_kwh"]
         for f in it["filaments"]:
             key = (f["material"] or "?").upper()
             m = materials.setdefault(key, {"material": key, "grams": 0.0, "cost": 0.0, "colors": {}})
@@ -179,16 +222,27 @@ def stats(days: int = 30, printer_id: int | None = None, user: dict = Depends(cu
                 m["colors"][c] = m["colors"].get(c, 0) + (f["grams"] or 0)
         mon = (it["finished_at"] or "")[:7]
         if mon:
-            mm = months.setdefault(mon, {"month": mon, "prints": 0, "grams": 0.0, "cost": 0.0, "seconds": 0})
+            mm = months.setdefault(mon, {"month": mon, "prints": 0, "grams": 0.0, "cost": 0.0, "seconds": 0,
+                                         "energy_kwh": 0.0, "energy_cost": 0.0, "cost_total": 0.0})
             mm["prints"] += 1
             mm["grams"] += it["grams"]
             mm["cost"] += it["cost"]
+            mm["energy_kwh"] += it["energy_kwh"]
             mm["seconds"] += it["seconds"] or 0
         t = top.setdefault(it["name"], {"name": it["name"], "prints": 0, "file_id": it["file_id"]})
         t["prints"] += 1
 
     def rnd(d: dict) -> dict:
-        return {k: (round(v, 2) if isinstance(v, float) else v) for k, v in d.items()}
+        return {k: (round(v, 3 if k in ("energy_kwh", "success_rate") else 2) if isinstance(v, float) else v) for k, v in d.items()}
+
+    per_kwh = get_app_settings(conn).get("price_per_kwh") or 0
+    for d in [totals, *printers.values(), *months.values()]:
+        d["energy_cost"] = d["energy_kwh"] * per_kwh
+        d["cost_total"] = d["cost"] + d["energy_cost"]
+    for p in printers.values():
+        p_ended = p["done"] + p["failed"]
+        p["success_rate"] = round(p["done"] / p_ended, 3) if p_ended else None
+        p["cost_avg"] = p["cost_total"] / p["prints"] if p["prints"] else None
 
     ended = totals["done"] + totals["failed"]
     mats = sorted(materials.values(), key=lambda m: -m["grams"])
@@ -197,6 +251,7 @@ def stats(days: int = 30, printer_id: int | None = None, user: dict = Depends(cu
                        for c, g in sorted(m["colors"].items(), key=lambda x: -x[1])[:6]]
     return {
         "days": days, "currency": get_app_settings(conn).get("currency") or "EUR",
+        "price_per_kwh": per_kwh,
         "totals": rnd(totals) | {"success_rate": round(totals["done"] / ended, 3) if ended else None},
         "printers": [rnd(p) for p in sorted(printers.values(), key=lambda p: -p["prints"])],
         "materials": [rnd(m) for m in mats],
@@ -257,5 +312,11 @@ async def estimate(conn, s: dict) -> dict:
     # only a warning: the print still starts, printers pause on their own when a spool runs out
     short = [{"spool_id": k, "need": round(v, 1), "left": round(left[k], 1), "missing": round(v - left[k], 1),
               "slot": slot[k]} for k, v in need.items() if v > left[k]]
+    # electricity: planned print time × power of the printer
+    prow = row(conn.execute("SELECT model, settings FROM printers WHERE id = ?", (s["printer_id"],))) \
+        if s.get("printer_id") else None
+    watts = power_w(prow["model"], prow["settings"]) if prow else power_w(None, None)
+    kwh, e_cost = energy(watts, res.get("seconds"), settings.get("price_per_kwh") or 0)
     return {"cost": round(total, 2), "currency": settings.get("currency") or "EUR", "filaments": parts,
-            "short": short}
+            "short": short, "energy_kwh": round(kwh, 3), "energy_cost": round(e_cost, 2), "power_w": watts,
+            "cost_total": round(total + e_cost, 2)}

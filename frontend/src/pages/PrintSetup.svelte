@@ -977,7 +977,9 @@
                 <span class="k">{t('print.layers', { n: result.layers ?? '–' })}</span>
               </div>
             </div>
-            {#if cost?.cost}
+            {#if cost?.cost && cost.energy_cost}
+              <p class="cost">{t('print.cost_total', { total: money(cost.cost_total, cost.currency), filament: money(cost.cost, cost.currency), power: money(cost.energy_cost, cost.currency) })}</p>
+            {:else if cost?.cost}
               <p class="cost">{t('print.cost', { cost: money(cost.cost, cost.currency) })}</p>
             {/if}
             {#if slice?.params?.device}

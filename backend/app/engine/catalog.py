@@ -87,6 +87,29 @@ BAMBU_MODEL_CODES = {
     "N2S": "orca:Bambu Lab A1 0.4 nozzle",
 }
 
+# Average power draw while printing PLA in watts (estimates, for the electricity cost in the statistics).
+# Per printer the value can be changed in its settings (`settings.power_w`).
+POWER_W = {"snapmaker_u1": 130, "bambu_p1s": 110, "bambu_x1c": 120}
+# Other models by words in their name: first match wins
+POWER_W_BY_NAME = (("p1s", 110), ("p1p", 110), ("x1", 120), ("u1", 130), ("mk4", 90), ("core one", 90))
+POWER_W_DEFAULT = 120
+
+
+def power_watts(model_id: str | None) -> int:
+    """Default power while printing for a model (see POWER_W)."""
+    if model_id in POWER_W:
+        return POWER_W[model_id]
+    try:
+        m = model(model_id)
+        name = f"{m.get('label') or ''} {m.get('machine') or ''}".lower()
+    except (KeyError, ProfileError, TypeError):
+        name = str(model_id or "").lower()
+    for word, w in POWER_W_BY_NAME:
+        if word in name:
+            return w
+    return POWER_W_DEFAULT
+
+
 QUALITIES = ("fast", "standard", "fine")
 SUPPORTS = ("off", "auto", "everywhere")
 ADHESION = ("auto", "on", "off")
