@@ -187,6 +187,22 @@ for (const size of WIDTHS) {
       await expectFits(page, 'toast');
     });
 
+    test('library: filter chips and model history', async ({ page }) => {
+      const errors = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      await mockApi(page);
+      await page.goto('/#/library');
+      await page.locator('.chip').nth(3).click();
+      await page.locator('button.star').first().click();
+      await expectFits(page, 'library chips');
+      await page.locator('button.more').first().click();
+      await page.locator('dialog[open] button:has-text("Verlauf")').click();
+      await page.locator('dialog[open] .item').first().waitFor();
+      await page.waitForTimeout(400);
+      await expectFits(page, 'model history');
+      expect(errors, 'JS errors').toEqual([]);
+    });
+
     for (const path of ['/printer/1', '/print/1', '/more/profiles/1']) {
       test(`bar title ${path} does not run under the buttons`, async ({ page }) => {
         await mockApi(page);

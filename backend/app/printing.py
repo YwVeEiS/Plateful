@@ -27,7 +27,7 @@ from pydantic import BaseModel, Field
 
 from . import config, db, push, spools, stats, userprofiles
 from .auth import current_user
-from .db import get_db, row, rows, transaction
+from .db import get_app_settings, get_db, row, rows, transaction
 from .engine import catalog, device, files3d, layers, nozzle, objects, scene, slicer
 from .live import hub
 from .printers.base import BUSY, PrinterError
@@ -53,7 +53,8 @@ def file_dir(file_id: int) -> Path:
 
 def public_file(r: dict) -> dict:
     return {"id": r["id"], "name": r["name"], "ext": r["ext"], "size": r["size"],
-            "analysis": json.loads(r["analysis"] or "{}"), "created_at": r["created_at"]}
+            "analysis": json.loads(r["analysis"] or "{}"), "created_at": r["created_at"],
+            "favorite": bool(r.get("favorite"))}
 
 
 def _get_file(conn, file_id: int, user: dict) -> dict:
@@ -167,16 +168,34 @@ def _like(q: str) -> str:
     return "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
 
+# jobs that count as "printed" (as for last_printed above)
+_PRINTED = ("EXISTS (SELECT 1 FROM jobs j JOIN slices s ON s.id = j.slice_id "
+            "WHERE s.file_id = f.id AND j.status IN ('printing', 'done'))")
+_LIBRARY_FILTER = {
+    "all": "",
+    "favorites": " AND f.favorite = 1",
+    "printed": f" AND {_PRINTED}",
+    "never": f" AND NOT {_PRINTED}",
+}
+# search also in the earlier prints: printer name and the materials of the slice result
+_SEARCH = """ AND (f.name LIKE ? ESCAPE '\\' OR EXISTS (
+  SELECT 1 FROM jobs j JOIN slices s ON s.id = j.slice_id LEFT JOIN printers p ON p.id = j.printer_id
+  WHERE s.file_id = f.id AND (p.name LIKE ? ESCAPE '\\' OR EXISTS (
+    SELECT 1 FROM json_each(CASE WHEN json_valid(s.result) THEN s.result ELSE '{}' END, '$.filament_types') m
+    WHERE m.value LIKE ? ESCAPE '\\'))))"""
+
+
 @router.get("/files")
 def list_files(q: str = "", sort: Literal["recent", "added", "name", "printed"] = "recent",
+               filter: Literal["all", "favorites", "printed", "never"] = "all",
                limit: int = Query(default=200, ge=1, le=1000), user: dict = Depends(current_user),
                conn: sqlite3.Connection = Depends(get_db)):
-    sql = _LIBRARY_SQL
+    sql = _LIBRARY_SQL + _LIBRARY_FILTER[filter]
     args: list = [user["id"]]
     q = q.strip()[:100]
     if q:
-        sql += " AND f.name LIKE ? ESCAPE '\\'"
-        args.append(_like(q))
+        sql += _SEARCH
+        args += [_like(q)] * 3
     sql += f" ORDER BY {_LIBRARY_SORT[sort]} LIMIT ?"
     args.append(limit)
     out = []
@@ -225,24 +244,59 @@ def get_file_thumb(file_id: int, user: dict = Depends(current_user), conn: sqlit
     raise HTTPException(404, {"code": "no_thumbnail"})
 
 
-class FileRename(BaseModel):
-    name: str = Field(min_length=1, max_length=200)
+class FilePatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    favorite: bool | None = None
 
 
 @router.patch("/files/{file_id}")
-def rename_file(file_id: int, body: FileRename, user: dict = Depends(current_user),
-                conn: sqlite3.Connection = Depends(get_db)):
-    """Rename; the extension stays (it determines how the file is read)."""
+def patch_file(file_id: int, body: FilePatch, user: dict = Depends(current_user),
+               conn: sqlite3.Connection = Depends(get_db)):
+    """Rename (the extension stays, it determines how the file is read) and/or mark as favourite."""
     r = _get_file(conn, file_id, user)
-    stem = Path(body.name.strip().replace("/", "-").replace("\\", "-")).name
-    if stem.lower().endswith(r["ext"]):
-        stem = stem[: -len(r["ext"])]
-    stem = stem.strip()
-    if not stem:
-        raise HTTPException(400, {"code": "name_invalid"})
-    name = stem[: 200 - len(r["ext"])] + r["ext"]
-    conn.execute("UPDATE files SET name = ? WHERE id = ?", (name, file_id))
+    if body.name is not None:
+        stem = Path(body.name.strip().replace("/", "-").replace("\\", "-")).name
+        if stem.lower().endswith(r["ext"]):
+            stem = stem[: -len(r["ext"])]
+        stem = stem.strip()
+        if not stem:
+            raise HTTPException(400, {"code": "name_invalid"})
+        name = stem[: 200 - len(r["ext"])] + r["ext"]
+        conn.execute("UPDATE files SET name = ? WHERE id = ?", (name, file_id))
+    if body.favorite is not None:
+        conn.execute("UPDATE files SET favorite = ? WHERE id = ?", (int(body.favorite), file_id))
     return public_file(row(conn.execute("SELECT * FROM files WHERE id = ?", (file_id,))))
+
+
+def _compact_settings(params: dict) -> dict:
+    """What the history shows of a slice's settings (kept in the database, the slice folder may be gone)."""
+    basic = params.get("basic") or {}
+    profiles = params.get("profiles") or {}
+    system = params.get("system_profiles") or {}
+    proc = (profiles.get("process") or {}).get("name") if isinstance(profiles.get("process"), dict) else None
+    return {"quality": basic.get("quality"), "supports": basic.get("supports"), "adhesion": basic.get("adhesion"),
+            "strength": basic.get("strength"), "plate_type": params.get("plate_type"),
+            "process": proc or system.get("process"), "advanced": len(params.get("advanced") or {}),
+            "edited": bool(params.get("edit") or params.get("painted"))}
+
+
+@router.get("/files/{file_id}/prints")
+def file_prints(file_id: int, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
+    """Every print of a model, newest first: as in the history (printer, time, grams, cost, result, image)
+    plus the settings it was sliced with and whether the same G-code can go out again."""
+    r = _get_file(conn, file_id, user)
+    items = stats._collect(conn, " AND s.file_id = ?", [r["id"]], 200)
+    sids = list({it["slice_id"] for it in items})
+    slices = {s["id"]: s for s in rows(conn.execute(
+        f"SELECT id, status, params, result FROM slices WHERE id IN ({','.join('?' * len(sids))})", sids))} if sids else {}
+    for it in items:
+        s = slices.get(it["slice_id"]) or {}
+        params = json.loads(s.get("params") or "{}")
+        result = json.loads(s.get("result") or "{}")
+        out = config.SLICES_DIR / str(it["slice_id"]) / (result.get("output") or "")
+        it["settings"] = _compact_settings(params)
+        it["slice_ready"] = bool(s.get("status") == "done" and result.get("output") and out.is_file())
+    return {"items": items, "currency": get_app_settings(conn).get("currency") or "EUR"}
 
 
 @router.delete("/files/{file_id}")
