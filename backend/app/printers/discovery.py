@@ -4,6 +4,8 @@
   Plateful listens for a few seconds and also sends an M-SEARCH request.
 - Klipper/Moonraker: quick test on port 7125 in the own /24 network.
 - Prusa (PrusaLink): quick test on port 80 in the own /24 network, only hits with a clear PrusaLink sign.
+- mDNS (mdns.py): Moonraker with [zeroconf] and PrusaLink announce themselves, also outside the own /24.
+Hits found more than once (same host) are merged; `via` says how a printer was found first (ssdp|mdns|scan).
 Only works with host networking (no broadcasts arrive in the Docker bridge network).
 """
 from __future__ import annotations
@@ -14,7 +16,7 @@ import socket
 import time
 
 from ..engine.catalog import BAMBU_MODEL_CODES
-from . import moonraker, prusalink
+from . import mdns, moonraker, prusalink
 
 SSDP_PORT = 2021
 MSEARCH = ("M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1990\r\nMAN: \"ssdp:discover\"\r\n"
@@ -122,6 +124,30 @@ async def prusa_scan() -> list[dict]:
     return await _scan(80, probe)
 
 
+def merge(ssdp: list[dict], mdns_hits: list[dict], scan: list[dict]) -> list[dict]:
+    """One entry per host, sorted by host. The first source wins (SSDP knows most, then mDNS, then the scan);
+    fields the winner lacks (model, serial) are taken from the others."""
+    out: dict[str, dict] = {}
+    for via, hits in (("ssdp", ssdp), ("mdns", mdns_hits), ("scan", scan)):
+        for h in hits:
+            key = h["host"]
+            if key not in out:
+                out[key] = {**h, "via": via}
+                continue
+            have = out[key]
+            for k, v in h.items():
+                if have.get(k) is None and v is not None:
+                    have[k] = v
+    return sorted(out.values(), key=lambda d: ipaddress_key(d["host"]))
+
+
+def ipaddress_key(host: str):
+    try:
+        return (0, int(ipaddress.ip_address(host)), "")
+    except ValueError:
+        return (1, 0, host)
+
+
 async def discover() -> list[dict]:
-    bambu, klipper, prusa = await asyncio.gather(bambu_ssdp(), moonraker_scan(), prusa_scan())
-    return sorted(bambu + klipper + prusa, key=lambda d: d["host"])
+    bambu, via_mdns, klipper, prusa = await asyncio.gather(bambu_ssdp(), mdns.discover(), moonraker_scan(), prusa_scan())
+    return merge(bambu, via_mdns, klipper + prusa)

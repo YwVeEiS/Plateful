@@ -128,8 +128,41 @@ const answers = {
       id: String(id), url: `https://example.invalid/${id}`, title: LONG, author: LONG, cover: null, likes: 1234, downloads: 98765,
     })),
   },
+  '/onboarding': onboarding('check'),
+  '/slices/77': { id: 77, status: 'done', result: { seconds: 900, grams_total: 4.2 } },
   '/files/1/scene': { bed: null, origin: [0, 0], plates: 1, items: [{ index: 0, m: null, name: LONG }], item_count: 1 },
 };
+
+/** Setup assistant (GET /onboarding) at a step, with printer 1 (long names, four slots). */
+export function onboarding(step = 'check') {
+  return {
+    step: { step, printer_id: 1, done: step === 'done' },
+    printers: [{ id: 1, name: SHORT_LONG, model: 'snapmaker_u1', protocol: 'moonraker', host: 'printer.invalid', serial: null }],
+    samples: [{ id: 'orca-cube', title: LONG }],
+    sample: 'orca-cube',
+    push: true,
+    detect_configured: true,
+  };
+}
+
+/** POST answers the assistant needs: search hits with long names, test model, finished slice. */
+export function onboardingPost(path) {
+  if (path === '/printers/discover') {
+    return {
+      found: [
+        { protocol: 'bambu', host: 'bambu.invalid', serial: LONG.slice(0, 40), name: SHORT_LONG, model: 'bambu_p1s',
+          model_code: 'C11', lan_mode: false, port: null, via: 'ssdp', known: false },
+        { protocol: 'moonraker', host: 'printer.invalid', serial: null, name: SHORT_LONG, model: 'snapmaker_u1',
+          port: 7125, via: 'scan', known: true },
+        { protocol: 'prusalink', host: `${LONG}.invalid`, serial: null, name: SHORT_LONG, model: null, port: null,
+          via: 'mdns', known: false },
+      ],
+    };
+  }
+  if (/^\/samples\//.test(path)) return { ...file(1), analysis: analysis(1) };
+  if (path === '/slices') return { id: 77, status: 'done', result: { seconds: 900, grams_total: 4.2 } };
+  return {};
+}
 
 /** Answer for a path (unknown paths get an empty object and are noted in `missing`). */
 export function answer(path, missing) {

@@ -1,5 +1,6 @@
 <script>
   // Setup wizard on the very first start: welcome → language → account → appearance → done.
+  // "Set up a printer" continues in the setup assistant (components/onboarding/, #/setup).
   import AuthShell from '../components/AuthShell.svelte';
   import Button from '../components/Button.svelte';
   import Field from '../components/Field.svelte';
@@ -10,6 +11,7 @@
   import { post } from '../lib/api.js';
   import { t, errorText, setLanguage, detect } from '../lib/i18n.svelte.js';
   import { session, setUser, applyLook } from '../lib/session.svelte.js';
+  import { go } from '../lib/router.svelte.js';
 
   const TOTAL = 3;
   let step = $state(0); // 0 welcome, 1 language, 2 account, 3 appearance, 4 done
@@ -107,7 +109,8 @@
   </AuthShell>
 {:else}
   <AuthShell title={t('setup.done_title')} text={t('setup.done_text')}>
-    <Button size="lg" full onclick={() => setUser(doneUser)}>{t('setup.open')}</Button>
+    <Button size="lg" full onclick={() => { go('/setup', { replace: true }); setUser(doneUser); }}>{t('setup.setup_printer')}</Button>
+    <div class="back"><Button kind="plain" onclick={() => setUser(doneUser)}>{t('setup.open')}</Button></div>
   </AuthShell>
 {/if}
 

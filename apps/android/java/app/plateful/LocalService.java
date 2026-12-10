@@ -10,18 +10,21 @@ import android.content.pm.ServiceInfo;
 import android.net.ConnectivityManager;
 import android.net.LinkProperties;
 import android.net.Network;
+import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.IBinder;
 
 /**
  * Foreground service while the local backend runs: notification "Plateful is running locally" with "Stop".
  * Without it Android soon kills the backend process when the app is in the background (running prints, timelapses).
- * It also keeps the DNS servers for the backend up to date (LocalServer.writeResolv).
+ * It also keeps the DNS servers for the backend up to date (LocalServer.writeResolv) and holds a multicast lock:
+ * without it Android drops SSDP/mDNS answers, and the printer search finds no Bambu printers and nothing via mDNS.
  */
 public class LocalService extends Service {
     static final String STOP = "app.plateful.STOP";
     private static final String CHANNEL = "local";
     private ConnectivityManager.NetworkCallback net;
+    private WifiManager.MulticastLock multicast;
 
     @Override
     public void onCreate() {
@@ -39,6 +42,12 @@ public class LocalService extends Service {
             }
         };
         if (cm != null) cm.registerDefaultNetworkCallback(net);
+        WifiManager wifi = getApplicationContext().getSystemService(WifiManager.class);
+        if (wifi != null) {
+            multicast = wifi.createMulticastLock("plateful-discovery");
+            multicast.setReferenceCounted(false);
+            multicast.acquire();
+        }
     }
 
     @Override
@@ -77,6 +86,7 @@ public class LocalService extends Service {
     public void onDestroy() {
         ConnectivityManager cm = getSystemService(ConnectivityManager.class);
         if (cm != null && net != null) cm.unregisterNetworkCallback(net);
+        if (multicast != null && multicast.isHeld()) multicast.release();
         LocalServer.stop();
         super.onDestroy();
     }

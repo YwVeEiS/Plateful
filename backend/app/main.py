@@ -7,7 +7,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, admin, auth, backup, config, current_version, db, importer, live, printing, push, requirements_ok, samples, spools, stats, timelapse, tokens, detect, userprofiles
+from . import __version__, admin, auth, backup, config, current_version, db, importer, live, onboarding, printing, push, requirements_ok, samples, spools, stats, timelapse, tokens, detect, userprofiles
 from .cameras import relay
 from .engine import device, slicer
 from .printers import api as printers_api
@@ -95,6 +95,7 @@ app.include_router(push.router)
 app.include_router(device.router)
 app.include_router(userprofiles.router)
 app.include_router(samples.router)
+app.include_router(onboarding.router)
 manager.listeners.append(push.on_printer_change)
 
 
