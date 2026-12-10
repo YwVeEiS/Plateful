@@ -71,6 +71,7 @@
   let viewerSettled = $state(false);
   let view = $state('model'); // model | layers
   let editing = $state(false); // editing in 3D
+  let editFull = $state(''); // full EditPanel open (its start tab); '' = only the quick bar
   let edit = $state(null); // [{src, m}] or null (unchanged)
   let extraEdits = $state([]); // many copies: edit per further plate (only applies with edit)
   let editInfo = $state({});
@@ -904,7 +905,7 @@
               </button>
             {/if}
             {#if canEdit && view === 'model' && !morePlates.length}
-              <button type="button" class="editbtn" class:mod={!!edit || !!partsKey} onclick={() => (editing = true)}>
+              <button type="button" class="editbtn" class:mod={!!edit || !!partsKey} onclick={() => { editFull = 'rotate'; editing = true; }}>
                 <Icon name="cube" size={16} stroke={2} />{edit || partsKey ? t('edit.edited') : t('edit.start')}
               </button>
             {/if}
@@ -920,7 +921,10 @@
         <ModelView
           bind:this={viewer}
           sceneUrl={`/api/files/${fileId}/scene?plate=${plate}`}
-          {editing}
+          bind:editing
+          bind:editFull
+          quick={canEdit && view === 'model' && !morePlates.length}
+          multiPlate={file.ext === '.3mf' && plates.length > 1}
           {edit}
           onedit={onEdit}
           {painting}
@@ -948,8 +952,8 @@
         {#if painting}
           <PaintPanel {viewer} {tools} baseTool={mapping[0] ?? null} {colorOf} canUndo={paintUndo} />
         {/if}
-        {#if editing}
-          <EditPanel {viewer} info={editInfo} outside={editOutside} changed={!!edit} plates={edit ? extraEdits.length + 1 : 1}
+        {#if editing && editFull}
+          <EditPanel start={editFull} {viewer} info={editInfo} outside={editOutside} changed={!!edit} plates={edit ? extraEdits.length + 1 : 1}
                      project={file.ext === '.3mf'} oncut={doCut} {cutting}
                      filaments={Math.min(16, Math.max(filaments.length, tools.length))} mixes={validMixes.length} />
         {/if}

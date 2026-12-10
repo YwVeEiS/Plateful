@@ -16,6 +16,16 @@ export function fromM12(THREE, a) {
   return new THREE.Matrix4().set(a[0], a[3], a[6], a[9], a[1], a[4], a[7], a[10], a[2], a[5], a[8], a[11], 0, 0, 0, 1);
 }
 
+/** Factor (≤ 1) that makes an object of size {w, d, h} fit on a square bed with `margin` mm free at the
+ *  sides; 1 when it already fits. `height` = build height (default: bed). Rounded down to 0.1 % so it
+ *  never lands just outside. */
+export function fitFactor({ w, d, h }, bed, margin = MARGIN, height = bed) {
+  const room = bed - 2 * margin;
+  if (!(room > 0) || !(w > 0) || !(d > 0) || !(h > 0)) return null;
+  const f = Math.min(room / w, room / d, height / h);
+  return f >= 1 ? 1 : Math.floor(f * 1000) / 1000;
+}
+
 import { payload, partGeometry, partMaterial, partsKey, maxExtruder, MAX_PARTS, MAX_RANGES } from './parts.js';
 
 export function createEditor(THREE, { root, bed, camera, dom, controls, sources, initial, accent, onchange }) {
@@ -188,11 +198,15 @@ export function createEditor(THREE, { root, bed, camera, dom, controls, sources,
     return { x0: b.min.x, x1: b.max.x, y0: b.min.y, y1: b.max.y };
   }
 
-  function emit() {
-    const outside = items.some((it) => {
+  function isOutside() {
+    return items.some((it) => {
       const b = box(it);
       return b.min.x < -0.01 || b.min.y < -0.01 || b.max.x > bed + 0.01 || b.max.y > bed + 0.01 || b.max.z > bed + 0.01;
     });
+  }
+
+  function emit() {
+    const outside = isOutside();
     if (selected >= items.length) selected = items.length - 1;
     updateHelper();
     const edit = items.map((it) => ({ src: it.src, m: toM12(it.obj.matrix) }));
@@ -397,6 +411,43 @@ export function createEditor(THREE, { root, bed, camera, dom, controls, sources,
       const f = Math.min(50, Math.max(0.01, mm / cur));
       around(it, new THREE.Matrix4().makeScale(k === 'x' ? f : 1, k === 'y' ? f : 1, k === 'z' ? f : 1));
       emit();
+    },
+    // shrink the chosen (or only) object until it fits on the bed, then centre it. Without a choice and with
+    // several objects: every object that is too big shrinks on its own, then all are arranged.
+    // Returns the factor of the chosen/only object (1 = already fitted), null if nothing to do.
+    fitToBed(margin = MARGIN) {
+      const one = items[selected] ?? (items.length === 1 ? items[0] : null);
+      const list = one ? [one] : items;
+      if (!list.length) return null;
+      const fs = list.map((it) => {
+        const b = box(it);
+        return fitFactor({ w: b.max.x - b.min.x, d: b.max.y - b.min.y, h: b.max.z - b.min.z }, bed, margin);
+      });
+      if (fs.some((f) => f == null)) return null;
+      const placedOk = one && (() => {
+        const b = box(one);
+        return b.min.x >= margin - 0.01 && b.min.y >= margin - 0.01 && b.max.x <= bed - margin + 0.01 && b.max.y <= bed - margin + 0.01;
+      })();
+      if (fs.every((f) => f === 1) && (one ? placedOk : !isOutside())) return 1;
+      remember();
+      list.forEach((it, k) => {
+        if (fs[k] < 1) around(it, new THREE.Matrix4().makeScale(fs[k], fs[k], fs[k]));
+      });
+      if (one) {
+        const b = box(one);
+        premul(one, new THREE.Matrix4().makeTranslation(bed / 2 - (b.min.x + b.max.x) / 2, bed / 2 - (b.min.y + b.max.y) / 2, 0));
+        emit();
+      } else {
+        api.arrange();
+        past.pop(); // arrange() remembered again: one undo step for the whole action
+      }
+      return one ? fs[0] : Math.min(...fs);
+    },
+    outside() {
+      return isOutside();
+    },
+    state() {
+      return { info: info(), outside: isOutside() };
     },
     moveTo(x, y) {
       const it = items[selected];

@@ -4,9 +4,9 @@
   import PartsPanel from './PartsPanel.svelte';
   import Icon from './Icon.svelte';
 
-  let { viewer, info = {}, outside = false, changed = false, plates = 1, project = false, oncut, cutting = false, filaments = 1, mixes = 0 } = $props();
+  let { start = 'rotate', viewer, info = {}, outside = false, changed = false, plates = 1, project = false, oncut, cutting = false, filaments = 1, mixes = 0 } = $props();
 
-  let tool = $state('rotate'); // rotate | size | place | copies | cut | parts
+  let tool = $state(start); // rotate | size | place | copies | cut | parts (start: tab "More …" came from)
   let cutZ = $state(null); // mm above the bottom
   let keepPart = $state('both'); // both | lower | upper
   const cutInfo = $derived(tool === 'cut' && info ? viewer?.act('cutTarget') : null);
