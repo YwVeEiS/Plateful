@@ -4,14 +4,61 @@
   import { onMount } from 'svelte';
   import { t } from '../lib/i18n.svelte.js';
   import { bedFront } from '../lib/bedFront.js';
+  import QuickEdit from './QuickEdit.svelte';
 
   // sceneUrl: objects of the plate (GET /api/files/{id}/scene); editing: edit in 3D (lib/editor.js),
   // edit: edit restored when loading; onedit({edit, outside, info}) reports changes.
   // painting: paint (lib/painter.js), paint: painting to restore, onpaint({paint, version, colors, canUndo}).
+  // quick: show the quick bar (components/QuickEdit.svelte) and the keyboard shortcuts; it switches `editing`
+  // on itself. editFull: start tab of the full EditPanel ('' = closed, shown by the page), set by "More …".
+  // multiPlate: project with several plates (only this one is printed after editing).
   let {
-    url, ext, bed = 256, colors = [], fallback = '', placeholder = '', sceneUrl = '', editing = false, edit = null,
-    painting = false, paint = null, onready, onfail, onedit, onpaint,
+    url, ext, bed = 256, colors = [], fallback = '', placeholder = '', sceneUrl = '', editing = $bindable(false), edit = null,
+    painting = false, paint = null, onready, onfail, onedit, onpaint, quick = false, editFull = $bindable(''), multiPlate = false,
   } = $props();
+
+  // state of the editor for the quick bar (the page gets the same events through onedit)
+  let hasEditor = $state(false);
+  let quickInfo = $state({});
+  let quickOutside = $state(false);
+  let quickSize = $state(null);
+  let quickChanged = $state(false);
+  let quickTool = $state(null);
+  let quickBar = $state();
+  const showQuick = $derived(quick && hasEditor && !painting && !(editing && editFull));
+  $effect(() => {
+    if (!editing) editFull = '';
+  });
+  function editorEvent(e) {
+    if (e.info) quickInfo = e.info;
+    if ('outside' in e) quickOutside = e.outside;
+    if ('edit' in e) quickChanged = !!e.edit;
+    const b = api?.editor?.bounds();
+    if (b && !b.isEmpty()) quickSize = { w: b.max.x - b.min.x, d: b.max.y - b.min.y, h: b.max.z - b.min.z };
+    onedit?.(e);
+  }
+
+  // keyboard (desktop): R rotate 90° on the plate, S size, L lay flat, Ctrl/Cmd+D copy, Del remove, Ctrl/Cmd+Z/Y
+  function onKey(e) {
+    if (!showQuick || e.altKey || e.defaultPrevented || !box?.offsetParent) return;
+    const el = e.target;
+    if (el?.closest?.('input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return;
+    const mod = e.ctrlKey || e.metaKey;
+    const k = e.key.toLowerCase();
+    const ed = api?.editor;
+    if (!ed) return;
+    let done = true;
+    if (mod && k === 'z') e.shiftKey ? ed.redo() : ed.undo();
+    else if (mod && k === 'y') ed.redo();
+    else if (mod && k === 'd') ed.duplicate(1);
+    else if (mod) done = false;
+    else if (k === 'r') ed.rotate('z', e.shiftKey ? -90 : 90);
+    else if (k === 's') quickTool !== 'size' && quickBar?.open('size');
+    else if (k === 'l') quickTool !== 'flat' && quickBar?.open('flat');
+    else if ((k === 'delete' || k === 'backspace') && editing) ed.remove();
+    else done = false;
+    if (done) e.preventDefault();
+  }
 
   let box = $state();
   let failed = $state(false);
@@ -291,9 +338,18 @@
       editor = createEditor(THREE, {
         root, bed, camera, dom: renderer.domElement, controls, ...placed,
         accent: css0.getPropertyValue('--accent').trim(),
-        onchange: (e) => onedit?.(e),
+        onchange: editorEvent,
       });
       if (edit?.length) editor.restore(edit);
+      {
+        // too big when opened: the quick bar suggests "Fit to bed"
+        const st = editor.state();
+        quickInfo = st.info;
+        quickOutside = st.outside;
+        const b = editor.bounds();
+        quickSize = { w: b.max.x - b.min.x, d: b.max.y - b.min.y, h: b.max.z - b.min.z };
+        hasEditor = true;
+      }
       // painting: STL/OBJ and 3MF through our own reader (mesh and triangle order as in the file)
       {
         painter = createPainter(THREE, {
@@ -496,6 +552,14 @@
     };
   }
 </script>
+
+<svelte:window onkeydown={onKey} />
+
+{#if showQuick}
+  <QuickEdit bind:this={quickBar} act={(name, ...args) => api?.editor?.[name]?.(...args)} mode={() => api?.editor?.mode ?? 'move'}
+             info={quickInfo} outside={quickOutside} size={quickSize} changed={quickChanged} {bed} {multiPlate}
+             bind:editing bind:full={editFull} bind:tool={quickTool} />
+{/if}
 
 <div class="view" bind:this={box}>
   {#if failed}
