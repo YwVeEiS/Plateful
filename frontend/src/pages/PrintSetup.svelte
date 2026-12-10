@@ -22,6 +22,8 @@
   import { uploadFile } from '../lib/upload.js';
   import { money } from '../lib/spools.svelte.js';
   import { go, route } from '../lib/router.svelte.js';
+  import WishNote from '../components/WishNote.svelte';
+  import { linkWish } from '../lib/wishes.svelte.js';
   import { toast } from '../lib/ui.svelte.js';
   import {
     store,
@@ -312,6 +314,9 @@
       })
       .catch((e) => (loadError = e));
   });
+
+  // approved wish (family mode, #/print/<id>?wish=<wish>): the job created here is linked to the wish
+  const wishId = Number(route.query.wish) || null;
 
   // "Print again" from the library (#/print/<id>?from=<slice>): take the settings of that slice
   const fromSlice = Number(route.query.from) || null;
@@ -667,6 +672,7 @@
   $effect(() => {
     if (chain?.state !== 'started' || chainDone === sliceId) return;
     chainDone = sliceId;
+    linkWish(wishId, chain.jobs?.[0]);
     const n = chain.jobs?.length ?? 1;
     const key = { print: 'print.started', queue: 'print.queued', upload: 'print.uploaded' }[chain.action];
     const warn = chain.short?.length ? chain.short.map(shortText).join(' ') : '';
@@ -835,6 +841,7 @@
       const opts = sendOpts();
       const job = await post('/jobs', { slice_id: sliceId, action, plate_confirmed: plateConfirmed, options: opts });
       upsertJob(job);
+      await linkWish(wishId, job.id);
       // further plates: one after another through the queue
       const rest = groupDone ? group.slice(1) : []; // with many copies the same slice can appear more than once
       for (const g of rest) {
@@ -880,6 +887,7 @@
   {:else if !file}
     <div class="loading"><span class="spin"></span></div>
   {:else}
+    {#if wishId}<WishNote id={wishId} />{/if}
     <div class="layout">
       <div class="left" class:editing={editing || painting}>
         <div class="viewbar">

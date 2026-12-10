@@ -7,7 +7,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, admin, auth, backup, config, current_version, db, importer, live, onboarding, printing, push, requirements_ok, samples, spools, stats, summary, timelapse, tokens, detect, userprofiles
+from . import __version__, admin, auth, backup, config, current_version, db, importer, live, onboarding, printing, push, requirements_ok, samples, spools, stats, summary, timelapse, tokens, detect, userprofiles, wishes
 from .cameras import relay
 from .engine import device, slicer
 from .printers import api as printers_api
@@ -68,6 +68,52 @@ async def csrf_and_cache(request: Request, call_next):
     return response
 
 
+# Wish accounts (role requester, family mode) may only use these API paths: an allow list, so a new router is
+# closed to them until it is added here. Everything else answers 403 requester_forbidden.
+# Entries: (method or "*", path prefix); a prefix matches the path itself and everything below it.
+REQUESTER_ALLOWED: tuple[tuple[str, str], ...] = (
+    ("*", "/api/health"),
+    ("*", "/api/auth"),
+    ("*", "/api/me"),
+    ("*", "/api/import"),
+    ("*", "/api/samples"),
+    ("*", "/api/push"),
+    ("*", "/api/wishes"),
+    ("GET", "/api/catalog/colors"),
+    # own library (printing._get_file only hands out own files to non-admins); not /prints (history, printers)
+    ("GET", "/api/files"),
+    ("POST", "/api/files"),
+    ("PATCH", "/api/files/"),
+    ("DELETE", "/api/files/"),
+)
+REQUESTER_BLOCKED_BELOW = ("/prints",)   # sub paths that stay closed inside an allowed prefix
+
+
+def requester_allowed(method: str, path: str) -> bool:
+    if any(path.endswith(b) for b in REQUESTER_BLOCKED_BELOW):
+        return False
+    for m, prefix in REQUESTER_ALLOWED:
+        if m not in ("*", method):
+            continue
+        if path == prefix.rstrip("/") or path.startswith(prefix.rstrip("/") + "/"):
+            return True
+    return False
+
+
+@app.middleware("http")
+async def requester_guard(request: Request, call_next):
+    path = request.url.path
+    if path.startswith("/api/") and not requester_allowed(request.method, path):
+        conn = db.connect()
+        try:
+            u = auth.session_user(request, conn)
+        finally:
+            conn.close()
+        if u and u["role"] == "requester":
+            return JSONResponse({"detail": {"code": "requester_forbidden"}}, status_code=403)
+    return await call_next(request)
+
+
 # Start time of this process: an update script uses it to tell whether uvicorn really reloaded the code
 # (/api/health reads the version fresh from the file on every request, so that says nothing)
 STARTED = round(time.time(), 3)
@@ -98,6 +144,8 @@ app.include_router(device.router)
 app.include_router(userprofiles.router)
 app.include_router(samples.router)
 app.include_router(onboarding.router)
+app.include_router(wishes.router)
+app.include_router(wishes.catalog_router)
 manager.listeners.append(push.on_printer_change)
 
 

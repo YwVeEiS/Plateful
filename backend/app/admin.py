@@ -24,7 +24,7 @@ def _new_code() -> str:
 
 class InviteIn(BaseModel):
     note: str = Field(default="", max_length=200)
-    role: Literal["admin", "user"] = "user"
+    role: Literal["admin", "user", "requester"] = "user"
     days: int = Field(default=7, ge=1, le=365)
     max_uses: int = Field(default=1, ge=1, le=100)
 
@@ -72,7 +72,7 @@ def list_users(user: dict = Depends(admin_user), conn: sqlite3.Connection = Depe
 
 
 class UserPatch(BaseModel):
-    role: Literal["admin", "user"] | None = None
+    role: Literal["admin", "user", "requester"] | None = None
     disabled: bool | None = None
 
 
@@ -91,6 +91,11 @@ def update_user(uid: int, body: UserPatch, user: dict = Depends(admin_user), con
         _other_user(conn, uid, user)
         if body.role is not None:
             conn.execute("UPDATE users SET role = ? WHERE id = ?", (body.role, uid))
+            # open live connections filter by role (live.visible): use the new one right away
+            from .live import hub
+            for c in hub.clients.values():
+                if c["id"] == uid:
+                    c["role"] = body.role
         if body.disabled is not None:
             conn.execute("UPDATE users SET disabled = ? WHERE id = ?", (int(body.disabled), uid))
             if body.disabled:
