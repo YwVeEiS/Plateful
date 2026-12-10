@@ -26,7 +26,7 @@ router = APIRouter(prefix="/api/push", tags=["push"])
 
 KEY_FILE = config.DATA_DIR / "vapid.pem"
 SUBJECT = os.environ.get("PLATEFUL_PUSH_SUBJECT", "mailto:plateful@example.com")
-KINDS = ("finished", "problem", "paused", "queue")
+KINDS = ("finished", "problem", "paused", "queue", "refill")
 _public_key: str | None = None
 manual_pause: dict[int, float] = {}   # printer → time when someone paused in Plateful
 
@@ -284,16 +284,33 @@ def report(cur: dict) -> str:
     return msg
 
 
+def refill_text(r: dict) -> str:
+    src, to = r.get("from"), r.get("to")
+    empty = f"Die Spule in Slot {src} ist leer." if src else "Eine Spule ist leer."
+    if to and to != src:
+        nxt = f"Der Drucker nimmt jetzt das gleiche Filament aus Slot {to}"
+    elif to:
+        nxt = f"Der Drucker lädt das neue Filament in Slot {to}"
+    else:
+        nxt = "Der Drucker nimmt jetzt das gleiche Filament aus einem anderen Slot"
+    return f"{empty} {nxt} und druckt von selbst weiter. Du musst nichts tun."
+
+
 async def on_printer_change(printer_id: int, prev: dict, cur: dict) -> None:
     from .printers.manager import manager
     was, now = prev.get("status"), cur.get("status")
-    if not was or was == now:
+    refill = cur.get("stage") == "refilling" and prev.get("stage") != "refilling" and was and was != "offline"
+    if not refill and (not was or was == now):
         return
     row = manager.rows.get(printer_id) or {}
     printer = row.get("name") or "Drucker"
     job = _pretty(cur.get("job_name") or cur.get("job_file") or prev.get("job_name"))
     url = f"#/printer/{printer_id}"
     tag = f"printer-{printer_id}"
+    if refill:
+        # the printer feeds the same filament from another slot by itself: an info, nothing to do
+        await notify("refill", f"{printer}: Filament wird nachgeladen", refill_text(cur.get("refill") or {}), url, tag)
+        return
     if was in ("printing", "preparing", "paused") and now == "finished":
         await notify("finished", f"{printer}: fertig", f"„{job}“ ist fertig. Platte abnehmen nicht vergessen."
                      if job else "Der Druck ist fertig.", url, tag)

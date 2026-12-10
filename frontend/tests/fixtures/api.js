@@ -44,6 +44,12 @@ function printer(id, status) {
   };
 }
 
+function refilled(p, now) {
+  const r = { from: '4', to: '3' };
+  Object.assign(p.state, { refills: [r] }, now ? { stage: 'refilling', refill: r } : {});
+  return p;
+}
+
 const job = (id, status, position = 0) => ({
   id, slice_id: id, printer_id: 1, user_id: 1, name: LONG, status, mapping: [0], options: {}, remote_file: null,
   error: status === 'failed' ? { code: LONG } : null, position, created_at: now, started_at: now, finished_at: null,
@@ -93,8 +99,9 @@ const answers = {
   '/auth/state': { setup_needed: false, user, app, version: 'test', local: false },
   '/catalog': catalog,
   '/catalog/machines': { machines: [{ id: 'snapmaker_u1', label: LONG, vendor: LONG }] },
-  '/printers': { printers: [printer(1, 'printing'), printer(2, 'error'), printer(3, 'idle')] },
-  '/printers/1': printer(1, 'printing'),
+  // printer 1: the U1 refills slot 4 from slot 3 by itself right now (info box instead of a pause)
+  '/printers': { printers: [refilled(printer(1, 'printing'), true), printer(2, 'error'), printer(3, 'idle')] },
+  '/printers/1': refilled(printer(1, 'printing'), true),
   '/printers/1/macros': { macros: [{ name: LONG }] },
   '/printers/1/timelapses': { timelapses: [{ name: `${LONG}.mp4`, size: 1e6, modified: 1, thumb: null }] },
   '/timelapses': {

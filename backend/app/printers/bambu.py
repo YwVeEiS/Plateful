@@ -94,6 +94,8 @@ class BambuAdapter(Adapter):
         self._lock = threading.Lock()
         self._task: asyncio.Task | None = None
         self._dirty = asyncio.Event()
+        self._runout_tray: int | None = None  # AMS slot that ran out while the print goes on (backup spool)
+        self._refills: list[dict] = []
 
     # --- Verbindung --------------------------------------------------------------
     async def start(self) -> None:
@@ -251,6 +253,7 @@ class BambuAdapter(Adapter):
             now = 255
         if now != 255 and any(t["index"] == now for t in tools):
             st["active_tool"] = now
+        self._refill(st, now, {t["index"]: t["label"] for t in tools})
 
         lights = {x.get("node"): x.get("mode") for x in p.get("lights_report") or []}
         if "chamber_light" in lights:
@@ -269,6 +272,27 @@ class BambuAdapter(Adapter):
         st["fans"] = fans
         st["homed"] = "xyz"  # Bambu handles this itself
         return st
+
+    def _refill(self, st: dict, tray: int, labels: dict) -> None:
+        """AMS backup ("filament auto refill"): the spool runs out, the print does not pause, the AMS feeds
+        the same filament from another slot. Report that as an info (stage "refilling"), not as a problem.
+        A runout that pauses (no backup spool) stays a pause."""
+        if st["status"] not in ("printing", "preparing", "paused"):
+            self._runout_tray, self._refills = None, []
+            return
+        cur = tray if tray in labels else None
+        if st["status"] in ("printing", "preparing") and st.get("stage") == "runout":
+            if self._runout_tray is None:
+                self._runout_tray = cur if cur is not None else -1
+            src = self._runout_tray if self._runout_tray >= 0 else None
+            st["stage"] = "refilling"
+            st["refill"] = {"from": labels.get(src), "to": labels.get(cur) if cur is not None and cur != src else None}
+        elif self._runout_tray is not None:
+            if cur is not None and self._runout_tray >= 0 and cur != self._runout_tray:
+                self._refills.append({"from": labels.get(self._runout_tray), "to": labels.get(cur)})
+            self._runout_tray = None
+        if self._refills:
+            st["refills"] = list(self._refills)
 
     @staticmethod
     def _tool(index: int, label: str, tray: dict, ttype: str | None, present: bool | None = None) -> dict:

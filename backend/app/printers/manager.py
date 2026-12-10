@@ -147,7 +147,8 @@ class Manager:
         if a:
             prev = self._prev.get(printer_id) or {}
             cur = a.state
-            if prev.get("status") != cur.get("status") or prev.get("job_file") != cur.get("job_file"):
+            refill = (prev.get("stage") == "refilling") != (cur.get("stage") == "refilling")  # info push
+            if prev.get("status") != cur.get("status") or prev.get("job_file") != cur.get("job_file") or refill:
                 for fn in self.listeners:
                     try:
                         await fn(printer_id, prev, cur)
