@@ -244,13 +244,18 @@ async def estimate(conn, s: dict) -> dict:
         total += cost
         parts.append({"filament": i, "grams": round(float(g), 2), "cost": round(cost, 2),
                       "spool_id": spool["id"] if spool else None,
+                      "slot": (tools.get(tool) or {}).get("label") if tool is not None else None,
                       "left": spool.get("remaining_weight") if spool else None})
     need: dict[int, float] = {}
     left: dict[int, float] = {}
+    slot: dict[int, str | None] = {}
     for f in parts:
         if f["spool_id"] and f["left"] is not None:
             need[f["spool_id"]] = need.get(f["spool_id"], 0) + f["grams"]
             left[f["spool_id"]] = f["left"]
-    short = [{"spool_id": k, "need": round(v, 1), "left": round(left[k], 1)} for k, v in need.items() if v > left[k]]
+            slot.setdefault(f["spool_id"], f["slot"])
+    # only a warning: the print still starts, printers pause on their own when a spool runs out
+    short = [{"spool_id": k, "need": round(v, 1), "left": round(left[k], 1), "missing": round(v - left[k], 1),
+              "slot": slot[k]} for k, v in need.items() if v > left[k]]
     return {"cost": round(total, 2), "currency": settings.get("currency") or "EUR", "filaments": parts,
             "short": short}

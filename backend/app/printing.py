@@ -900,17 +900,22 @@ async def _new_job(conn, s: dict, user_id: int, action: str, options: dict, plat
     return public_job(row(conn.execute("SELECT * FROM jobs WHERE id = ?", (jid,))))
 
 
-async def _hold_reason(conn, s: dict) -> str | None:
-    """Reasons not to start on its own after slicing: the user should look first."""
+def _hold_reason(s: dict) -> str | None:
+    """Reasons not to start on its own after slicing: the user should look first.
+    A spool that may run out is no reason: that is only a warning (see _short_spools)."""
     result = json.loads(s["result"] or "{}")
     if any(w.get("code") == "nozzle_too_soft" for w in result.get("warnings") or []):
         return "nozzle_too_soft"
+    return None
+
+
+async def _short_spools(conn, s: dict) -> list[dict]:
+    """Spools that may run out according to Spoolman (for the warning after starting)."""
     try:
-        if (await stats.estimate(conn, s))["short"]:
-            return "spool_short"
+        return (await stats.estimate(conn, s))["short"]
     except Exception:  # noqa: BLE001
         log.exception("Slice %s: cost", s["id"])
-    return None
+        return []
 
 
 async def run_then(sid: int) -> None:
@@ -924,13 +929,15 @@ async def run_then(sid: int) -> None:
         if not then or then.get("state") != "waiting" or s["status"] != "done":
             return
         group = [row(conn.execute("SELECT * FROM slices WHERE id = ?", (i,))) for i in then.get("group") or [sid]]
-        state, reason, jobs = "started", None, []
+        state, reason, jobs, short = "started", None, [], []
         if any(not g or g["status"] != "done" for g in group):
             state, reason = "held", "slice_failed"
         else:
-            reason = await _hold_reason(conn, s)
+            reason = _hold_reason(s)
             if reason:
                 state = "held"
+            elif then["action"] != "upload":
+                short = await _short_spools(conn, s)
         if state == "started":
             try:
                 j = await _new_job(conn, group[0], s["user_id"], then["action"], then.get("options") or {},
@@ -942,7 +949,7 @@ async def run_then(sid: int) -> None:
             except HTTPException as e:
                 state = "held"
                 reason = (e.detail or {}).get("code", "send_failed") if isinstance(e.detail, dict) else "send_failed"
-        params["then"] = {**then, "state": state, "reason": reason, "jobs": jobs}
+        params["then"] = {**then, "state": state, "reason": reason, "jobs": jobs, "short": short}
         file_id = s["file_id"]
         user_id = s["user_id"]
     finally:
@@ -952,6 +959,10 @@ async def run_then(sid: int) -> None:
         await push.notify("problem", "Druck nicht gestartet",
                           "Das Slicen ist fertig, der Druck wartet auf dich.", f"#/print/{file_id}", f"slice-{sid}",
                           user_id=user_id)
+    elif short:
+        await push.notify("problem", "Spule reicht vielleicht nicht",
+                          "Laut Spoolman fehlt Filament. Der Drucker pausiert, wenn die Spule leer ist.",
+                          f"#/print/{file_id}", f"slice-{sid}", user_id=user_id)
 
 
 async def _send(job_id: int, start: bool) -> None:

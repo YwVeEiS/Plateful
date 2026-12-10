@@ -100,6 +100,7 @@
   const processName = $derived(isSys(processProfile) ? processProfile.slice(4) : null);
   let sending = $state('');
   let plateAsk = $state(null); // action run after "Plate is clear"
+  let shortAsk = $state(null); // { action, plateConfirmed } run after "Print anyway"
 
   const analysis = $derived(file?.analysis ?? {});
   const baseFilaments = $derived(analysis.filaments?.length ? analysis.filaments : [{ color: null, type: null }]);
@@ -173,6 +174,9 @@
     get(`/slices/${id}/cost`).then((c) => { if (sliceId === id) cost = c; }).catch(() => {});
   });
   const short = $derived(cost?.short ?? []);
+  // only a warning: the print still starts (printers pause on their own when a spool runs out)
+  const shortText = (f) =>
+    f.slot ? t('print.spool_short', { missing: grams(f.missing), slot: f.slot }) : t('print.spool_short_any', { missing: grams(f.missing) });
   const groupSlices = $derived(group.length > 1 ? group.map((g) => ({ ...g, s: store.slices[g.id] })) : []);
   const groupDone = $derived(groupSlices.length > 0 && groupSlices.every((g) => g.s?.status === 'done'));
   // with several plates only send when all are done
@@ -664,7 +668,9 @@
     chainDone = sliceId;
     const n = chain.jobs?.length ?? 1;
     const key = { print: 'print.started', queue: 'print.queued', upload: 'print.uploaded' }[chain.action];
-    toast(n > 1 ? t('print.plates_sent', { n, name: printer?.name ?? '' }) : t(key, { name: printer?.name ?? '' }));
+    const warn = chain.short?.length ? chain.short.map(shortText).join(' ') : '';
+    if (warn) toast(t('print.started_short', { warn }), { kind: 'error', ms: 7000 });
+    else toast(n > 1 ? t('print.plates_sent', { n, name: printer?.name ?? '' }) : t(key, { name: printer?.name ?? '' }));
     go('/');
   });
 
@@ -811,13 +817,18 @@
     return ownProfiles.find((x) => x.id === id)?.name ?? '';
   }
 
-  async function send(action, plateConfirmed = false) {
+  async function send(action, plateConfirmed = false, shortOk = false) {
     if (!result) return;
     if (action === 'print' && printer?.state?.status === 'finished' && !printer.plate_clear && !plateConfirmed) {
       plateAsk = action;
       return;
     }
     plateAsk = null;
+    if (action !== 'upload' && short.length && !shortOk) {
+      shortAsk = { action, plateConfirmed };
+      return;
+    }
+    shortAsk = null;
     sending = action;
     try {
       const opts = sendOpts();
@@ -969,7 +980,7 @@
               <p class="cost">{t('print.sliced_device')}</p>
             {/if}
             {#each short as f (f.spool_id)}
-              <p class="err short"><Icon name="warning" size={18} stroke={2} />{t('print.spool_short', { need: grams(f.need), left: grams(f.left) })}</p>
+              <p class="err short"><Icon name="warning" size={18} stroke={2} />{shortText(f)}</p>
             {/each}
             {#if result.warnings?.some((w) => w.code === 'nozzle_too_soft')}
               <p class="err short"><Icon name="warning" size={18} stroke={2} />{t('print.nozzle_too_soft')}</p>
@@ -1314,7 +1325,26 @@
   {/snippet}
 </Sheet>
 
+<Sheet open={!!shortAsk} title={t('print.short_title')} onclose={() => (shortAsk = null)}>
+  {#each short as f (f.spool_id)}
+    <p class="sheet-text short-line"><Icon name="warning" size={18} stroke={2} />{shortText(f)}</p>
+  {/each}
+  <p class="sheet-text">{t('print.short_text')}</p>
+  {#snippet actions()}
+    <Button size="lg" full busy={!!sending} onclick={() => shortAsk && send(shortAsk.action, shortAsk.plateConfirmed, true)}>
+      {t(shortAsk?.action === 'queue' ? 'print.short_queue' : 'print.short_go')}
+    </Button>
+  {/snippet}
+</Sheet>
+
 <style>
+  .sheet-text.short-line {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+    color: var(--warning, #ff9500);
+    font-weight: 600;
+  }
   .layout {
     display: grid;
     /* minmax(0, …): otherwise wide content (plate strip) stretches the column and the whole page on phones */

@@ -66,3 +66,27 @@ def test_slice_cost_default_price(client, admin):
     client.put("/api/admin/settings", json={"price_per_kg": 25})
     c = client.get(f"/api/slices/{sid}/cost").json()
     assert c["cost"] == 0.38 and c["currency"] == "EUR" and [f["cost"] for f in c["filaments"]] == [0.25, 0.12]
+
+
+def test_slice_cost_short_spool(client, admin, monkeypatch):
+    """Spoolman (mocked) says a spool has too little left: named with its slot and the missing grams."""
+    from app import spools
+    from app.printers.manager import manager
+
+    pid, sid, _ = _seed()
+    client.put("/api/admin/settings", json={"spoolman_url": "http://spoolman.test"})
+
+    async def all_spools(force=False):
+        return [{"id": 7, "remaining_weight": 4.0}, {"id": 8, "remaining_weight": 500.0}]
+
+    monkeypatch.setattr(spools, "all_spools", all_spools)
+    tools = [{"index": 0, "label": "1", "spool_id": 7}, {"index": 1, "label": "2", "spool_id": 8}]
+    class Fake:
+        state = {"tools": tools}
+
+        async def stop(self):
+            pass
+
+    monkeypatch.setitem(manager.adapters, pid, Fake())
+    c = client.get(f"/api/slices/{sid}/cost").json()
+    assert c["short"] == [{"spool_id": 7, "need": 10.0, "left": 4.0, "missing": 6.0, "slot": "1"}]
