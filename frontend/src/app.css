@@ -148,6 +148,9 @@
   box-sizing: border-box;
 }
 html {
+  /* the page is never wider than the screen (long names): clip instead of hidden, so position: sticky keeps
+     working. Bars that scroll on purpose (plate bar, chips) scroll inside their own container. */
+  overflow-x: clip;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
@@ -163,6 +166,7 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overscroll-behavior-y: none;
+  overflow-x: clip;
 }
 h1,
 h2,
@@ -173,6 +177,13 @@ h3 {
 }
 p {
   margin: 0;
+}
+/* long words without spaces (file names) break instead of widening the page */
+h1,
+h2,
+h3,
+p {
+  overflow-wrap: anywhere;
 }
 a {
   color: var(--accent);

@@ -30,7 +30,7 @@
 <aside class="sidebar" aria-label="Navigation">
   <div class="brand">
     <img src="icon.svg" alt="" width="30" height="30" />
-    <span>{session.app.instance_name}</span>
+    <span title={session.app.instance_name}>{session.app.instance_name}</span>
   </div>
   <div class="items">
     {#each items as item (item.id)}
@@ -58,7 +58,7 @@
     bottom: 0;
     z-index: 20;
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     height: calc(var(--tabbar-h) + var(--safe-bottom));
     padding-bottom: var(--safe-bottom);
     background: var(--bar);
@@ -115,6 +115,12 @@
     }
     .brand img {
       border-radius: 8px;
+    }
+    .brand span {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
     .items {
       display: flex;

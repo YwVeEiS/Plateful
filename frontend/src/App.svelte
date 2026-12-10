@@ -119,6 +119,8 @@
   }
   .main {
     min-height: 100dvh;
+    max-width: 100vw;
+    min-width: 0;
   }
   @media (min-width: 768px) {
     .main {
@@ -172,6 +174,9 @@
     color: var(--bg);
     font-size: 15px;
     font-weight: 500;
+    max-width: calc(100vw - 32px);
+    overflow-wrap: anywhere;
+    text-align: center;
     box-shadow: var(--shadow-lg);
     animation: toast-in 0.3s var(--ease);
   }

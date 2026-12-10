@@ -435,6 +435,15 @@ cd frontend && npm test
 
 One test checks that `de.js` and `en.js` have the same keys and placeholders.
 
+Layout test (before every PR that touches the frontend): opens every page and the main sheets in phone widths
+(320–412 px) with overlong names and checks that the page never gets wider than the screen. It uses mocked API
+answers (`frontend/tests/fixtures/`), no backend needed. It runs in Playwright's Chromium if installed
+(`npx playwright install chromium`), otherwise in the installed Google Chrome.
+
+```bash
+cd frontend && npm run test:layout
+```
+
 GitHub Actions ([`.github/workflows/docker.yml`](.github/workflows/docker.yml)) builds the Docker images for every
 `v*` tag and pushes them to `ghcr.io/<owner>/plateful-backend` and `ghcr.io/<owner>/plateful-webapp`.
 

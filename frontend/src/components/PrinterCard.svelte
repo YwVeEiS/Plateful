@@ -184,7 +184,7 @@
       </div>
     {:else}
       <a class="name" href={`#/printer/${printer.id}`}>
-        <h2>{printer.name}<Icon name="chevron-right" size={16} stroke={2.4} class="name-chev" /></h2>
+        <h2><span class="pname" title={printer.name}>{printer.name}</span><Icon name="chevron-right" size={16} stroke={2.4} class="name-chev" /></h2>
         <span class="model">{modelLabel(printer.model)}</span>
       </a>
     {/if}
@@ -327,6 +327,10 @@
     flex-direction: column;
     gap: 14px;
   }
+  /* long names never widen the card: children may shrink, text is cut or wraps */
+  .card > * {
+    min-width: 0;
+  }
   .card.offline {
     opacity: 0.75;
   }
@@ -344,6 +348,15 @@
   a.name h2 {
     display: flex;
     align-items: center;
+  }
+  .pname {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .card.detail h2 {
+    overflow-wrap: anywhere;
   }
   .name :global(.name-chev) {
     color: var(--text-3);
@@ -431,6 +444,7 @@
   .stage {
     font-size: 14px;
     color: var(--text-2);
+    overflow-wrap: anywhere;
   }
   .stage.err {
     color: var(--danger);
@@ -560,6 +574,7 @@
   }
   .clear p {
     flex: 1;
+    min-width: 0;
     font-size: 14px;
   }
   .queue h3 {
@@ -592,6 +607,7 @@
   .qsub {
     font-size: 13px;
     color: var(--text-2);
+    overflow-wrap: anywhere;
   }
   .qsub.err {
     color: var(--danger);

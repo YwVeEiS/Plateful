@@ -456,6 +456,7 @@
 <style>
   .layout {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 20px;
   }
   .left {
@@ -553,10 +554,18 @@
     display: flex;
     align-items: center;
     gap: 10px;
+    min-width: 0;
   }
   .tool-text {
     display: flex;
     flex-direction: column;
+    min-width: 0;
+  }
+  /* long filament names: one line each, cut with … (full text in the slot sheet) */
+  .tool-text > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .tool-text small {
     color: var(--text-2);
@@ -665,7 +674,7 @@
   }
   .presets {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 8px;
     margin-bottom: 16px;
   }
