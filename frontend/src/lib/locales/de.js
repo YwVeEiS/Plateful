@@ -763,7 +763,7 @@ export default {
     open_site: 'Auf {site} öffnen',
     connect_makerworld: 'MakerWorld-Konto verbinden',
     makerworld_login: 'MakerWorld gibt Dateien nur mit Anmeldung heraus. Lade die 3MF im Browser herunter und lege sie hier ab, oder verbinde dein Bambu-Konto, dann lädt Plateful sie selbst.',
-    thingiverse_blocked: 'Thingiverse lässt nur Browser laden. Lade die Dateien dort herunter („Download all files“) und lege die ZIP hier ab, Plateful bietet dir die Modelle darin an.',
+    thingiverse_blocked: 'Thingiverse lässt Dateien nur im Browser laden. So kommt das Modell trotzdem zu Plateful:',
   },
   accounts: {
     title: 'Konten',

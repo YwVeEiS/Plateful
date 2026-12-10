@@ -3,6 +3,7 @@
 // If "Slice on this device" is on, the start page also passes ?platefulDevice=<port>.<device key>:
 // the app's built-in backend runs there and slices jobs from the server (lib/device.js).
 import { session } from './session.svelte.js';
+import { platformOf } from './sharehint.js';
 
 const KEY = 'plateful-app-origin';
 const DEVICE = 'plateful-device';
@@ -36,6 +37,11 @@ function appOrigin() {
   } catch {
     return null;
   }
+}
+
+/** Platform of the app ('android', 'desktop', 'ios'), null in a normal browser. */
+export function appPlatform() {
+  return platformOf(appOrigin());
 }
 
 /** Address of the server choice in the app, otherwise null (normal browser). */
