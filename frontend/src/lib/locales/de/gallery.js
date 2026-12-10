@@ -1,0 +1,37 @@
+// Zeitraffer-Galerie (Mehr → Zeitraffer) und „In die Galerie“ in der Liste am Drucker.
+export default {
+  more: {
+    timelapses: 'Zeitraffer',
+  },
+  gallery: {
+    title: 'Zeitraffer',
+    all: 'Alle',
+    favorites: 'Favoriten',
+    all_printers: 'Alle Drucker',
+    printer: 'Drucker',
+    show: 'Anzeigen',
+    empty_title: 'Noch keine Zeitraffer',
+    empty_text: 'Läuft ein Druck mit Zeitraffer, holt Plateful das Video danach vom Drucker und hebt es hier auf.',
+    empty_fav: 'Noch keine Favoriten. Mit dem Stern bleibt ein Video für immer.',
+    for_job: 'Nur dieser Druck',
+    show_all: 'Alle zeigen',
+    favorite: 'Favorit',
+    unfavorite: 'Kein Favorit mehr',
+    download: 'Laden',
+    share: 'Teilen',
+    delete: 'Löschen',
+    delete_title: 'Zeitraffer löschen?',
+    delete_text: 'Die Kopie auf dem Server wird gelöscht.',
+    delete_remote: 'Auch auf dem Drucker löschen',
+    deleted: 'Zeitraffer gelöscht',
+    keep_note: 'Videos ohne Stern bleiben {days} Tage (zusammen höchstens {gb} GB). Favoriten bleiben für immer.',
+    local_note: 'Im Lokalmodus holt die App Videos nur, solange sie läuft.',
+  },
+  timelapse: {
+    on_printer: 'Auf dem Drucker',
+    to_gallery: 'In die Galerie',
+    in_gallery: 'In der Galerie',
+    saving: 'Wird in die Galerie kopiert …',
+    saved: 'In der Galerie gesichert',
+  },
+};

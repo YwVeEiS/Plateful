@@ -27,6 +27,8 @@ const PAGES = [
   '/more/accounts',
   '/more/spools',
   '/more/stats',
+  '/more/timelapses',
+  '/more/timelapses?job=1',
   '/more/profiles',
   '/more/profiles/1',
   '/more/appearance',
@@ -126,6 +128,7 @@ for (const size of WIDTHS) {
       ['/printer/1', 'button.tool'],
       ['/printer/1', 'button:has-text("Letzte Treffer")'],
       ['/print', '.samples button'],
+      ['/more/timelapses', 'button.card'],
     ];
     for (const [path, button] of SHEETS) {
       test(`sheet ${path} ${button}`, async ({ page }) => {

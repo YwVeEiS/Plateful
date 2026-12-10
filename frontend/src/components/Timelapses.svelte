@@ -1,12 +1,14 @@
 <script>
   // A printer's timelapses: list (preview image, date, size), tap = view.
   // The backend only downloads the video from the printer when viewing (Bambu AVI becomes MP4), that takes a moment.
+  // "To gallery" copies a video into the timelapse gallery by hand (after a print that happens by itself).
   import Sheet from './Sheet.svelte';
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
   import { get, post, del } from '../lib/api.js';
   import { t, errorText, formatDate } from '../lib/i18n.svelte.js';
   import { toast } from '../lib/ui.svelte.js';
+  import { go } from '../lib/router.svelte.js';
 
   let { printerId, open = $bindable(false) } = $props();
 
@@ -108,9 +110,41 @@
   function close() {
     back();
   }
+
+  let saving = $state(false);
+  async function toGallery() {
+    const it = current;
+    if (it.gallery_id) {
+      open = false;
+      back();
+      go('/more/timelapses');
+      return;
+    }
+    saving = true;
+    try {
+      for (;;) {
+        const r = await post('/timelapses/import', { printer_id: printerId, name: it.name });
+        if (r.status === 'ready') {
+          it.gallery_id = r.id;
+          toast(t('timelapse.saved'));
+          break;
+        }
+        if (r.status === 'failed') {
+          toast(errorText(r.error));
+          break;
+        }
+        await new Promise((res) => setTimeout(res, 1500));
+        if (current !== it || !open) break;
+      }
+    } catch (e) {
+      toast(errorText(e));
+    } finally {
+      saving = false;
+    }
+  }
 </script>
 
-<Sheet bind:open title={current ? title(current) : t('timelapse.title')} onclose={close}>
+<Sheet bind:open title={current ? title(current) : t('timelapse.on_printer')} onclose={close}>
   {#if current}
     <div class="player">
       {#if status === 'ready' && url}
@@ -157,6 +191,9 @@
         {#if status === 'ready' && url}
           <Button kind="secondary" href={`${url}&download=1`} download>{t('timelapse.download')}</Button>
         {/if}
+        <Button kind="secondary" busy={saving} onclick={toGallery}>
+          {#if current.gallery_id}<Icon name="check" size={16} stroke={2.4} />{t('timelapse.in_gallery')}{:else}{t('timelapse.to_gallery')}{/if}
+        </Button>
         <Button kind="danger" {busy} onclick={remove}>{t('timelapse.delete')}</Button>
       </div>
     {:else if items?.length}
