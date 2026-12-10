@@ -2,13 +2,16 @@
 import json
 import os
 import logging
+import re
 import sqlite3
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Any, Iterator
 
 from . import config
 
-# Only append new migrations at the end, never change existing ones.
+# Frozen at 10 entries (user_version 10): never change or extend this list. New schema changes go into
+# a file in migrations/ (see MIGRATIONS_DIR), so parallel branches don't fight over the numbering.
 MIGRATIONS: list[str] = [
     # 1: accounts, sessions, invitations, settings of the installation
     """
@@ -265,12 +268,45 @@ def migrate() -> None:
         conn.execute("PRAGMA foreign_keys = OFF")
         for i, sql in enumerate(MIGRATIONS[version:], start=version + 1):
             conn.executescript("BEGIN;" + sql + f"; PRAGMA user_version = {i}; COMMIT;")
+        _migrate_files(conn)
         bad = conn.execute("PRAGMA foreign_key_check").fetchall()
         if bad:
             logging.getLogger("plateful.db").warning("foreign key check after migration: %s", bad[:5])
         conn.execute("PRAGMA foreign_keys = ON")
     finally:
         conn.close()
+
+
+# Migrations after the 10 in MIGRATIONS: one file per change, YYYYMMDD_<feature>.sql, applied in name order
+# and remembered by name in schema_migrations. Each runs in its own transaction with foreign keys off.
+MIGRATIONS_DIR = Path(__file__).parent / "migrations"
+MIGRATION_NAME = re.compile(r"^\d{8}_[a-z0-9_]+\.sql$")
+
+
+def migration_files() -> list[Path]:
+    if not MIGRATIONS_DIR.is_dir():
+        return []
+    files = sorted(MIGRATIONS_DIR.glob("*.sql"), key=lambda p: p.name)
+    bad = [p.name for p in files if not MIGRATION_NAME.match(p.name)]
+    if bad:
+        raise RuntimeError(f"migration file names must look like YYYYMMDD_feature.sql: {bad}")
+    return files
+
+
+def _migrate_files(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS schema_migrations ("
+        " name TEXT PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
+    )
+    done = {r[0] for r in conn.execute("SELECT name FROM schema_migrations")}
+    for path in migration_files():
+        if path.name in done:
+            continue
+        sql = path.read_text(encoding="utf-8")
+        # the name is checked by MIGRATION_NAME, so it is safe inside the SQL string
+        conn.executescript(
+            "BEGIN;\n" + sql + f"\n;INSERT INTO schema_migrations(name) VALUES ('{path.name}'); COMMIT;"
+        )
 
 
 def get_db() -> Iterator[sqlite3.Connection]:

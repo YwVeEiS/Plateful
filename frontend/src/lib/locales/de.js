@@ -1207,9 +1207,4 @@ export default {
     server: 'Verbunden mit',
     change_server: 'Server wechseln',
   },
-  live: {
-    offline: 'Keine Verbindung zum Server',
-    reconnecting: 'Verbinde neu …',
-    updating: 'Neue Version, lädt neu …',
-  },
 };

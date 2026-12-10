@@ -1,0 +1,54 @@
+// Page register: hash path → page. App.svelte shows the matching page, More.svelte lists the entries with `more`.
+// A new page is one entry here.
+//   path:  '/a/b' or with parameters '/printer/:id'; the entry matching the most leading parts wins, '/' is the fallback
+//   props: (params, query) → props of the component
+//   key:   (params, query) → the page is rebuilt when this changes
+//   role:  'admin' → admins only (others go one level up)
+//   more:  { group, order, icon, tint, label } → row on the More page (groups: moreGroups below)
+import Printers from './Printers.svelte';
+import Print from './Print.svelte';
+import PrinterDetail from './PrinterDetail.svelte';
+import Search from './Search.svelte';
+import Library from './Library.svelte';
+import More from './More.svelte';
+import Account from './more/Account.svelte';
+import Notifications from './more/Notifications.svelte';
+import Tokens from './more/Tokens.svelte';
+import Accounts from './more/Accounts.svelte';
+import Spools from './more/Spools.svelte';
+import Stats from './more/Stats.svelte';
+import Profiles from './more/Profiles.svelte';
+import ProfileEdit from './more/ProfileEdit.svelte';
+import Appearance from './more/Appearance.svelte';
+import Users from './more/Users.svelte';
+import Instance from './more/Instance.svelte';
+import About from './more/About.svelte';
+
+/** Groups on the More page, in this order (header: locale key, none = without header). */
+export const moreGroups = [
+  { id: 'you', header: 'more.section_you' },
+  { id: 'workshop', header: 'more.section_workshop' },
+  { id: 'admin', header: 'more.section_admin' },
+  { id: 'end' },
+];
+
+export const routes = [
+  { path: '/', component: Printers, more: { group: 'workshop', order: 10, icon: 'printer', tint: '#30b0c7', label: 'more.printers' } },
+  { path: '/print', component: Print },
+  { path: '/printer/:id', component: PrinterDetail, props: (p) => ({ printerId: Number(p.id) }), key: (p) => p.id },
+  { path: '/search', component: Search, key: (p, q) => `${q.q}|${q.order}` },
+  { path: '/library', component: Library },
+  { path: '/more', component: More },
+  { path: '/more/account', component: Account },
+  { path: '/more/appearance', component: Appearance, more: { group: 'you', order: 10, icon: 'paintbrush', tint: '#5856d6', label: 'more.appearance' } },
+  { path: '/more/notifications', component: Notifications, more: { group: 'you', order: 20, icon: 'bell', tint: '#ff3b30', label: 'more.notifications' } },
+  { path: '/more/tokens', component: Tokens, more: { group: 'you', order: 30, icon: 'key', tint: '#ff9500', label: 'more.tokens' } },
+  { path: '/more/accounts', component: Accounts, more: { group: 'you', order: 40, icon: 'link', tint: '#00ae42', label: 'more.accounts' } },
+  { path: '/more/spools', component: Spools, more: { group: 'workshop', order: 20, icon: 'spool', tint: '#ff9500', label: 'more.spools' } },
+  { path: '/more/stats', component: Stats, more: { group: 'workshop', order: 30, icon: 'gauge', tint: '#af52de', label: 'more.stats' } },
+  { path: '/more/profiles', component: Profiles, more: { group: 'workshop', order: 40, icon: 'sliders', tint: '#34c759', label: 'more.profiles' } },
+  { path: '/more/profiles/:id', component: ProfileEdit, props: (p) => ({ profileId: Number(p.id) }), key: (p) => p.id },
+  { path: '/more/users', component: Users, role: 'admin', more: { group: 'admin', order: 10, icon: 'people', tint: '#007aff', label: 'more.users' } },
+  { path: '/more/instance', component: Instance, role: 'admin', more: { group: 'admin', order: 20, icon: 'gear', tint: '#8e8e93', label: 'more.instance' } },
+  { path: '/more/about', component: About, more: { group: 'end', order: 10, icon: 'info', tint: '#8e8e93', label: 'more.about' } },
+];
