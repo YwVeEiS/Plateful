@@ -112,12 +112,40 @@ def status(body: EndpointIn, user: dict = Depends(current_user), conn: sqlite3.C
     return {"subscribed": bool(r), "prefs": json.loads(r["prefs"]) if r else _clean_prefs({})}
 
 
+class TestIn(BaseModel):
+    image: bool = False   # like a hit of the failure detection: sample picture and buttons (admins only)
+
+
 @router.post("/test")
-async def test(user: dict = Depends(current_user)):
+async def test(body: TestIn | None = None, user: dict = Depends(current_user)):
+    if body and body.image:
+        if user["role"] != "admin":
+            raise HTTPException(403, {"code": "admin_only"})
+        from .detect import image_url
+        post = "/api/push/test/action"
+        n = await notify("test", "Plateful: pausiert – sieht nach Spaghetti aus",
+                         "Test: So sieht eine Meldung der Fehlererkennung aus. Die Knöpfe ändern nichts.", url="#/",
+                         tag="test-detect", user_id=user["id"], image=image_url(0),
+                         actions=[{"action": "resume", "title": "Weiterdrucken (Fehlalarm)", "post": post,
+                                   "body": {"then": "resume"}},
+                                  {"action": "cancel", "title": "Abbrechen", "post": post, "body": {"then": "cancel"}}])
+        return {"sent": n}   # the Android app shows it from the notices, so 0 Web Push subscriptions is fine
     n = await notify("test", "Plateful", "Mitteilungen sind eingeschaltet.", url="#/", user_id=user["id"])
     if not n:
         raise HTTPException(409, {"code": "push_none"})
     return {"sent": n}
+
+
+class TestActionIn(BaseModel):
+    then: str = Field(default="", max_length=20)
+
+
+@router.post("/test/action")
+async def test_action(body: TestActionIn, user: dict = Depends(current_user)):
+    """Button of the test notification: changes nothing, answers with a notification that it arrived."""
+    await notify("test", "Plateful", f"Knopf „{body.then}“ ist angekommen.", url="#/", tag="test-detect",
+                 user_id=user["id"], keep=True)
+    return {"ok": True}
 
 
 # --- Sending ---------------------------------------------------------------------------
@@ -139,11 +167,15 @@ def _send_one(sub: dict, payload: str) -> int:
 
 
 async def notify(kind: str, title: str, body: str, url: str = "#/", tag: str | None = None,
-                 user_id: int | None = None) -> int:
+                 user_id: int | None = None, image: str | None = None, actions: list[dict] | None = None,
+                 keep: bool = False) -> int:
     """Send to all subscriptions (or one account's) that want this kind of notification. Returns the count.
-    Also kept as a notice for apps without Web Push (Android, /api/push/notices)."""
-    if kind != "test":
-        _keep_notice(kind, title, body, url, tag or kind, user_id)
+    Also kept as a notice for apps without Web Push (Android, /api/push/notices); test notifications only with a
+    picture or `keep`.
+    image: URL path of a picture that loads without sign-in (signed), actions: buttons
+    [{action, title, post, body}], each one a POST to `post` with `body` (with the session cookie)."""
+    if kind != "test" or image or keep:
+        _keep_notice(kind, title, body, url, tag or kind, user_id, image, actions)
     if not public_key():
         return 0
     conn = db.connect()
@@ -159,7 +191,12 @@ async def notify(kind: str, title: str, body: str, url: str = "#/", tag: str | N
         conn.close()
     if not subs:
         return 0
-    payload = json.dumps({"title": title, "body": body, "url": url, "tag": tag or kind})
+    data = {"title": title, "body": body, "url": url, "tag": tag or kind}
+    if image:
+        data["image"] = image
+    if actions:
+        data["actions"] = actions
+    payload = json.dumps(data)
     results = await asyncio.gather(*(asyncio.to_thread(_send_one, s, payload) for s in subs))
     gone = [s["id"] for s, code in zip(subs, results) if code in (404, 410)]
     ok = [s["id"] for s, code in zip(subs, results) if 200 <= code < 300]
@@ -180,11 +217,12 @@ async def notify(kind: str, title: str, body: str, url: str = "#/", tag: str | N
 NOTICE_DAYS = 3
 
 
-def _keep_notice(kind: str, title: str, body: str, url: str, tag: str, user_id: int | None) -> None:
+def _keep_notice(kind: str, title: str, body: str, url: str, tag: str, user_id: int | None,
+                 image: str | None = None, actions: list[dict] | None = None) -> None:
     conn = db.connect()
     try:
-        conn.execute("INSERT INTO notices(user_id, kind, title, body, url, tag) VALUES (?,?,?,?,?,?)",
-                     (user_id, kind, title, body, url, tag))
+        conn.execute("INSERT INTO notices(user_id, kind, title, body, url, tag, image, actions) VALUES (?,?,?,?,?,?,?,?)",
+                     (user_id, kind, title, body, url, tag, image, json.dumps(actions) if actions else None))
         conn.execute("DELETE FROM notices WHERE created_at < datetime('now', ?)", (f"-{NOTICE_DAYS} days",))
     except sqlite3.Error:
         log.exception("Keeping notice")
@@ -200,8 +238,12 @@ def notices(after: int = -1, user: dict = Depends(current_user), conn: sqlite3.C
     if after < 0:
         return {"notices": [], "last": last}
     items = rows(conn.execute(
-        "SELECT id, kind, title, body, url, tag, created_at FROM notices "
+        "SELECT id, kind, title, body, url, tag, image, actions, created_at FROM notices "
         "WHERE id > ? AND (user_id IS NULL OR user_id = ?) ORDER BY id LIMIT 50", (after, user["id"])))
+    for n in items:
+        n["actions"] = json.loads(n["actions"]) if n["actions"] else []
+        if not n["image"]:
+            del n["image"]
     return {"notices": items, "last": max([last, *[n["id"] for n in items]])}
 
 

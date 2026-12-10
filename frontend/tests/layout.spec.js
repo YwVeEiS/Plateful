@@ -123,6 +123,7 @@ for (const size of WIDTHS) {
       ['/', 'button.gear'],
       ['/', '.card button:has-text("Abbrechen")'],
       ['/printer/1', 'button.tool'],
+      ['/printer/1', 'button:has-text("Letzte Treffer")'],
       ['/print', '.samples button'],
     ];
     for (const [path, button] of SHEETS) {

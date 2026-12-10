@@ -41,6 +41,9 @@
     detBase = session.app.detect_base || '';
   }
 
+  // README section "AI failure detection" (Docker Compose profile `detect`)
+  const guideUrl = `${import.meta.env.VITE_SOURCE_URL || 'https://github.com/YwVeEiS/Plateful'}#ai-failure-detection-obico-ml-api`;
+
   async function testDetect() {
     testing = true;
     try {
@@ -132,6 +135,8 @@
       <Field label={t('detect.token')} bind:value={detToken} type="password" autocomplete="off"
              placeholder={session.app.detect_token_set ? t('detect.token_set') : ''} />
       <Field label={t('detect.base')} hint={t('detect.base_hint')} bind:value={detBase} type="url" placeholder="http://192.168.1.10:8321" />
+      <a class="guide" href={guideUrl} target="_blank" rel="noopener">{t('detect.setup_guide')}</a>
+      <p class="hint">{t('detect.setup_guide_hint')}</p>
       <div class="save inline">
         {#if session.app.detect_url}
           <Button kind="gray" busy={testing} onclick={testDetect}>{t('detect.test')}</Button>
@@ -160,6 +165,18 @@
     display: grid;
     grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
     gap: 12px;
+  }
+  .guide {
+    font-size: 15px;
+    color: var(--accent);
+    text-decoration: none;
+    overflow-wrap: anywhere;
+  }
+  .hint {
+    margin: -8px 0 0;
+    font-size: 13px;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
   }
   .save.inline {
     margin: 0;

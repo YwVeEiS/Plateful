@@ -7,6 +7,9 @@ import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.drawable.Icon;
 import android.webkit.CookieManager;
 
 import org.json.JSONArray;
@@ -103,6 +106,30 @@ final class Notices {
                 de ? "Laufender Druck" : "Running print", NotificationManager.IMPORTANCE_LOW));
     }
 
+    /** Picture of a notice (failure detection: camera frame, signed URL that loads without sign-in), or null. */
+    static Bitmap picture(String base, String path) {
+        if (path == null || path.isEmpty() || !path.startsWith("/api/")) return null;
+        try {
+            HttpURLConnection con = (HttpURLConnection) new URL(base + path).openConnection();
+            try {
+                con.setConnectTimeout(10000);
+                con.setReadTimeout(15000);
+                if (con.getResponseCode() != 200) return null;
+                try (InputStream in = con.getInputStream()) {
+                    return BitmapFactory.decodeStream(in);
+                }
+            } finally {
+                con.disconnect();
+            }
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    static int notificationId(String tag) {
+        return 100 + Math.abs(tag.hashCode() % 100000);
+    }
+
     private static void show(Context c, String base, JSONObject n) {
         if (n == null) return;
         channels(c);
@@ -112,18 +139,39 @@ final class Notices {
                 .putExtra(MainActivity.OPEN, n.optString("url", "#/"))
                 .putExtra(MainActivity.OPEN_BASE, base)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        int id = 100 + Math.abs(tag.hashCode() % 100000);
+        int id = notificationId(tag);
         PendingIntent pi = PendingIntent.getActivity(c, id, open,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        Notification note = new Notification.Builder(c, CH_EVENTS)
+        Notification.Builder b = new Notification.Builder(c, CH_EVENTS)
                 .setSmallIcon(R.drawable.ic_stat)
                 .setContentTitle(n.optString("title"))
                 .setContentText(n.optString("body"))
-                .setStyle(new Notification.BigTextStyle().bigText(n.optString("body")))
                 .setCategory("problem".equals(n.optString("kind")) ? Notification.CATEGORY_ERROR : Notification.CATEGORY_STATUS)
                 .setContentIntent(pi)
-                .setAutoCancel(true)
-                .build();
-        c.getSystemService(NotificationManager.class).notify(id, note);
+                .setAutoCancel(true);
+        Bitmap pic = picture(base, n.optString("image", null));
+        if (pic != null) {
+            b.setLargeIcon(pic).setStyle(new Notification.BigPictureStyle()
+                    .bigPicture(pic).bigLargeIcon((Icon) null).setSummaryText(n.optString("body")));
+        } else {
+            b.setStyle(new Notification.BigTextStyle().bigText(n.optString("body")));
+        }
+        // buttons (failure detection): NoticeAction sends the POST with the web app's session cookie
+        JSONArray acts = n.optJSONArray("actions");
+        for (int i = 0; acts != null && i < acts.length() && i < 3; i++) {
+            JSONObject a = acts.optJSONObject(i);
+            if (a == null || !a.optString("post").startsWith("/api/")) continue;
+            Intent act = new Intent(c, NoticeAction.class)
+                    .setAction(NoticeAction.ACTION + "." + id + "." + i)
+                    .putExtra(NoticeAction.BASE, base)
+                    .putExtra(NoticeAction.POST, a.optString("post"))
+                    .putExtra(NoticeAction.BODY, a.has("body") ? a.optJSONObject("body").toString() : "{}")
+                    .putExtra(NoticeAction.ID, id)
+                    .putExtra(NoticeAction.OPEN, n.optString("url", "#/"));
+            PendingIntent api = PendingIntent.getBroadcast(c, id * 4 + i, act,
+                    PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+            b.addAction(new Notification.Action.Builder(null, a.optString("title"), api).build());
+        }
+        c.getSystemService(NotificationManager.class).notify(id, b.build());
     }
 }

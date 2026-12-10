@@ -30,7 +30,8 @@ const tool = (index, color) => ({
 function printer(id, status) {
   return {
     id, name: SHORT_LONG, model: id === 1 ? 'snapmaker_u1' : 'bambu_p1s', protocol: id === 1 ? 'moonraker' : 'bambu',
-    host: 'printer.invalid', serial: null, has_access_code: false, settings: {}, plate_clear: true, cameras: [],
+    host: 'printer.invalid', serial: null, has_access_code: false, settings: {}, plate_clear: true,
+    cameras: id === 1 ? [{ id: 'main', name: LONG }] : [], // printer 1: camera, so its page shows the failure detection
     state: {
       status, stage: null, progress: status === 'printing' ? 0.42 : null, remaining: status === 'printing' ? 5400 : null,
       elapsed: status === 'printing' ? 3600 : null, layer: 12, layers: 240,
@@ -74,6 +75,13 @@ const spool = (id) => ({
   id, name: LONG, vendor: LONG, material: 'PLA', color: '#FF3B30', colors: [], initial_weight: 1000,
   remaining_weight: 400, used_weight: 600, percent: 40, price: 20, price_own: false, location: LONG, comment: LONG,
   archived: false, first_used: now, last_used: now, registered: now, chip: false, auto: false, needs_check: false,
+});
+
+// frame 640 × 480 (as an inline picture, the test answers only /api/*), one box of the ML API
+const frame = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480"><rect width="640" height="480" fill="#333"/></svg>')}`;
+const detection = (id, feedback) => ({
+  id, printer_id: 1, job_id: 1, score: 0.93, boxes: [{ conf: 0.9, box: [320, 240, 200, 120] }], action: 'pause',
+  feedback, created_at: now, image_url: frame,
 });
 
 const profile = (id, kind) => ({
@@ -122,6 +130,12 @@ const answers = {
   },
   '/printers/1/cameras': { cameras: [{ name: LONG, url: `http://camera.invalid/${LONG}`, kind: 'mjpeg' }] },
   '/printers/1/nozzle': { reported: null, profile: null, suggest: null },
+  // failure detection: a hit without feedback (banner on the printer page) and the list of hits
+  '/printers/1/detect': {
+    on: true, action: 'pause', sensitivity: 'normal', active: true, level: 'bad', score: 0.93, frames: 12, checked: 1,
+    error: null, paused: true, relaxed: 1, configured: true, hit: detection(1, null),
+  },
+  '/printers/1/detections': { detections: [detection(1, null), detection(2, 'false'), detection(3, 'real')] },
   '/import/search': {
     total: 2, more: false,
     items: [1, 2].map((id) => ({
