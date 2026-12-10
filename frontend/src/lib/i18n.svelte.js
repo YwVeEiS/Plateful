@@ -1,8 +1,13 @@
 // Translations: t('area.key', {placeholder}). If a text is missing in English, the German one applies.
 import de from './locales/de.js';
 import en from './locales/en.js';
+import { mergeAreas } from './locales/merge.js';
 
-const messages = { de, en };
+// plus the texts per area in locales/de/*.js and locales/en/*.js (see merge.js)
+const messages = {
+  de: mergeAreas(de, import.meta.glob('./locales/de/*.js', { eager: true, import: 'default' })),
+  en: mergeAreas(en, import.meta.glob('./locales/en/*.js', { eager: true, import: 'default' })),
+};
 export const LANGUAGES = ['de', 'en'];
 
 export const i18n = $state({ lang: detect('auto') });

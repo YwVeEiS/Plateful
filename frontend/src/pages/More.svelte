@@ -6,6 +6,8 @@
   import Segmented from '../components/Segmented.svelte';
   import { session, logout, appVersion } from '../lib/session.svelte.js';
   import { deviceSwitch } from '../lib/nativeapp.js';
+  import { routes, moreGroups } from './routes.js';
+  import { moreEntries } from '../lib/routematch.js';
 
   // only in the app with a server (desktop, Android): slice on the server or on this device,
   // everything else still goes through the server
@@ -39,31 +41,20 @@
     </List>
   {/if}
 
-  <List header={t('more.section_you')}>
-    <Row icon="paintbrush" tint="#5856d6" title={t('more.appearance')} href="#/more/appearance" />
-    <Row icon="bell" tint="#ff3b30" title={t('more.notifications')} href="#/more/notifications" />
-    <Row icon="key" tint="#ff9500" title={t('more.tokens')} href="#/more/tokens" />
-    <Row icon="link" tint="#00ae42" title={t('more.accounts')} href="#/more/accounts" />
-  </List>
-
-  <List header={t('more.section_workshop')}>
-    <Row icon="printer" tint="#30b0c7" title={t('more.printers')} href="#/" />
-    <Row icon="spool" tint="#ff9500" title={t('more.spools')} href="#/more/spools" />
-    <Row icon="gauge" tint="#af52de" title={t('more.stats')} href="#/more/stats" />
-    <Row icon="sliders" tint="#34c759" title={t('more.profiles')} href="#/more/profiles" />
-  </List>
-
-  {#if session.user.is_admin}
-    <List header={t('more.section_admin')}>
-      <Row icon="people" tint="#007aff" title={t('more.users')} href="#/more/users" />
-      <Row icon="gear" tint="#8e8e93" title={t('more.instance')} href="#/more/instance" />
-    </List>
-  {/if}
-
-  <List>
-    <Row icon="info" tint="#8e8e93" title={t('more.about')} href="#/more/about" />
-    <Row title={t('more.logout')} danger onclick={logout} />
-  </List>
+  <!-- entries from the page register (routes.js); the last group ends with "Sign out" -->
+  {#each moreGroups as g, i (g.id)}
+    {@const entries = moreEntries(routes, g.id, session.user)}
+    {#if entries.length || i === moreGroups.length - 1}
+      <List header={g.header ? t(g.header) : undefined}>
+        {#each entries as r (r.path)}
+          <Row icon={r.more.icon} tint={r.more.tint} title={t(r.more.label)} href={`#${r.path}`} />
+        {/each}
+        {#if i === moreGroups.length - 1}
+          <Row title={t('more.logout')} danger onclick={logout} />
+        {/if}
+      </List>
+    {/if}
+  {/each}
 
   <p class="version caption">Plateful {appVersion}</p>
 </Page>

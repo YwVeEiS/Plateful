@@ -40,6 +40,7 @@ fi
   --paths "$ROOT/backend" \
   --collect-submodules app --collect-submodules uvicorn \
   --collect-data argon2 --copy-metadata fastapi \
+  --add-data "$ROOT/backend/app/migrations:app/migrations" \
   "$ROOT/backend/local_main.py"
 mv "$HERE/build/dist/plateful-server" "$DIST/server"
 

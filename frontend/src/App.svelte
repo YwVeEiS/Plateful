@@ -6,24 +6,8 @@
   import Login from './pages/Login.svelte';
   import Join from './pages/Join.svelte';
   import Reset from './pages/Reset.svelte';
-  import Printers from './pages/Printers.svelte';
-  import Print from './pages/Print.svelte';
-  import PrinterDetail from './pages/PrinterDetail.svelte';
-  import Notifications from './pages/more/Notifications.svelte';
-  import Tokens from './pages/more/Tokens.svelte';
-  import Accounts from './pages/more/Accounts.svelte';
-  import Spools from './pages/more/Spools.svelte';
-  import Stats from './pages/more/Stats.svelte';
-  import Profiles from './pages/more/Profiles.svelte';
-  import ProfileEdit from './pages/more/ProfileEdit.svelte';
-  import Library from './pages/Library.svelte';
-  import Search from './pages/Search.svelte';
-  import More from './pages/More.svelte';
-  import Account from './pages/more/Account.svelte';
-  import Appearance from './pages/more/Appearance.svelte';
-  import Users from './pages/more/Users.svelte';
-  import Instance from './pages/more/Instance.svelte';
-  import About from './pages/more/About.svelte';
+  import { routes } from './pages/routes.js';
+  import { matchRoute, allowed, parentPath } from './lib/routematch.js';
   import { route, go } from './lib/router.svelte.js';
   import { session, loadSession } from './lib/session.svelte.js';
   import { live, connectLive, disconnectLive } from './lib/live.svelte.js';
@@ -47,12 +31,15 @@
   const offline = $derived(!!session.user && live.everConnected && !live.connected && live.offlineSince && now - live.offlineSince > 4000);
 
   const top = $derived(route.parts[0] ?? '');
-  const sub = $derived(route.parts[1] ?? '');
 
-  // admin pages only for admins
+  // page from the register (pages/routes.js)
+  const page = $derived(matchRoute(routes, route.parts));
+  const pageKey = $derived(page && `${page.route.path}|${page.route.key?.(page.params, route.query) ?? ''}`);
+
+  // pages with a role (admin) only for that role
   $effect(() => {
-    if (session.user && top === 'more' && (sub === 'users' || sub === 'instance') && !session.user.is_admin) {
-      go('/more', { replace: true });
+    if (session.user && page && !allowed(page.route, session.user)) {
+      go(parentPath(page.route), { replace: true });
     }
   });
 
@@ -82,44 +69,11 @@
 {:else}
   <Nav />
   <main class="main">
-    {#if top === ''}
-      <Printers />
-    {:else if top === 'print'}
-      <Print />
-    {:else if top === 'printer' && sub}
-      {#key sub}<PrinterDetail printerId={Number(sub)} />{/key}
-    {:else if top === 'search'}
-      {#key `${route.query.q}|${route.query.order}`}<Search />{/key}
-    {:else if top === 'library'}
-      <Library />
-    {:else if top === 'more' && sub === 'account'}
-      <Account />
-    {:else if top === 'more' && sub === 'notifications'}
-      <Notifications />
-    {:else if top === 'more' && sub === 'tokens'}
-      <Tokens />
-    {:else if top === 'more' && sub === 'accounts'}
-      <Accounts />
-    {:else if top === 'more' && sub === 'spools'}
-      <Spools />
-    {:else if top === 'more' && sub === 'stats'}
-      <Stats />
-    {:else if top === 'more' && sub === 'profiles' && route.parts[2]}
-      {#key route.parts[2]}<ProfileEdit profileId={Number(route.parts[2])} />{/key}
-    {:else if top === 'more' && sub === 'profiles'}
-      <Profiles />
-    {:else if top === 'more' && sub === 'appearance'}
-      <Appearance />
-    {:else if top === 'more' && sub === 'users'}
-      <Users />
-    {:else if top === 'more' && sub === 'instance'}
-      <Instance />
-    {:else if top === 'more' && sub === 'about'}
-      <About />
-    {:else if top === 'more'}
-      <More />
-    {:else}
-      <Printers />
+    {#if page}
+      {#key pageKey}
+        {@const Page = page.route.component}
+        <Page {...page.route.props?.(page.params, route.query)} />
+      {/key}
     {/if}
   </main>
 {/if}
