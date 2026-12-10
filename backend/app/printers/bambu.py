@@ -658,18 +658,43 @@ def ftps_delete(host: str, code: str, paths: list[str]) -> None:
         _quit(f)
 
 
-async def probe(host: str, serial: str, code: str, timeout: float = 8) -> dict:
-    """Check access: MQTT sign-in and an answer to pushall. Raises PrinterError."""
+# MQTT reason codes for a wrong access code (MQTT 3.1.1: 4/5, MQTT 5: 134/135)
+_AUTH_CODES = {4, 5, 134, 135}
+
+
+def _probe_error(exc: BaseException) -> PrinterError:
+    """Error of the connection attempt → clear code for the setup:
+    bambu_refused: port closed, usually LAN mode or developer mode off;
+    bambu_busy: the printer drops the connection, usually too many open connections (Bambu Studio, Handy app);
+    printer_unreachable: no answer at all (wrong address, printer off)."""
+    if isinstance(exc, ConnectionRefusedError):
+        return PrinterError("bambu_refused", str(exc))
+    if isinstance(exc, (ConnectionResetError, ConnectionAbortedError, BrokenPipeError, ssl.SSLEOFError)):
+        return PrinterError("bambu_busy", str(exc))
+    return PrinterError("printer_unreachable", str(exc))
+
+
+async def probe(host: str, serial: str, code: str, timeout: float = 8, client_factory=None) -> dict:
+    """Check access: MQTT sign-in and an answer to pushall. Raises PrinterError with
+    bambu_auth (wrong access code), bambu_refused, bambu_busy, printer_unreachable or no_answer."""
     done = threading.Event()
     result: dict = {}
 
     def on_connect(c, u, f, rc, p=None):
-        if getattr(rc, "is_failure", False):
-            result["error"] = "access_denied"
+        if getattr(rc, "is_failure", False) or (isinstance(rc, int) and rc != 0):
+            value = getattr(rc, "value", rc)
+            result["error"] = "bambu_auth" if value in _AUTH_CODES else "bambu_busy"
             done.set()
             return
+        result["connected"] = True
         c.subscribe(f"device/{serial}/report")
         c.publish(f"device/{serial}/request", json.dumps({"pushing": {"sequence_id": "0", "command": "pushall"}}))
+
+    def on_disconnect(c, u, f=None, rc=None, p=None):
+        # dropped before the sign-in was answered: the printer takes no further connections
+        if not result.get("connected") and not result.get("error"):
+            result["error"] = "bambu_busy"
+            done.set()
 
     def on_message(c, u, m):
         try:
@@ -678,14 +703,17 @@ async def probe(host: str, serial: str, code: str, timeout: float = 8) -> dict:
             pass
         done.set()
 
-    c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"plateful-probe-{int(time.time())}")
+    if client_factory:
+        c = client_factory()
+    else:
+        c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"plateful-probe-{int(time.time())}")
+        c.tls_set_context(_tls())
     c.username_pw_set("bblp", code)
-    c.tls_set_context(_tls())
-    c.on_connect, c.on_message = on_connect, on_message
+    c.on_connect, c.on_message, c.on_disconnect = on_connect, on_message, on_disconnect
     try:
         await asyncio.to_thread(c.connect, host, 8883, 20)
     except Exception as e:  # noqa: BLE001
-        raise PrinterError("printer_unreachable", str(e)) from None
+        raise _probe_error(e) from None
     c.loop_start()
     try:
         ok = await asyncio.to_thread(done.wait, timeout)

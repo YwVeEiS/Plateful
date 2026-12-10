@@ -2,7 +2,7 @@
 // no spaces) every page and the main sheets must fit, document.scrollWidth <= clientWidth.
 // Bars that scroll on purpose (plate bar) scroll inside themselves, not the page.
 import { test, expect } from '@playwright/test';
-import { answer, cubeStl } from './fixtures/api.js';
+import { answer, cubeStl, onboarding, onboardingPost } from './fixtures/api.js';
 
 const WIDTHS = [
   { width: 320, height: 640 },
@@ -33,6 +33,7 @@ const PAGES = [
   '/more/users',
   '/more/instance',
   '/more/about',
+  '/setup',
 ];
 
 const missing = new Set();
@@ -135,6 +136,39 @@ for (const size of WIDTHS) {
         await page.locator('dialog[open]').first().waitFor();
         await page.waitForTimeout(400);
         await expectFits(page, `sheet ${path} ${button}`);
+        expect(errors, 'JS errors').toEqual([]);
+      });
+    }
+
+    // setup assistant: every step with long names (search → connect via the first hit)
+    for (const step of ['search', 'check', 'plate', 'test', 'done']) {
+      test(`setup step ${step}`, async ({ page }) => {
+        const errors = [];
+        page.on('pageerror', (e) => errors.push(e.message));
+        await mockApi(page);
+        await page.route(/\/api\/(onboarding|printers\/discover|samples\/[^/]+|slices)$/, (route) => {
+          const path = new URL(route.request().url()).pathname.replace(/^\/api/, '');
+          if (route.request().method() === 'GET') return route.fulfill({ json: path === '/onboarding' ? onboarding(step) : answer(path) });
+          return route.fulfill({ json: onboardingPost(path) });
+        });
+        await page.goto('/#/setup');
+        await page.locator('.wizard .ob-title').waitFor();
+        await page.waitForLoadState('networkidle');
+        await page.waitForTimeout(300);
+        await expectFits(page, `setup ${step}`);
+        if (step === 'search') {
+          await page.locator('.wizard button.row').first().click(); // Bambu with LAN mode off: instructions first
+          await page.locator('.wizard img[src$="bambu-lan.svg"]').waitFor();
+          await expectFits(page, 'setup connect lan');
+          await page.locator('.wizard button:has-text("Erledigt")').click();
+          await page.locator('.wizard img[src$="bambu-code.svg"]').waitFor();
+          await expectFits(page, 'setup connect code');
+        }
+        if (step === 'test') {
+          await page.getByRole('button', { name: 'Drucken', exact: true }).click();
+          await page.locator('dialog[open]').waitFor();
+          await expectFits(page, 'setup plate question');
+        }
         expect(errors, 'JS errors').toEqual([]);
       });
     }

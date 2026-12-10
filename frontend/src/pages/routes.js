@@ -23,6 +23,7 @@ import Appearance from './more/Appearance.svelte';
 import Users from './more/Users.svelte';
 import Instance from './more/Instance.svelte';
 import About from './more/About.svelte';
+import Onboarding from '../components/onboarding/Onboarding.svelte';
 
 /** Groups on the More page, in this order (header: locale key, none = without header). */
 export const moreGroups = [
@@ -39,6 +40,7 @@ export const routes = [
   { path: '/search', component: Search, key: (p, q) => `${q.q}|${q.order}` },
   { path: '/library', component: Library },
   { path: '/more', component: More },
+  { path: '/setup', component: Onboarding, role: 'admin', more: { group: 'admin', order: 5, icon: 'sparkles', tint: '#ff2d55', label: 'more.onboarding' } },
   { path: '/more/account', component: Account },
   { path: '/more/appearance', component: Appearance, more: { group: 'you', order: 10, icon: 'paintbrush', tint: '#5856d6', label: 'more.appearance' } },
   { path: '/more/notifications', component: Notifications, more: { group: 'you', order: 20, icon: 'bell', tint: '#ff3b30', label: 'more.notifications' } },
