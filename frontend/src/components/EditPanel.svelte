@@ -247,13 +247,13 @@
   /* six tabs need about 85 px each; on a narrower panel (phone, larger font) two rows of three */
   @container editpanel (max-width: 540px) {
     .tabs {
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       grid-auto-flow: row;
     }
   }
   .cutrow {
     display: grid;
-    grid-template-columns: 1fr 110px;
+    grid-template-columns: minmax(0, 1fr) 110px;
     gap: 10px;
     align-items: center;
   }
@@ -308,7 +308,7 @@
   }
   .actions {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 6px;
   }
   .actions .chip {
@@ -333,7 +333,7 @@
   }
   .steps {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 6px;
     margin-bottom: 4px;
   }
@@ -359,12 +359,12 @@
   }
   .row {
     display: grid;
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 6px;
   }
   .fields {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 8px 12px;
   }
   .fields label {
@@ -377,7 +377,7 @@
   }
   .copies {
     display: grid;
-    grid-template-columns: 1fr auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     gap: 8px;
     align-items: end;
   }

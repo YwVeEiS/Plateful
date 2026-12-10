@@ -104,9 +104,12 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
+    /* inherited by everything a page puts into the row: long names wrap instead of widening it */
+    overflow-wrap: anywhere;
   }
   .title {
     font-size: 17px;
+    overflow-wrap: anywhere;
   }
   .title.danger {
     color: var(--danger);
@@ -116,11 +119,16 @@
     color: var(--text-2);
     overflow: hidden;
     text-overflow: ellipsis;
+    overflow-wrap: anywhere;
   }
   .value {
     color: var(--text-2);
     font-size: 16px;
     white-space: nowrap;
+    min-width: 0;
+    max-width: 50%;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .row :global(.chev) {
     color: var(--text-3);

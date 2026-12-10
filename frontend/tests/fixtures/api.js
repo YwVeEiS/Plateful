@@ -1,0 +1,160 @@
+// Answers for every /api/* call of the layout test. All names are long and without spaces,
+// so nothing can wrap at a space: the layout has to cut or break them itself.
+export const LONG = 'Sehr_langer_Dateiname_ohne_Leerzeichen_'.repeat(4).slice(0, 120);
+const SHORT_LONG = LONG.slice(0, 60); // printer and token names are limited to 60 characters
+
+const now = '2026-12-10 10:00:00';
+const user = {
+  id: 1, username: SHORT_LONG, display_name: SHORT_LONG, role: 'admin', is_admin: true,
+  settings: { language: 'de', theme: 'light', accent: '', advanced: true },
+};
+const app = {
+  instance_name: SHORT_LONG, default_language: 'de', accent: 'blue', spoolman_url: 'http://spoolman.invalid',
+  price_per_kg: 20, currency: 'EUR', detect_url: '', detect_base: '', detect_token_set: false,
+};
+
+const catalog = {
+  models: {
+    snapmaker_u1: { label: 'Snapmaker U1', machine: 'Snapmaker U1 (0.4 nozzle)', protocol: 'moonraker',
+      plates: ['textured', 'smooth'], default_plate: 'textured', tools: 4, vendor: 'Snapmaker', nozzle: '0.4' },
+    bambu_p1s: { label: 'Bambu Lab P1S', machine: 'Bambu Lab P1S 0.4 nozzle', protocol: 'bambu',
+      plates: ['textured', 'smooth'], default_plate: 'textured', tools: 4, vendor: 'Bambu Lab', nozzle: '0.4' },
+  },
+};
+
+const tool = (index, color) => ({
+  index, label: String(index + 1), type: 'PLA', sub_type: LONG, vendor: LONG, color, loaded: true, empty: false,
+  remain: 80, bambu_id: null, spool_id: index === 0 ? 1 : null,
+});
+
+function printer(id, status) {
+  return {
+    id, name: SHORT_LONG, model: id === 1 ? 'snapmaker_u1' : 'bambu_p1s', protocol: id === 1 ? 'moonraker' : 'bambu',
+    host: 'printer.invalid', serial: null, has_access_code: false, settings: {}, plate_clear: true, cameras: [],
+    state: {
+      status, stage: null, progress: status === 'printing' ? 0.42 : null, remaining: status === 'printing' ? 5400 : null,
+      elapsed: status === 'printing' ? 3600 : null, layer: 12, layers: 240,
+      job_file: `${LONG}.gcode`, job_name: LONG,
+      temps: { nozzle: [{ cur: 215, target: 215 }], bed: { cur: 60, target: 60 } },
+      tools: [tool(0, '#FF3B30'), tool(1, '#34C759'), tool(2, '#007AFF'), tool(3, '#FFFFFF')],
+      error: status === 'error' ? LONG : null, message: status === 'error' ? LONG : null, updated: 1,
+      light: true, speed: 2, fans: { part: 1 }, active_tool: 0, skipped_objects: [], current_object: null, nozzle: null,
+    },
+  };
+}
+
+const job = (id, status, position = 0) => ({
+  id, slice_id: id, printer_id: 1, user_id: 1, name: LONG, status, mapping: [0], options: {}, remote_file: null,
+  error: status === 'failed' ? { code: LONG } : null, position, created_at: now, started_at: now, finished_at: null,
+});
+
+const analysis = (plates) => ({
+  v: 2, type: '3mf', creator_settings: false, creator_printer: null, size_mm: [20, 20, 20],
+  filaments: [{ color: '#FF3B30', type: 'PLA' }, { color: '#007AFF', type: 'PLA' }],
+  plates: Array.from({ length: plates }, (_, i) => ({
+    index: i + 1, name: `${LONG}_${i + 1}`,
+    objects: [{ id: String(i), name: LONG }],
+  })),
+});
+
+// file 1 is an STL with several plates (so the plate bar shows and the 3D view gets a real model)
+const file = (id) => ({
+  id, name: `${LONG}_${id}${id === 1 ? '.stl' : '.3mf'}`, ext: id === 1 ? '.stl' : '.3mf', size: 123456, analysis: analysis(id === 1 ? 8 : 1),
+  created_at: now, last_printed: now, prints: 3, again_slice: id,
+});
+
+const historyItem = (id, status) => ({
+  id, name: LONG, status, printer_id: 1, printer: SHORT_LONG, user: SHORT_LONG, started_at: now, finished_at: now,
+  seconds: 3600, planned_seconds: 3600, file_id: 1, slice_id: id, grams: 12.3, cost: 0.25, estimated: false,
+  filaments: [{ material: 'PLA', color: '#FF3B30', grams: 12.3, cost: 0.25, spool_id: 1 }],
+  error: status === 'failed' ? { code: LONG } : null, thumbnail: null,
+});
+
+const spool = (id) => ({
+  id, name: LONG, vendor: LONG, material: 'PLA', color: '#FF3B30', colors: [], initial_weight: 1000,
+  remaining_weight: 400, used_weight: 600, percent: 40, price: 20, price_own: false, location: LONG, comment: LONG,
+  archived: false, first_used: now, last_used: now, registered: now, chip: false, auto: false, needs_check: false,
+});
+
+const profile = (id, kind) => ({
+  id, kind, name: LONG, inherits: LONG, owner: SHORT_LONG, editable: true, values: 12, material: 'PLA', updated_at: now,
+});
+
+// path without /api and without query → answer
+const answers = {
+  '/auth/state': { setup_needed: false, user, app, version: 'test', local: false },
+  '/catalog': catalog,
+  '/catalog/machines': { machines: [{ id: 'snapmaker_u1', label: LONG, vendor: LONG }] },
+  '/printers': { printers: [printer(1, 'printing'), printer(2, 'error'), printer(3, 'idle')] },
+  '/printers/1': printer(1, 'printing'),
+  '/printers/1/macros': { macros: [{ name: LONG }] },
+  '/printers/1/timelapses': { timelapses: [{ name: `${LONG}.mp4`, size: 1e6, modified: 1, thumb: null }] },
+  '/printers/1/objects': { objects: [{ id: '1', name: LONG }] },
+  '/jobs': { jobs: [job(1, 'printing'), job(2, 'queued', 1), job(3, 'queued', 2), job(4, 'failed')] },
+  '/files': { files: [file(1), file(2), file(3)] },
+  '/files/1': file(1),
+  '/history': { items: [historyItem(1, 'done'), historyItem(2, 'failed'), historyItem(3, 'cancelled')], more: false, currency: 'EUR' },
+  '/stats': {
+    days: 30, currency: 'EUR', estimated: false,
+    totals: { prints: 3, done: 1, failed: 1, cancelled: 1, seconds: 10800, grams: 36.9, cost: 0.75, success_rate: 0.5 },
+    printers: [{ printer_id: 1, name: SHORT_LONG, prints: 3, done: 1, seconds: 10800, grams: 36.9, cost: 0.75 }],
+    materials: [{ material: LONG, grams: 36.9, cost: 0.75, colors: [{ color: '#FF3B30', grams: 36.9 }] }],
+    months: [{ month: '2026-12', prints: 3, grams: 36.9, cost: 0.75, seconds: 10800 }],
+    top: [{ name: LONG, prints: 3, file_id: 1 }],
+  },
+  '/spools': { configured: true, spools: [spool(1), spool(2)], currency: 'EUR' },
+  '/profiles': { profiles: [profile(1, 'filament'), profile(2, 'process')] },
+  '/tokens': { tokens: [{ id: 1, name: SHORT_LONG, prefix: 'plt_abcd', created_at: now, last_used: now }] },
+  '/admin/users': [
+    { id: 1, username: SHORT_LONG, display_name: SHORT_LONG, role: 'admin', disabled: false, created_at: now, last_login: now },
+    { id: 2, username: LONG.slice(0, 40), display_name: '', role: 'user', disabled: true, created_at: now, last_login: null },
+  ],
+  '/admin/invites': [{ code: 'x'.repeat(40), role: 'user', created_at: now, expires_at: now, used_by: null }],
+  '/admin/settings': app,
+  '/samples': { models: [{ id: LONG, name: LONG, size: 1000 }] },
+  '/import/accounts': { makerworld: { connected: true, updated_at: now } },
+  '/push/status': { enabled: false, supported: false, subscriptions: 0 },
+  '/push/key': { key: '' },
+  '/me/profile': user,
+  '/profiles/1': {
+    ...profile(1, 'filament'), base: LONG, fallback: true, model: 'snapmaker_u1',
+    models: [{ id: 'snapmaker_u1', label: LONG }], fields: [], defaults: {}, set: {}, other: [LONG, LONG],
+  },
+  '/printers/1/cameras': { cameras: [{ name: LONG, url: `http://camera.invalid/${LONG}`, kind: 'mjpeg' }] },
+  '/printers/1/nozzle': { reported: null, profile: null, suggest: null },
+  '/import/search': {
+    total: 2, more: false,
+    items: [1, 2].map((id) => ({
+      id: String(id), url: `https://example.invalid/${id}`, title: LONG, author: LONG, cover: null, likes: 1234, downloads: 98765,
+    })),
+  },
+  '/files/1/scene': { bed: null, origin: [0, 0], plates: 1, items: [{ index: 0, m: null, name: LONG }], item_count: 1 },
+};
+
+/** Answer for a path (unknown paths get an empty object and are noted in `missing`). */
+export function answer(path, missing) {
+  if (path in answers) return answers[path];
+  if (/^\/slices\/\d+\/cost$/.test(path)) return { cost: 0.25, currency: 'EUR' };
+  if (/^\/printers\/\d+\/system-profiles$/.test(path)) return { processes: [], filaments: [{ name: LONG, material: 'PLA' }] };
+  if (/^\/jobs\/\d+\/objects$/.test(path)) return { objects: [{ id: '1', name: LONG, polygon: [] }], skipped: [], bed: null };
+  missing?.add(path);
+  return {};
+}
+
+// a small binary STL (one cube), for the 3D view
+export function cubeStl() {
+  const v = [
+    [0, 0, 0], [20, 0, 0], [20, 20, 0], [0, 20, 0], [0, 0, 20], [20, 0, 20], [20, 20, 20], [0, 20, 20],
+  ];
+  const faces = [
+    [0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4],
+    [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7],
+  ];
+  const buf = Buffer.alloc(84 + faces.length * 50);
+  buf.writeUInt32LE(faces.length, 80);
+  faces.forEach((f, i) => {
+    let o = 84 + i * 50 + 12;
+    for (const idx of f) for (const c of v[idx]) { buf.writeFloatLE(c, o); o += 4; }
+  });
+  return buf;
+}

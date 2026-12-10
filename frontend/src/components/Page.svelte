@@ -18,12 +18,14 @@
 <div class="page" class:narrow class:wide>
   <div class="bar" class:show={scrolled || !!backTo}>
     <div class="bar-inner">
-      {#if backTo}
-        <button type="button" class="back" onclick={() => back(backTo)}>
-          <Icon name="chevron-left" size={22} stroke={2.4} />
-          <span>{backLabel || t('common.back')}</span>
-        </button>
-      {/if}
+      <span class="bar-side">
+        {#if backTo}
+          <button type="button" class="back" onclick={() => back(backTo)}>
+            <Icon name="chevron-left" size={22} stroke={2.4} />
+            <span>{backLabel || t('common.back')}</span>
+          </button>
+        {/if}
+      </span>
       <span class="bar-title" class:visible={scrolled}>{title}</span>
       <span class="bar-actions">{#if actions}{@render actions()}{/if}</span>
     </div>
@@ -75,6 +77,7 @@
     position: relative;
     display: flex;
     align-items: center;
+    gap: 8px;
     height: 48px;
   }
   .back {
@@ -88,27 +91,38 @@
     font-size: 17px;
     padding: 8px 8px 8px 0;
     z-index: 1;
+    white-space: nowrap;
+  }
+  /* both sides grow alike, so a short title sits in the middle; a long one only gets the space between
+     them and is cut with … instead of running under the back button */
+  .bar-side,
+  .bar-actions {
+    flex: 1 1 0;
+    min-width: max-content;
+    display: flex;
   }
   .bar-title {
-    position: absolute;
-    left: 50%;
-    transform: translateX(-50%);
+    flex: 0 1 auto;
+    min-width: 0;
+    text-align: center;
     font-weight: 600;
     opacity: 0;
     transition: opacity 0.2s;
     pointer-events: none;
+    overflow: hidden;
+    text-overflow: ellipsis;
     white-space: nowrap;
   }
   .bar-title.visible {
     opacity: 1;
   }
   .bar-actions {
-    margin-left: auto;
-    display: flex;
+    justify-content: flex-end;
     gap: 8px;
   }
   .head {
     padding: 4px 0 24px;
+    overflow-wrap: anywhere;
   }
   .head .subhead {
     margin-top: 4px;

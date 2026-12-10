@@ -125,6 +125,7 @@
     gap: 3px;
     padding: 10px 12px 12px;
     min-width: 0;
+    overflow-wrap: anywhere;
   }
   .name {
     font-weight: 600;

@@ -1323,7 +1323,7 @@
   }
   @media (min-width: 900px) {
     .layout {
-      grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+      grid-template-columns: minmax(0, 1.minmax(0, 1fr)) minmax(0, 1fr);
       align-items: start;
     }
   }
@@ -1441,7 +1441,7 @@
   }
   .stats {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px;
   }
   .stat {
@@ -1686,6 +1686,20 @@
   }
   .go-row > :global(.btn:nth-child(3)) {
     padding: 0;
+  }
+  .go-row > :global(.btn) {
+    min-width: 0;
+    overflow: hidden;
+  }
+  /* very narrow phones (320 px): without icons and with less padding both buttons fit */
+  @media (max-width: 359px) {
+    .go-row > :global(.btn:not(:nth-child(3))) {
+      padding: 0 10px;
+      font-size: 15px;
+    }
+    .go-row > :global(.btn:not(:nth-child(3)) svg) {
+      display: none;
+    }
   }
   .status {
     margin: 0;

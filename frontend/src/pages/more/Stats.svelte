@@ -158,7 +158,7 @@
               <span class="dots">
                 {#each m.colors as c (c.color)}<i style:background={c.color}></i>{/each}
               </span>
-              <span class="mname">{m.material}</span>
+              <span class="mname" title={m.material}>{m.material}</span>
               <span class="mline"><span style:width={`${Math.max(2, (m.grams / maxMat) * 100)}%`}></span></span>
               <span class="mnum">{grams(m.grams)}<small>{money(m.cost, cur)}</small></span>
             </span>
@@ -227,12 +227,12 @@
   }
   .tiles {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 10px;
   }
   @media (max-width: 420px) {
     .tiles {
-      grid-template-columns: repeat(2, 1fr);
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
   .tile {
@@ -296,7 +296,7 @@
   }
   .mat {
     display: grid;
-    grid-template-columns: 52px 64px 1fr auto;
+    grid-template-columns: 52px 64px minmax(0, 1fr) auto;
     align-items: center;
     gap: 10px;
     width: 100%;
@@ -313,6 +313,10 @@
   }
   .mname {
     font-weight: 600;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .mline {
     height: 6px;

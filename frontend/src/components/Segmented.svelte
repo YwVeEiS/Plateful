@@ -24,7 +24,7 @@
   .seg {
     position: relative;
     display: grid;
-    grid-template-columns: repeat(var(--n), 1fr);
+    grid-template-columns: repeat(var(--n), minmax(0, 1fr));
     padding: 2px;
     border-radius: 10px;
     background: var(--fill);
@@ -52,6 +52,9 @@
     font-weight: 500;
     padding: 6px 8px;
     color: var(--text);
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     white-space: nowrap;
   }
   button.active {
