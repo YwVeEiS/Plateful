@@ -1,8 +1,9 @@
 <script>
-  // Dialog: a sheet from the bottom on phones, centred on desktop. Closes with Esc, a click outside or "Close".
+  // Dialog: a sheet from the bottom on phones, centred on desktop (side: on the right edge, full height).
+  // Closes with Esc, a click outside or "Close".
   import { t } from '../lib/i18n.svelte.js';
 
-  let { open = $bindable(false), title = '', onclose, children, actions } = $props();
+  let { open = $bindable(false), title = '', side = false, onclose, children, actions } = $props();
 
   let dialog = $state();
 
@@ -20,6 +21,7 @@
 
 <dialog
   bind:this={dialog}
+  class:side
   onclose={() => open && close()}
   onclick={(e) => e.target === dialog && close()}
   aria-label={title}
@@ -121,6 +123,21 @@
     }
     .grabber {
       display: none;
+    }
+    dialog.side {
+      justify-content: flex-end;
+      align-items: stretch;
+    }
+    dialog.side .sheet {
+      width: min(440px, 92vw);
+      max-height: none;
+      border-radius: var(--r-xl) 0 0 var(--r-xl);
+      animation: in-right 0.32s var(--ease);
+    }
+  }
+  @keyframes in-right {
+    from {
+      transform: translateX(100%);
     }
   }
   @keyframes up {

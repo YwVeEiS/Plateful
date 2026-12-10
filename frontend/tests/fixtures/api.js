@@ -136,6 +136,13 @@ export function answer(path, missing) {
   if (path in answers) return answers[path];
   if (/^\/slices\/\d+\/cost$/.test(path)) return { cost: 0.25, currency: 'EUR' };
   if (/^\/printers\/\d+\/system-profiles$/.test(path)) return { processes: [], filaments: [{ name: LONG, material: 'PLA' }] };
+  if (/^\/files\/\d+\/prints$/.test(path)) {
+    const settings = { quality: 'fine', supports: 'auto', adhesion: 'on', strength: 'normal', plate_type: 'textured',
+      process: LONG, advanced: 3, edited: true };
+    const many = (id, status) => ({ ...historyItem(id, status), settings, slice_ready: id === 1,
+      filaments: Array.from({ length: 4 }, (_, i) => ({ material: `${LONG}_${i}`, color: '#34C759', grams: 3, cost: 0.1, spool_id: null })) });
+    return { items: [many(1, 'done'), many(2, 'failed'), many(3, 'cancelled')], currency: 'EUR' };
+  }
   if (/^\/jobs\/\d+\/objects$/.test(path)) return { objects: [{ id: '1', name: LONG, polygon: [] }], skipped: [], bed: null };
   missing?.add(path);
   return {};
