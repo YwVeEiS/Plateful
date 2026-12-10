@@ -69,6 +69,8 @@
       <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
           android:value="Shows the progress of a running 3D print and the printer's messages from the user's own Plateful server" />
     </service>
+    <!-- Buttons of the server's notifications (failure detection: resume, cancel) -->
+    <receiver android:name=".NoticeAction" android:exported="false" />
     <service android:name=".NoticeJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
   </application>
 </manifest>

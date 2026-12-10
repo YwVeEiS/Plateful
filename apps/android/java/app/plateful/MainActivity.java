@@ -127,7 +127,16 @@ public class MainActivity extends Activity {
                 String base = origin(Uri.parse(page));
                 Notices.remember(MainActivity.this, base);
                 work.execute(() -> {
-                    if (anyBusy(base)) main.post(() -> startWatch(base));
+                    if (anyBusy(base)) {
+                        main.post(() -> startWatch(base));
+                        return;
+                    }
+                    // nothing printing: still show new messages while the app is open (e.g. a test notification)
+                    try {
+                        Notices.poll(MainActivity.this, base);
+                    } catch (IOException e) {
+                        Log.d(LocalServer.TAG, "notices: " + e);
+                    }
                 });
             }
             main.postDelayed(this, WATCH_CHECK_MS);

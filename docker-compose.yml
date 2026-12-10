@@ -38,15 +38,18 @@ services:
     depends_on:
       - plateful-backend
 
-  # Optional: AI failure detection (Obico ML API, CPU). Afterwards enter http://127.0.0.1:3333
-  # under More → Failure detection. Builds from source on first start (takes a while).
-  # ml-api:
-  #   build:
-  #     context: https://github.com/TheSpaghettiDetective/obico-server.git#release:ml_api
-  #     dockerfile: Containerfile.cpu
-  #   image: obico-ml-api:local
-  #   container_name: plateful-ml-api
-  #   restart: unless-stopped
-  #   network_mode: host               # listens on port 3333
-  #   environment:
-  #     ML_API_TOKEN: choose-a-long-random-token   # enter the same token in Plateful
+  # Optional: AI failure detection (Obico ML API, CPU), only with the profile "detect":
+  #   docker compose --profile detect up -d
+  # Afterwards enter http://<your-server>:3333 and the token under More → Plateful settings → Failure detection.
+  # Builds from source on first start (takes a while).
+  ml-api:
+    profiles: ["detect"]
+    build:
+      context: https://github.com/TheSpaghettiDetective/obico-server.git#release:ml_api
+      dockerfile: Containerfile.cpu
+    image: obico-ml-api:local
+    container_name: plateful-ml-api
+    restart: unless-stopped
+    network_mode: host                 # listens on port 3333
+    environment:
+      ML_API_TOKEN: choose-a-long-random-token   # enter the same token in Plateful

@@ -15,6 +15,7 @@
   import EmptyState from '../components/EmptyState.svelte';
   import Timelapses from '../components/Timelapses.svelte';
   import DetectSettings from '../components/DetectSettings.svelte';
+  import DetectAlert from '../components/DetectAlert.svelte';
   import RepeatPrint from '../components/RepeatPrint.svelte';
   import { t, errorText, formatDate } from '../lib/i18n.svelte.js';
   import { get, post, put } from '../lib/api.js';
@@ -218,6 +219,10 @@
   {:else}
     <div class="layout">
       <div class="left">
+        {#if busy}
+          <!-- hit of the failure detection: frame, "false alarm – resume", "cancel" -->
+          <DetectAlert {printerId} {status} />
+        {/if}
         {#if cams.length && online}
           {#key cam}
             {#if cam}<Camera printerId={printerId} {cam} live />{/if}
