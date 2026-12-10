@@ -87,6 +87,7 @@ public class PrintWatch extends Service {
                     String text = lines.size() == 1 ? lines.get(0).split(": ", 2)[1] : String.join("\n", lines);
                     getSystemService(NotificationManager.class).notify(ID, ongoing(title, text, progress));
                 }
+                ProgressWidget.refresh(this, base);  // home screen widget, if there is one
             } catch (Notices.AuthFailed e) {
                 break;  // signed out: nothing to watch
             } catch (IOException e) {

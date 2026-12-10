@@ -71,6 +71,13 @@
     </service>
     <!-- Buttons of the server's notifications (failure detection: resume, cancel) -->
     <receiver android:name=".NoticeAction" android:exported="false" />
+    <!-- Home screen widget: progress of the running prints (ProgressWidget.java) -->
+    <receiver android:name=".ProgressWidget" android:exported="false" android:label="@string/widget_name">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info" />
+    </receiver>
     <service android:name=".NoticeJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
   </application>
 </manifest>

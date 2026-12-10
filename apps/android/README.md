@@ -42,6 +42,7 @@ app, and that deletes the local data.
 | `java/…/LocalService.java` | foreground service with a notification while the backend runs; updates the DNS servers |
 | `java/…/PrintWatch.java` | foreground service while a printer is busy: progress notification, asks the server for its messages every 10 s (`Notices.java`, `GET /api/push/notices`) and shows them (finished, problem, paused). A WebView has no Web Push and the app no Google push |
 | `java/…/NoticeJob.java` | the same messages every 15 minutes while PrintWatch isn't running |
+| `java/…/ProgressWidget.java`, `WidgetModel.java` | home screen widget (2×1 to 4×2): progress, remaining time and preview of the running prints from `GET /api/printers/summary`; PrintWatch refreshes it every 10 s while printing, NoticeJob about every 15 minutes otherwise; tap opens the printer's page. Layouts in `res/layout/widget*.xml`, size in `res/xml/widget_info.xml` |
 | `java/…/Runtime.java` | sets up the runtime in the app's data folder (`files/rt`, again after every update) |
 | `java/…/Share.java` | receives links and files shared from other apps |
 | `java/…/MakerWorldLogin.java` | MakerWorld sign-in inside the app |

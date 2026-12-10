@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Texts Android itself shows (widget picker); the app's own texts come from Notices.de() -->
+<resources>
+  <string name="widget_name">Print progress</string>
+  <string name="widget_desc">Progress and remaining time of your printers</string>
+</resources>
