@@ -137,6 +137,7 @@ public class MainActivity extends Activity {
                     } catch (IOException e) {
                         Log.d(LocalServer.TAG, "notices: " + e);
                     }
+                    ProgressWidget.refresh(MainActivity.this, base);  // e.g. right after signing in
                 });
             }
             main.postDelayed(this, WATCH_CHECK_MS);

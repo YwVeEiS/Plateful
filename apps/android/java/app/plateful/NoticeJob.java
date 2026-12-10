@@ -10,7 +10,7 @@ import android.util.Log;
 
 /**
  * Every 15 minutes (as often as Android allows): the server's messages while PrintWatch isn't running, e.g. for a
- * print started from another device with the app closed.
+ * print started from another device with the app closed. Also refreshes the home screen widget (ProgressWidget).
  */
 public class NoticeJob extends JobService {
     private static final int JOB = 7;
@@ -34,6 +34,7 @@ public class NoticeJob extends JobService {
             } catch (Exception e) {
                 Log.d(LocalServer.TAG, "NoticeJob: " + e);
             }
+            ProgressWidget.refresh(this, base);  // home screen widget, if there is one
             jobFinished(params, false);
         }, "NoticeJob").start();
         return true;
