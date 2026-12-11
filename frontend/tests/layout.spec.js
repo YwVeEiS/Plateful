@@ -19,6 +19,8 @@ const PAGES = [
   '/print',
   '/print/1',
   '/print/1?wish=1',
+  '/print/1?pool=1',
+  '/queue',
   '/library',
   '/wishes',
   '/search?q=Sehr_langer_Dateiname',
@@ -137,6 +139,8 @@ for (const size of WIDTHS) {
       ['/printer/1', 'button:has-text("Letzte Treffer")'],
       ['/print', '.samples button'],
       ['/more/timelapses', 'button.card'],
+      ['/print/1?pool=1', 'button:has-text("Nur auf")'],
+      ['/print/1?pool=1', '.right button:has-text("Farbe")'],
     ];
     for (const [path, button] of SHEETS) {
       test(`sheet ${path} ${button}`, async ({ page }) => {

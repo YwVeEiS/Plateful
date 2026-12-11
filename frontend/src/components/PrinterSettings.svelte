@@ -5,6 +5,7 @@
   import Field from './Field.svelte';
   import { api, get, put } from '../lib/api.js';
   import Segmented from './Segmented.svelte';
+  import Switch from './Switch.svelte';
   import Row from './Row.svelte';
   import List from './List.svelte';
   import ModelPicker from './ModelPicker.svelte';
@@ -27,6 +28,7 @@
   let ntype = $state('');
   let noz = $state(null);   // GET /printers/:id/nozzle
   let power = $state('');   // own power while printing in W, '' = model default
+  let autoStart = $state(false);   // queue across printers: start the next fitting order once the plate is clear
 
   const nozzleTypes = $derived([
     { value: '', label: t('nozzle.auto') },
@@ -61,6 +63,7 @@
       cams = [];
       ntype = printer.settings?.nozzle_type || '';
       power = printer.settings?.power_w ? String(printer.settings.power_w) : '';
+      autoStart = !!printer.settings?.auto_start;
       noz = null;
       get(`/printers/${printer.id}/nozzle`).then((r) => (noz = r)).catch(() => {});
       get(`/printers/${printer.id}/cameras`).then((r) => (cams = r.cameras)).catch(() => {});
@@ -90,6 +93,7 @@
         return;
       }
       if (w !== (printer.settings?.power_w || 0)) body.power_w = w;
+      if (autoStart !== !!printer.settings?.auto_start) body.auto_start = autoStart;
       if (Object.keys(body).length) upsertPrinter(await api(`/printers/${printer.id}`, { method: 'PATCH', body }));
       if (body.model) await refreshCatalog();
       const clean = cams.filter((c) => c.url.trim()).map((c) => ({ name: c.name.trim(), url: c.url.trim(), kind: c.kind }));
@@ -141,6 +145,11 @@
         <p class="note">{nozzleNote}</p>
         <Field label={t('printers.power_w')} hint={t('printers.power_hint', { w: printer.power_w_default ?? 120 })}
                bind:value={power} inputmode="numeric" placeholder={String(printer.power_w_default ?? 120)} />
+        <List footer={t('auto_start.hint')}>
+          <Row title={t('auto_start.title')}>
+            {#snippet trailing()}<Switch bind:checked={autoStart} label={t('auto_start.title')} />{/snippet}
+          </Row>
+        </List>
         <Field label={t('printers.name')} bind:value={name} required />
         <Field label={t('printers.host')} bind:value={host} required />
         {#if printer.protocol === 'bambu'}

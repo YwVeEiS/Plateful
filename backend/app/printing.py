@@ -475,6 +475,13 @@ def advanced_fields(printer_id: int, quality: str = "standard", plate_type: str 
 
 @router.post("/slices")
 async def create_slice(body: SliceIn, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
+    return await start_slice(conn, user, body)
+
+
+async def start_slice(conn, user: dict, body: SliceIn, order_id: int | None = None) -> dict:
+    """Check the request, store the slice (and its further plates) and start slicing in the background.
+    order_id: slice for an order of the queue across printers (orders.py): it replaces no other slice of the
+    file, and a slice the user starts on the print page doesn't replace it either."""
     f = _get_file(conn, body.file_id, user)
     prow = load_row(conn, body.printer_id)
     if not prow:
@@ -593,6 +600,8 @@ async def create_slice(body: SliceIn, user: dict = Depends(current_user), conn: 
         params["base_filament"] = str(body.base_filament)
     if test:
         params["calibration"] = test["id"]
+    if order_id:
+        params["order"] = order_id
     if parts:
         params["parts"] = {str(k): {"parts": [{"kind": p["kind"], "name": p["name"]} for p in v["parts"]],
                                     "ranges": len(v["ranges"])} for k, v in parts.items()}
@@ -603,9 +612,9 @@ async def create_slice(body: SliceIn, user: dict = Depends(current_user), conn: 
         manager.update_settings(prow["id"], prow["settings"])
     with transaction(conn):
         # replace older, still running jobs of the same file
-        old = [r["id"] for r in conn.execute(
-            "SELECT id FROM slices WHERE file_id = ? AND user_id = ? AND status IN ('queued', 'slicing', 'device')",
-            (f["id"], user["id"]))]
+        old = [] if order_id else [r["id"] for r in conn.execute(
+            "SELECT id FROM slices WHERE file_id = ? AND user_id = ? AND status IN ('queued', 'slicing', 'device') "
+            "AND json_extract(params, '$.order') IS NULL", (f["id"], user["id"]))]
         for sid in old:
             conn.execute("UPDATE slices SET status = 'cancelled', finished_at = ? WHERE id = ?", (_now(), sid))
         cur = conn.execute("INSERT INTO slices(file_id, user_id, printer_id, model, params) VALUES (?,?,?,?,?)",
@@ -1435,7 +1444,9 @@ def cleanup_slices(conn) -> int:
                  (json.dumps({"code": "slice_failed", "detail": "restart"}), _now()))
     keep = {r[0] for r in conn.execute(
         "SELECT slice_id FROM jobs WHERE status IN ('queued', 'sending', 'printing', 'uploaded', 'failed') "
-        "OR finished_at > datetime('now', ?)", (f"-{REPEAT_KEEP_DAYS} days",))}
+        "OR finished_at > datetime('now', ?) "
+        "UNION SELECT slice_id FROM orders WHERE status IN ('slicing', 'ready') AND slice_id IS NOT NULL",
+        (f"-{REPEAT_KEEP_DAYS} days",))}
     old = [r[0] for r in conn.execute(
         "SELECT id FROM slices WHERE created_at < datetime('now', ?)", (f"-{SLICE_KEEP_HOURS} hours",))]
     removed = 0
