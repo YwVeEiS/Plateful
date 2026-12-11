@@ -1,13 +1,13 @@
 <script>
   // Quick bar above the 3D view: the four most common edits without searching (size, rotate, lay flat,
-  // copies). Each opens a small panel; "More …" opens the full EditPanel (full = its start tab).
+  // copies). Each opens a small panel (lay flat: tap a face or "Orient automatically", Feature 7); "More …" opens the full EditPanel (full = its start tab).
   // Commands go through act(name, …) to lib/editor.js, like EditPanel; mode() = the editor's mode (move | flat).
   import { t } from '../lib/i18n.svelte.js';
   import Icon from './Icon.svelte';
 
   let {
     act, mode = () => 'move', info = {}, outside = false, size = null, changed = false, bed = 256, multiPlate = false,
-    editing = $bindable(false), full = $bindable(''), tool = $bindable(null),
+    editing = $bindable(false), full = $bindable(''), tool = $bindable(null), onorient = null, orienting = false,
   } = $props();
 
   const PRESETS = [50, 75, 100, 150, 200];
@@ -158,6 +158,12 @@
           {/each}
         </div>
       {:else if tool === 'flat'}
+        {#if onorient}
+          <button type="button" class="chip accent wide" onclick={onorient} disabled={orienting || !info?.count}>
+            <Icon name="sparkles" size={16} stroke={2} />{orienting ? t('orient.busy') : t('orient.button')}
+          </button>
+          <p class="hint">{info?.count > 1 && !sel ? t('edit.rotate_all') : t('orient.hint')}</p>
+        {/if}
         {#if flatOn}
           <p class="hint tap"><span class="finger" aria-hidden="true"></span>{t('quick.flat_hint')}</p>
         {:else}
@@ -297,6 +303,13 @@
   }
   .wide {
     width: 100%;
+  }
+  .chip.wide {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    white-space: normal;
   }
   .dims {
     display: grid;

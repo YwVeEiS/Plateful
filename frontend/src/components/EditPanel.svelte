@@ -39,6 +39,17 @@
   const sel = $derived(info?.selected >= 0);
   const fmt = (v, d = 1) => (v == null ? '–' : String(Math.round(v * 10 ** d) / 10 ** d).replace('.', ','));
 
+  // automatic orientation (Feature 7): the chosen object or all; the view says what it did
+  let orienting = $state(false);
+  async function orient() {
+    orienting = true;
+    try {
+      await viewer?.autoOrient();
+    } finally {
+      orienting = false;
+    }
+  }
+
   function act(name, ...args) {
     viewer?.act(name, ...args);
   }
@@ -109,6 +120,9 @@
     </button>
     <button type="button" class="chip danger" onclick={() => act('remove')} disabled={!sel || info?.count <= 1}>
       <Icon name="trash" size={16} stroke={2} />{t('edit.remove')}
+    </button>
+    <button type="button" class="chip span" onclick={orient} disabled={orienting || !info?.count}>
+      <Icon name="sparkles" size={16} stroke={2} />{orienting ? t('orient.busy') : t('orient.button')}
     </button>
   </div>
   <p class="hint">
@@ -310,6 +324,9 @@
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 6px;
+  }
+  .actions .span {
+    grid-column: 1 / -1;
   }
   .actions .chip {
     display: inline-flex;
