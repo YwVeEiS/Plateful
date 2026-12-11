@@ -20,6 +20,7 @@ import Spools from './more/Spools.svelte';
 import Stats from './more/Stats.svelte';
 import Profiles from './more/Profiles.svelte';
 import ProfileEdit from './more/ProfileEdit.svelte';
+import Calibrate from './more/Calibrate.svelte';
 import Appearance from './more/Appearance.svelte';
 import Users from './more/Users.svelte';
 import Instance from './more/Instance.svelte';
@@ -54,6 +55,8 @@ export const routes = [
   { path: '/more/stats', component: Stats, more: { group: 'workshop', order: 30, icon: 'gauge', tint: '#af52de', label: 'more.stats' } },
   { path: '/more/timelapses', component: Gallery, key: (p, q) => q.job || '', more: { group: 'workshop', order: 35, icon: 'camera', tint: '#ff2d55', label: 'more.timelapses' } },
   { path: '/more/profiles', component: Profiles, more: { group: 'workshop', order: 40, icon: 'sliders', tint: '#34c759', label: 'more.profiles' } },
+  { path: '/more/calibrate', component: Calibrate, key: (p, q) => `${q.printer || ''}|${q.tool || ''}`, more: { group: 'workshop', order: 45, icon: 'scale', tint: '#5ac8fa', label: 'more.calibrate' } },
+  { path: '/more/calibrate/:id', component: Calibrate, props: (p) => ({ calibId: Number(p.id) }), key: (p) => p.id },
   { path: '/more/profiles/:id', component: ProfileEdit, props: (p) => ({ profileId: Number(p.id) }), key: (p) => p.id },
   { path: '/more/users', component: Users, role: 'admin', more: { group: 'admin', order: 10, icon: 'people', tint: '#007aff', label: 'more.users' } },
   { path: '/more/instance', component: Instance, role: 'admin', more: { group: 'admin', order: 20, icon: 'gear', tint: '#8e8e93', label: 'more.instance' } },

@@ -1,0 +1,323 @@
+"""Guided calibration (feature 3): flow, pressure advance and temperature tower for one tool/slot.
+
+Flow: pick printer and slot → pick a test (`GET /tests`) → `POST /api/calibrations` writes the test plate
+(engine/calib.py) as a file of kind 'calibration' (not in the library) → the web app slices it with
+`POST /api/slices` (printing.create_slice takes the test's settings from here, `_run_slice` puts the commands
+into the G-code) and prints it as usual → after the print: pick the best field/band (`/choice`) → `/apply` puts
+the value into the slot's own filament profile (tuning.py). Nothing goes to the printer or to Spoolman.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import shutil
+import sqlite3
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from typing import Literal
+
+from . import config, db, printing, push, tuning  # printing first: its job listener runs before ours
+from .auth import current_user
+from .db import get_db, row, rows, transaction
+from .engine import calib, catalog, files3d, slicer
+from .printers.manager import load_row, manager
+
+log = logging.getLogger("plateful.calibration")
+router = APIRouter(prefix="/api/calibrations", tags=["calibration"])
+
+# profile values the tests change (shown as "now" and as "old → new")
+VALUE_KEYS = {"flow": ("filament_flow_ratio",), "pa": ("enable_pressure_advance", "pressure_advance"),
+              "temp": ("nozzle_temperature", "nozzle_temperature_initial_layer")}
+ALL_KEYS = tuple(dict.fromkeys(k for ks in VALUE_KEYS.values() for k in ks))
+ACTIVE_JOB = ("queued", "sending", "printing", "uploaded")
+
+
+def _now() -> str:
+    from .auth import iso, now_utc
+    return iso(now_utc())
+
+
+def _machine(model_id: str) -> tuple[dict, dict]:
+    m = catalog.model(model_id)
+    flat = m.get("machine_flat") or slicer.library().flat("machine", m["machine"], m["vendor"])
+    return m, flat
+
+
+def public(r: dict) -> dict:
+    params = json.loads(r["params"] or "{}")
+    base = json.loads(r["base_profile"] or "{}")
+    return {"id": r["id"], "printer_id": r["printer_id"], "tool": r["tool"], "kind": r["kind"],
+            "material": r["material"], "params": params.get("test") or {}, "layout": params.get("layout") or {},
+            "flavor": params.get("flavor"), "experimental": bool(params.get("experimental")),
+            "base": base, "file_id": r["file_id"], "slice_id": r["slice_id"], "job_id": r["job_id"],
+            "status": r["status"], "choice": r["choice"], "value": r["value"], "profile_id": r["profile_id"],
+            "result": params.get("result"), "applied": params.get("applied"), "created_at": r["created_at"], "updated_at": r["updated_at"]}
+
+
+def _get(conn, cid: int, user: dict) -> dict:
+    r = row(conn.execute("SELECT * FROM calibrations WHERE id = ?", (cid,)))
+    if not r or (r["user_id"] != user["id"] and user["role"] != "admin"):
+        raise HTTPException(404, {"code": "calibration_not_found"})
+    return r
+
+
+def refresh(conn, r: dict) -> tuple[dict, bool]:
+    """Follow the slice and the print: sliced → printing → printed (a failed or cancelled print goes back to
+    sliced, it can be printed again). → (row, whether it just became printed)."""
+    if r["status"] not in ("prepared", "sliced", "printing") or not r["slice_id"]:
+        return r, False
+    s = row(conn.execute("SELECT status FROM slices WHERE id = ?", (r["slice_id"],)))
+    j = row(conn.execute("SELECT id, status FROM jobs WHERE slice_id = ? ORDER BY id DESC LIMIT 1", (r["slice_id"],)))
+    status, job_id = r["status"], r["job_id"]
+    if j and j["status"] in ACTIVE_JOB:
+        status, job_id = "printing", j["id"]
+    elif j and j["status"] == "done":
+        status, job_id = "printed", j["id"]
+    elif s and s["status"] == "done":
+        status = "sliced"
+    elif r["status"] != "prepared":
+        status = "prepared" if not s or s["status"] in ("failed", "cancelled") else r["status"]
+    if (status, job_id) == (r["status"], r["job_id"]):
+        return r, False
+    with transaction(conn):
+        conn.execute("UPDATE calibrations SET status = ?, job_id = ?, updated_at = ? WHERE id = ?",
+                     (status, job_id, _now(), r["id"]))
+    return row(conn.execute("SELECT * FROM calibrations WHERE id = ?", (r["id"],))), status == "printed"
+
+
+# --- Tests for a slot ----------------------------------------------------------------------------
+
+@router.get("/tests")
+def list_tests(printer_id: int, tool: int = 0, user: dict = Depends(current_user),
+               conn: sqlite3.Connection = Depends(get_db)):
+    """The slot (material, current profile and its values) and the tests that fit, in the recommended order."""
+    cur = tuning.slot_profile(conn, printer_id, tool)
+    prow = cur["printer"]
+    try:
+        m, machine = _machine(prow["model"])
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(503, {"code": "profile_missing", "detail": str(e)}) from None
+    fl = calib.flavor(m, machine)
+    bowden = calib.is_bowden(machine)
+    tests = []
+    for kind in calib.ORDER:
+        minutes, grams = calib.ESTIMATE[kind]
+        tests.append({"kind": kind, "available": calib.available(kind),
+                      "params": calib.default_params(kind, cur["material"], bowden),
+                      "minutes": minutes, "grams": grams,
+                      "experimental": kind == "pa" and fl not in ("klipper", "bambu")})
+    recent = rows(conn.execute(
+        "SELECT * FROM calibrations WHERE printer_id = ? AND tool = ? AND user_id = ? AND status != 'discarded' "
+        "ORDER BY id DESC LIMIT 20", (printer_id, tool, user["id"])))
+    done = {}
+    for r in recent:
+        done.setdefault(r["kind"], public(r))
+    t = cur["tool"]
+    return {"printer": {"id": prow["id"], "name": prow["name"], "model": prow["model"], "flavor": fl,
+                        "bambu": fl == "bambu", "bowden": bowden},
+            "tool": {"index": t.get("index"), "label": tuning.slot_label(t), "type": t.get("type"),
+                     "color": t.get("color"), "empty": bool(t.get("empty"))},
+            "material": cur["material"], "profile": {"name": cur["name"], "own": cur["own"]},
+            "values": tuning.values_of(cur["flat"], ALL_KEYS), "tests": tests, "latest": done}
+
+
+@router.get("")
+def list_calibrations(printer_id: int | None = None, user: dict = Depends(current_user),
+                      conn: sqlite3.Connection = Depends(get_db)):
+    """The account's calibrations, newest first (open ones are those not applied or discarded)."""
+    sql = "SELECT * FROM calibrations WHERE user_id = ?"
+    args: list = [user["id"]]
+    if printer_id:
+        sql += " AND printer_id = ?"
+        args.append(printer_id)
+    out = []
+    for r in rows(conn.execute(sql + " ORDER BY id DESC LIMIT 50", args)):
+        r, _ = refresh(conn, r)
+        out.append(public(r))
+    return {"calibrations": out}
+
+
+class CalibIn(BaseModel):
+    printer_id: int
+    tool: int = Field(default=0, ge=0, le=300)
+    kind: Literal["flow", "pa", "temp"]
+    params: dict = Field(default_factory=dict)
+
+
+@router.post("")
+async def create_calibration(body: CalibIn, user: dict = Depends(current_user),
+                             conn: sqlite3.Connection = Depends(get_db)):
+    """Write the test plate for the slot (a file that stays out of the library) and remember the test."""
+    cur = tuning.slot_profile(conn, body.printer_id, body.tool)
+    if cur["tool"].get("empty"):
+        raise HTTPException(409, {"code": "slot_empty"})
+    if not calib.available(body.kind):
+        raise HTTPException(404, {"code": "calib_model_missing"})
+    prow = cur["printer"]
+    try:
+        m, machine = _machine(prow["model"])
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(503, {"code": "profile_missing", "detail": str(e)}) from None
+    fl = calib.flavor(m, machine)
+    try:
+        p = calib.clean_params(body.kind, body.params, cur["material"], calib.is_bowden(machine))
+    except calib.CalibError as e:
+        raise HTTPException(400, {"code": str(e)}) from None
+    config.FILES_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = config.FILES_DIR / f".calib-{user['id']}-{body.kind}-{id(body)}.3mf"
+    try:
+        layout = await asyncio.to_thread(calib.build, body.kind, tmp, machine, p)
+        analysis = await asyncio.to_thread(files3d.analyze, tmp, "calib.3mf")
+        size = tmp.stat().st_size
+    except (calib.CalibError, files3d.FileError, OSError) as e:
+        tmp.unlink(missing_ok=True)
+        raise HTTPException(500, {"code": "calib_build_failed", "detail": str(e)[:200]}) from None
+    name = {"flow": "Kalibrierung Flow", "pa": "Kalibrierung Pressure Advance",
+            "temp": "Kalibrierung Temperatur"}[body.kind] + f" {cur['material']}.3mf"
+    base = {"ref": cur["ref"], "name": cur["name"], "own": cur["own"],
+            "values": tuning.values_of(cur["flat"], ALL_KEYS)}
+    params = {"test": p, "layout": layout, "flavor": fl,
+              "experimental": body.kind == "pa" and fl not in ("klipper", "bambu")}
+    with transaction(conn):
+        c = conn.execute("INSERT INTO files(user_id, name, ext, size, sha256, analysis, kind) "
+                         "VALUES (?,?,?,?,?,?, 'calibration')",
+                         (user["id"], name, ".3mf", size, "", json.dumps(analysis)))
+        fid = c.lastrowid
+        c = conn.execute("INSERT INTO calibrations(user_id, printer_id, tool, kind, material, base_profile, params, "
+                         "file_id) VALUES (?,?,?,?,?,?,?,?)",
+                         (user["id"], prow["id"], body.tool, body.kind, cur["material"], json.dumps(base),
+                          json.dumps(params), fid))
+        cid = c.lastrowid
+    d = config.FILES_DIR / str(fid)
+    d.mkdir(parents=True, exist_ok=True)
+    shutil.move(tmp, d / "model.3mf")
+    return public(row(conn.execute("SELECT * FROM calibrations WHERE id = ?", (cid,))))
+
+
+@router.get("/{cid}")
+def get_calibration(cid: int, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
+    r, _ = refresh(conn, _get(conn, cid, user))
+    return public(r)
+
+
+# --- Slicing and printing (hooks in printing.py) ---------------------------------------------------
+
+def for_slice(conn, f: dict, printer_id: int) -> dict:
+    """create_slice of a calibration file: its test and slot. → {"id", "tool", "calib" (for the SliceJob)}."""
+    r = row(conn.execute("SELECT * FROM calibrations WHERE file_id = ? ORDER BY id DESC LIMIT 1", (f["id"],)))
+    if not r or r["status"] in ("applied", "discarded"):
+        raise HTTPException(409, {"code": "calibration_closed"})
+    if r["printer_id"] != printer_id:
+        raise HTTPException(400, {"code": "calibration_printer"})
+    params = json.loads(r["params"] or "{}")
+    return {"id": r["id"], "tool": r["tool"],
+            "calib": {"kind": r["kind"], "params": params.get("test") or {}, "flavor": params.get("flavor")}}
+
+
+def slice_started(conn, cid: int, sid: int) -> None:
+    conn.execute("UPDATE calibrations SET slice_id = ?, job_id = NULL, status = 'prepared', updated_at = ? "
+                 "WHERE id = ?", (sid, _now(), cid))
+
+
+def postprocess(job: slicer.SliceJob, res: dict) -> None:
+    """After slicing: the test's commands into the G-code (pressure advance / temperature per layer)."""
+    c = job.calib or {}
+    n = calib.postprocess(job.workdir, res.get("output") or "", c.get("kind"), c.get("params") or {},
+                          c.get("flavor") or "marlin")
+    res["calibration"] = {"kind": c.get("kind"), "commands": n}
+
+
+async def on_printer_change(printer_id: int, prev: dict, cur: dict) -> None:
+    """After printing.on_printer_change (jobs are up to date): a finished test print → "evaluate now"."""
+    conn = db.connect()
+    done = []
+    try:
+        for r in rows(conn.execute("SELECT * FROM calibrations WHERE printer_id = ? AND status IN "
+                                   "('prepared', 'sliced', 'printing')", (printer_id,))):
+            r, printed = refresh(conn, r)
+            if printed:
+                done.append(r)
+    finally:
+        conn.close()
+    for r in done:
+        await push.notify("finished", "Kalibrierdruck fertig", "Jetzt auswerten: das schönste Feld antippen.",
+                          f"#/more/calibrate/{r['id']}", f"calib-{r['id']}", user_id=r["user_id"])
+
+
+manager.listeners.append(on_printer_change)
+
+
+# --- Evaluating ----------------------------------------------------------------------------------
+
+class ChoiceIn(BaseModel):
+    choice: int = Field(ge=1, le=200)
+
+
+@router.post("/{cid}/choice")
+def set_choice(cid: int, body: ChoiceIn, user: dict = Depends(current_user),
+               conn: sqlite3.Connection = Depends(get_db)):
+    """The best field (flow) or band (PA, temperature), 1-based. Shows old → new, changes nothing yet."""
+    r, _ = refresh(conn, _get(conn, cid, user))
+    if r["status"] in ("applied", "discarded"):
+        raise HTTPException(409, {"code": "calibration_closed"})
+    params = json.loads(r["params"] or "{}")
+    base = json.loads(r["base_profile"] or "{}")
+    try:
+        res = calib.result(r["kind"], params.get("layout") or {}, body.choice, base.get("values") or {})
+    except calib.CalibError as e:
+        raise HTTPException(400, {"code": str(e)}) from None
+    params["result"] = res["values"]
+    with transaction(conn):
+        conn.execute("UPDATE calibrations SET choice = ?, value = ?, params = ?, updated_at = ? WHERE id = ?",
+                     (body.choice, res["value"], json.dumps(params), _now(), cid))
+    return public(row(conn.execute("SELECT * FROM calibrations WHERE id = ?", (cid,))))
+
+
+class ApplyIn(BaseModel):
+    suffix: str = Field(default="kalibriert", min_length=1, max_length=30)  # name part, in the user's language
+
+
+def _drop_file(conn, r: dict) -> None:
+    """The test plate isn't needed anymore (kept while a job with it may still run)."""
+    if not r["file_id"]:
+        return
+    busy = conn.execute("SELECT 1 FROM jobs j JOIN slices s ON s.id = j.slice_id WHERE s.file_id = ? "
+                        "AND j.status IN ('queued', 'sending', 'printing', 'uploaded') LIMIT 1",
+                        (r["file_id"],)).fetchone()
+    if busy:
+        return
+    conn.execute("UPDATE files SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL", (_now(), r["file_id"]))
+    shutil.rmtree(config.FILES_DIR / str(r["file_id"]), ignore_errors=True)
+
+
+@router.post("/{cid}/apply")
+async def apply_calibration(cid: int, body: ApplyIn, user: dict = Depends(current_user),
+                            conn: sqlite3.Connection = Depends(get_db)):
+    """Put the chosen value into the slot's own filament profile and point the slot to it."""
+    r = _get(conn, cid, user)
+    if r["status"] in ("applied", "discarded"):
+        raise HTTPException(409, {"code": "calibration_closed"})
+    params = json.loads(r["params"] or "{}")
+    if not r["choice"] or not params.get("result"):
+        raise HTTPException(409, {"code": "choice_missing"})
+    out = await tuning.apply_filament(conn, user, r["printer_id"], r["tool"], params["result"], body.suffix.strip())
+    params["applied"] = {"old": out["old"], "new": out["new"], "name": out["name"], "created": out["created"]}
+    with transaction(conn):
+        conn.execute("UPDATE calibrations SET status = 'applied', profile_id = ?, params = ?, updated_at = ? "
+                     "WHERE id = ?", (out["profile_id"], json.dumps(params), _now(), cid))
+        _drop_file(conn, r)
+    return {**public(row(conn.execute("SELECT * FROM calibrations WHERE id = ?", (cid,)))), "applied": out}
+
+
+@router.post("/{cid}/discard")
+def discard_calibration(cid: int, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
+    """Drop the test (always possible before applying); the profile stays as it was."""
+    r = _get(conn, cid, user)
+    if r["status"] == "applied":
+        raise HTTPException(409, {"code": "calibration_closed"})
+    with transaction(conn):
+        conn.execute("UPDATE calibrations SET status = 'discarded', updated_at = ? WHERE id = ?", (_now(), cid))
+        _drop_file(conn, r)
+    return public(row(conn.execute("SELECT * FROM calibrations WHERE id = ?", (cid,))))

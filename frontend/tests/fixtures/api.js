@@ -94,6 +94,27 @@ const profile = (id, kind) => ({
   id, kind, name: LONG, inherits: LONG, owner: SHORT_LONG, editable: true, values: 12, material: 'PLA', updated_at: now,
 });
 
+
+// guided calibration (feature 3): 1 = flow test to evaluate (field picked), 2 = PA tower with many bands,
+// 3 = applied, 4 = sliced (layer preview and print button)
+const flowFields = Array.from({ length: 9 }, (_, i) => ({
+  n: i + 1, id: i + 1, name: `${LONG}_${i}`, offset: (i - 4) * 0.01,
+  box: [40 + (i % 3) * 35, 160 - Math.floor(i / 3) * 35, 70 + (i % 3) * 35, 190 - Math.floor(i / 3) * 35],
+}));
+const calibValues = { filament_flow_ratio: 0.98, pressure_advance: 0.04, enable_pressure_advance: true, nozzle_temperature: 215, nozzle_temperature_initial_layer: 220 };
+const calibration = (id, kind, status, extra = {}) => ({
+  id, printer_id: 1, tool: 0, kind, material: 'PLA', params: {}, flavor: 'klipper', experimental: false,
+  layout: kind === 'flow' ? { fields: flowFields, bed_box: [40, 55, 140, 190] }
+    : { bands: Array.from({ length: 41 }, (_, i) => ({ n: i + 1, z0: i, z1: i + 1, value: Math.round(i * 0.002 * 1000) / 1000 })), height: 41, size: [70, 70] },
+  base: { ref: 'sys:Generic PLA', name: LONG, own: false, values: calibValues },
+  file_id: 9, slice_id: id === 4 ? 77 : null, job_id: null, status, choice: null, value: null, profile_id: null,
+  result: null, applied: null, created_at: now, updated_at: now, ...extra,
+});
+const calibTests = (kind, minutes, grams) => ({
+  kind, available: true, minutes, grams, experimental: kind === 'pa',
+  params: kind === 'temp' ? { start: 230, end: 190, step: 5 } : kind === 'pa' ? { start: 0, end: 0.1, step: 0.002 } : {},
+});
+
 // path without /api and without query → answer
 // family mode: wish accounts and their wishes
 export const requesterState = {
@@ -174,6 +195,20 @@ const answers = {
       id: String(id), url: `https://example.invalid/${id}`, title: LONG, author: LONG, cover: null, likes: 1234, downloads: 98765,
     })),
   },
+  '/calibrations/tests': {
+    printer: { id: 1, name: SHORT_LONG, model: 'snapmaker_u1', flavor: 'klipper', bambu: false, bowden: false },
+    tool: { index: 0, label: 'T1', type: 'PLA', color: '#FF3B30', empty: false },
+    material: 'PLA', profile: { name: LONG, own: false }, values: calibValues,
+    tests: [calibTests('temp', 55, 17), calibTests('flow', 30, 15), calibTests('pa', 20, 12)], latest: {},
+  },
+  '/calibrations': { calibrations: [calibration(1, 'flow', 'printed'), calibration(4, 'temp', 'sliced')] },
+  '/calibrations/1': calibration(1, 'flow', 'printed', { choice: 3, result: { filament_flow_ratio: 0.96 } }),
+  '/calibrations/2': calibration(2, 'pa', 'printed'),
+  '/calibrations/3': calibration(3, 'pa', 'applied', {
+    choice: 20, result: { enable_pressure_advance: true, pressure_advance: 0.038 },
+    applied: { name: `${LONG} · kalibriert`, created: true, old: calibValues, new: { enable_pressure_advance: true, pressure_advance: 0.038 } },
+  }),
+  '/calibrations/4': calibration(4, 'temp', 'sliced'),
   '/onboarding': onboarding('check'),
   '/slices/77': { id: 77, status: 'done', result: { seconds: 900, grams_total: 4.2 } },
   '/files/1/scene': { bed: null, origin: [0, 0], plates: 1, items: [{ index: 0, m: null, name: LONG }], item_count: 1 },
