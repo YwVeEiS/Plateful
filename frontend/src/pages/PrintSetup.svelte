@@ -947,7 +947,7 @@
   );
 </script>
 
-<Page title={file?.name?.replace(/\.(stl|3mf|obj)$/i, '') ?? t('print.title')} backTo="/print" backLabel={t('print.title')} wide>
+<Page title={file?.name?.replace(/\.(stl|3mf|obj)$/i, '') ?? t('print.title')} backTo="/print" backLabel={t('print.title')} wide fit>
   {#if loadError}
     <EmptyState icon="cube" title={errorText(loadError)} />
   {:else if !file}
@@ -1098,6 +1098,7 @@
       </div>
 
       <div class="right">
+        <div class="cols">
         {#if plates.length > 1}
           <List header={t('print.plate')} footer={t('print.plates_hint')}>
             <div class="plates">
@@ -1260,6 +1261,7 @@
             {/if}
           {/if}
         {/if}
+        </div>
       </div>
     </div>
 
@@ -1464,7 +1466,7 @@
   }
   @media (min-width: 900px) {
     .layout {
-      grid-template-columns: minmax(0, 1.minmax(0, 1fr)) minmax(0, 1fr);
+      grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
       align-items: start;
     }
   }
@@ -1483,11 +1485,11 @@
     .layout {
       grid-template-columns: minmax(0, 1fr) minmax(780px, 940px);
     }
-    .right {
+    .cols {
       columns: 2;
       column-gap: 24px;
     }
-    .right > :global(*) {
+    .cols > :global(*) {
       break-inside: avoid;
     }
     .left :global(.view) {
@@ -1503,7 +1505,7 @@
     .layout {
       grid-template-columns: minmax(0, 1fr) minmax(1180px, 1420px);
     }
-    .right {
+    .cols {
       columns: 3;
     }
     .go {
@@ -1517,6 +1519,53 @@
     }
     /* while editing the panel is taller than the screen */
     .left.editing {
+      position: static;
+    }
+  }
+  /* two columns in a window that is tall enough: the page does not scroll (Page fit), the plate stays
+     on the left and fills the height, only the settings on the right scroll inside themselves */
+  @media (min-width: 900px) and (min-height: 520px) {
+    .layout {
+      flex: 1 1 0;
+      min-height: 0;
+      grid-template-rows: minmax(0, 1fr);
+      align-items: stretch;
+    }
+    .left,
+    .left.editing {
+      position: static;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      /* only when the edit panel or the summary need more than the window */
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+    .left > :global(*) {
+      flex: none;
+    }
+    .left > .modelwrap:not(.hidden),
+    .left > :global(.wrap) {
+      flex: 1 1 0;
+      min-height: 260px;
+      display: flex;
+      flex-direction: column;
+    }
+    .left :global(.view) {
+      flex: 1 1 0;
+      min-height: 0;
+      aspect-ratio: auto;
+      max-height: none;
+    }
+    .right {
+      min-height: 0;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      /* room for focus rings and shadows of the lists */
+      margin: 0 -4px;
+      padding: 0 4px 8px;
+    }
+    .go.go {
       position: static;
     }
   }
