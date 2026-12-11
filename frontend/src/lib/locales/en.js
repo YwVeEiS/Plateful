@@ -944,7 +944,7 @@ export default {
     invite_note: 'Who’s it for?',
     invite_note_hint: 'Just for you, e.g. “Anna”',
     invite_role: 'Role',
-    invite_days: 'Valid for',
+    invite_days: 'Link valid for',
     days: '{n} days',
     day_one: '1 day',
     invite_create: 'Create link',
