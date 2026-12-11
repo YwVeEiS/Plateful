@@ -95,8 +95,24 @@ const profile = (id, kind) => ({
 });
 
 // path without /api and without query → answer
+// family mode: wish accounts and their wishes
+export const requesterState = {
+  setup_needed: false, app, version: 'test', local: false,
+  user: { ...user, id: 2, role: 'requester', is_admin: false, is_requester: true },
+};
+const wish = (id, status) => ({
+  id, user_id: 2, file_id: 1, name: `${LONG}.stl`, from: SHORT_LONG, copies: 12, note: LONG, status,
+  colors: Array.from({ length: 8 }, (_, i) => ({ color: ['#FF3B30', '#34C759', '#007AFF', '#FFCC00'][i % 4], material: LONG.slice(0, 20) })),
+  decision_note: status === 'declined' ? LONG : '', created_at: now, decided_at: null, updated_at: now,
+  progress: status === 'printing' ? 0.42 : null, job_id: null, order_id: null,
+});
+
 const answers = {
   '/auth/state': { setup_needed: false, user, app, version: 'test', local: false },
+  '/wishes': { wishes: [wish(1, 'open'), wish(2, 'printing'), wish(3, 'approved'), wish(4, 'declined'), wish(5, 'done')] },
+  '/wishes/summary': { open: 12, requesters: 1, total: 5 },
+  '/wishes/1': wish(1, 'open'),
+  '/catalog/colors': { colors: Array.from({ length: 12 }, (_, i) => ({ color: ['#FF3B30', '#34C759', '#007AFF', '#FFCC00'][i % 4], material: `${LONG.slice(0, 18)}${i}` })) },
   '/catalog': catalog,
   '/catalog/machines': { machines: [{ id: 'snapmaker_u1', label: LONG, vendor: LONG }] },
   // printer 1: the U1 refills slot 4 from slot 3 by itself right now (info box instead of a pause)

@@ -22,9 +22,18 @@ export function matchRoute(routes, parts) {
   return best && { route: best.route, params: best.params };
 }
 
-/** Whether the signed-in user may open the page (role: 'admin' → admins only). */
+/**
+ * Whether the signed-in user may open the page (role: 'admin' → admins only).
+ * Wish accounts (family mode, user.is_requester) only get pages marked `requester: true`.
+ */
 export function allowed(r, user) {
+  if (user?.is_requester) return !!r.requester;
   return !r.role || (r.role === 'admin' && !!user?.is_admin);
+}
+
+/** Where to send someone who may not open the page: wish accounts to their wishes, others one level up. */
+export function fallbackPath(r, user) {
+  return user?.is_requester ? '/wishes' : parentPath(r);
 }
 
 /** Where to send someone who may not open the page: one level up ('/more/users' → '/more'). */

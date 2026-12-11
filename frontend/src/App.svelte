@@ -7,7 +7,7 @@
   import Join from './pages/Join.svelte';
   import Reset from './pages/Reset.svelte';
   import { routes } from './pages/routes.js';
-  import { matchRoute, allowed, parentPath } from './lib/routematch.js';
+  import { matchRoute, allowed, fallbackPath } from './lib/routematch.js';
   import { route, go } from './lib/router.svelte.js';
   import { session, loadSession } from './lib/session.svelte.js';
   import { live, connectLive, disconnectLive } from './lib/live.svelte.js';
@@ -36,10 +36,10 @@
   const page = $derived(matchRoute(routes, route.parts));
   const pageKey = $derived(page && `${page.route.path}|${page.route.key?.(page.params, route.query) ?? ''}`);
 
-  // pages with a role (admin) only for that role
+  // pages with a role (admin) only for that role; wish accounts only on their pages
   $effect(() => {
     if (session.user && page && !allowed(page.route, session.user)) {
-      go(parentPath(page.route), { replace: true });
+      go(fallbackPath(page.route, session.user), { replace: true });
     }
   });
 
@@ -69,7 +69,7 @@
 {:else}
   <Nav />
   <main class="main">
-    {#if page}
+    {#if page && allowed(page.route, session.user)}
       {#key pageKey}
         {@const Page = page.route.component}
         <Page {...page.route.props?.(page.params, route.query)} />

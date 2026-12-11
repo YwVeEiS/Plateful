@@ -4,6 +4,7 @@
 //   props: (params, query) → props of the component
 //   key:   (params, query) → the page is rebuilt when this changes
 //   role:  'admin' → admins only (others go one level up)
+//   requester: true → wish accounts (family mode) may open it too; they get no other page (allow list)
 //   more:  { group, order, icon, tint, label } → row on the More page (groups: moreGroups below)
 import Printers from './Printers.svelte';
 import Print from './Print.svelte';
@@ -25,6 +26,7 @@ import Instance from './more/Instance.svelte';
 import About from './more/About.svelte';
 import Onboarding from '../components/onboarding/Onboarding.svelte';
 import Gallery from './Gallery.svelte';
+import Wishes from './Wishes.svelte';
 
 /** Groups on the More page, in this order (header: locale key, none = without header). */
 export const moreGroups = [
@@ -36,17 +38,18 @@ export const moreGroups = [
 
 export const routes = [
   { path: '/', component: Printers, more: { group: 'workshop', order: 10, icon: 'printer', tint: '#30b0c7', label: 'more.printers' } },
-  { path: '/print', component: Print },
+  { path: '/print', component: Print, requester: true },
   { path: '/printer/:id', component: PrinterDetail, props: (p) => ({ printerId: Number(p.id) }), key: (p) => p.id },
-  { path: '/search', component: Search, key: (p, q) => `${q.q}|${q.order}` },
-  { path: '/library', component: Library },
-  { path: '/more', component: More },
+  { path: '/search', component: Search, key: (p, q) => `${q.q}|${q.order}`, requester: true },
+  { path: '/library', component: Library, requester: true },
+  { path: '/wishes', component: Wishes, requester: true },
+  { path: '/more', component: More, requester: true },
   { path: '/setup', component: Onboarding, role: 'admin', more: { group: 'admin', order: 5, icon: 'sparkles', tint: '#ff2d55', label: 'more.onboarding' } },
-  { path: '/more/account', component: Account },
-  { path: '/more/appearance', component: Appearance, more: { group: 'you', order: 10, icon: 'paintbrush', tint: '#5856d6', label: 'more.appearance' } },
-  { path: '/more/notifications', component: Notifications, more: { group: 'you', order: 20, icon: 'bell', tint: '#ff3b30', label: 'more.notifications' } },
+  { path: '/more/account', component: Account, requester: true },
+  { path: '/more/appearance', component: Appearance, requester: true, more: { group: 'you', order: 10, icon: 'paintbrush', tint: '#5856d6', label: 'more.appearance' } },
+  { path: '/more/notifications', component: Notifications, requester: true, more: { group: 'you', order: 20, icon: 'bell', tint: '#ff3b30', label: 'more.notifications' } },
   { path: '/more/tokens', component: Tokens, more: { group: 'you', order: 30, icon: 'key', tint: '#ff9500', label: 'more.tokens' } },
-  { path: '/more/accounts', component: Accounts, more: { group: 'you', order: 40, icon: 'link', tint: '#00ae42', label: 'more.accounts' } },
+  { path: '/more/accounts', component: Accounts, requester: true, more: { group: 'you', order: 40, icon: 'link', tint: '#00ae42', label: 'more.accounts' } },
   { path: '/more/spools', component: Spools, more: { group: 'workshop', order: 20, icon: 'spool', tint: '#ff9500', label: 'more.spools' } },
   { path: '/more/stats', component: Stats, more: { group: 'workshop', order: 30, icon: 'gauge', tint: '#af52de', label: 'more.stats' } },
   { path: '/more/timelapses', component: Gallery, key: (p, q) => q.job || '', more: { group: 'workshop', order: 35, icon: 'camera', tint: '#ff2d55', label: 'more.timelapses' } },
@@ -54,5 +57,5 @@ export const routes = [
   { path: '/more/profiles/:id', component: ProfileEdit, props: (p) => ({ profileId: Number(p.id) }), key: (p) => p.id },
   { path: '/more/users', component: Users, role: 'admin', more: { group: 'admin', order: 10, icon: 'people', tint: '#007aff', label: 'more.users' } },
   { path: '/more/instance', component: Instance, role: 'admin', more: { group: 'admin', order: 20, icon: 'gear', tint: '#8e8e93', label: 'more.instance' } },
-  { path: '/more/about', component: About, more: { group: 'end', order: 10, icon: 'info', tint: '#8e8e93', label: 'more.about' } },
+  { path: '/more/about', component: About, requester: true, more: { group: 'end', order: 10, icon: 'info', tint: '#8e8e93', label: 'more.about' } },
 ];

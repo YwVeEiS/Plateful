@@ -2,7 +2,7 @@
 // no spaces) every page and the main sheets must fit, document.scrollWidth <= clientWidth.
 // Bars that scroll on purpose (plate bar) scroll inside themselves, not the page.
 import { test, expect } from '@playwright/test';
-import { answer, cubeStl, onboarding, onboardingPost } from './fixtures/api.js';
+import { answer, cubeStl, onboarding, onboardingPost, requesterState } from './fixtures/api.js';
 
 const WIDTHS = [
   { width: 320, height: 640 },
@@ -18,7 +18,9 @@ const PAGES = [
   '/printer/2',
   '/print',
   '/print/1',
+  '/print/1?wish=1',
   '/library',
+  '/wishes',
   '/search?q=Sehr_langer_Dateiname',
   '/more',
   '/more/account',
@@ -143,6 +145,35 @@ for (const size of WIDTHS) {
         expect(errors, 'JS errors').toEqual([]);
       });
     }
+
+    // family mode: what a wish account sees (wishes, finding, wishing, library, more) and the decline sheet
+    for (const path of ['/wishes', '/print', '/print/1', '/library', '/more', '/more/notifications']) {
+      test(`wish account ${path}`, async ({ page }) => {
+        const errors = [];
+        page.on('pageerror', (e) => errors.push(e.message));
+        await mockApi(page);
+        await page.route('**/api/auth/state', (route) => route.fulfill({ json: requesterState }));
+        await page.goto(`/#${path}`);
+        await page.locator('main.main').waitFor();
+        await page.waitForLoadState('networkidle');
+        if (path === '/print/1') {
+          await page.locator('button:has-text("Farbe wählen")').click();
+          await page.locator('button.dot').first().click();
+        }
+        await page.waitForTimeout(300);
+        await expectFits(page, `wish account ${path}`);
+        expect(errors, `${path}: JS errors`).toEqual([]);
+      });
+    }
+
+    test('wishes: decline sheet', async ({ page }) => {
+      await mockApi(page);
+      await page.goto('/#/wishes');
+      await page.locator('.card button:has-text("Ablehnen")').first().click();
+      await page.locator('dialog[open]').first().waitFor();
+      await page.waitForTimeout(400);
+      await expectFits(page, 'decline sheet');
+    });
 
     // setup assistant: every step with long names (search → connect via the first hit)
     for (const step of ['search', 'check', 'plate', 'test', 'done']) {

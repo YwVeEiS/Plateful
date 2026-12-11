@@ -11,14 +11,21 @@
   import { pushSupport, pushStatus, enablePush, disablePush, savePrefs } from '../../lib/push.js';
   import { session } from '../../lib/session.svelte.js';
 
-  const KINDS = ['finished', 'problem', 'paused', 'refill'];
+  // wish accounts (family mode) only hear about their wishes; admins also about new wishes
+  const KINDS = $derived(
+    session.user?.is_requester
+      ? ['wish']
+      : session.user?.is_admin
+        ? ['finished', 'problem', 'paused', 'refill', 'wish']
+        : ['finished', 'problem', 'paused', 'refill'],
+  );
   // The Android app gets the messages itself (PrintWatch, /api/push/notices), not by Web Push
   const androidApp = navigator.userAgent.includes('Plateful-Android/');
   const support = androidApp ? 'android' : pushSupport();
   let on = $state(false);
   let loaded = $state(false);
   let busy = $state(false);
-  let prefs = $state({ finished: true, problem: true, paused: true, queue: true, refill: true });
+  let prefs = $state({ finished: true, problem: true, paused: true, queue: true, refill: true, wish: true });
 
   if (support === 'ok') {
     pushStatus()

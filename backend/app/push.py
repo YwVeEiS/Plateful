@@ -26,7 +26,7 @@ router = APIRouter(prefix="/api/push", tags=["push"])
 
 KEY_FILE = config.DATA_DIR / "vapid.pem"
 SUBJECT = os.environ.get("PLATEFUL_PUSH_SUBJECT", "mailto:plateful@example.com")
-KINDS = ("finished", "problem", "paused", "queue", "refill")
+KINDS = ("finished", "problem", "paused", "queue", "refill", "wish")
 _public_key: str | None = None
 manual_pause: dict[int, float] = {}   # printer → time when someone paused in Plateful
 
@@ -180,11 +180,14 @@ async def notify(kind: str, title: str, body: str, url: str = "#/", tag: str | N
         return 0
     conn = db.connect()
     try:
-        q = "SELECT * FROM push_subs"
+        q = "SELECT s.* FROM push_subs s JOIN users u ON u.id = s.user_id"
         args: list = []
         if user_id:
-            q += " WHERE user_id = ?"
+            q += " WHERE s.user_id = ?"
             args.append(user_id)
+        else:
+            # notifications for everyone (printer events) never go to wish accounts
+            q += " WHERE u.role != 'requester'"
         subs = [s for s in rows(conn.execute(q, args))
                 if kind == "test" or json.loads(s["prefs"] or "{}").get(kind, True)]
     finally:
@@ -237,9 +240,11 @@ def notices(after: int = -1, user: dict = Depends(current_user), conn: sqlite3.C
     last = conn.execute("SELECT COALESCE(MAX(id), 0) FROM notices").fetchone()[0]
     if after < 0:
         return {"notices": [], "last": last}
+    # notices for everyone (user_id NULL: printer events) not for wish accounts
+    everyone = "user_id IS NULL OR " if user["role"] != "requester" else ""
     items = rows(conn.execute(
         "SELECT id, kind, title, body, url, tag, image, actions, created_at FROM notices "
-        "WHERE id > ? AND (user_id IS NULL OR user_id = ?) ORDER BY id LIMIT 50", (after, user["id"])))
+        f"WHERE id > ? AND ({everyone}user_id = ?) ORDER BY id LIMIT 50", (after, user["id"])))
     for n in items:
         n["actions"] = json.loads(n["actions"]) if n["actions"] else []
         if not n["image"]:

@@ -15,6 +15,7 @@
   import { get, patch, del } from '../lib/api.js';
   import { t, errorText, formatDate } from '../lib/i18n.svelte.js';
   import { toast } from '../lib/ui.svelte.js';
+  import { session } from '../lib/session.svelte.js';
 
   let files = $state(null);
   let error = $state(null);
@@ -219,7 +220,7 @@
           <button type="button" class="more" onclick={() => (menu = f)} aria-label={t('library.actions', { name: stem(f.name) })}>
             <Icon name="more" size={20} stroke={2.2} />
           </button>
-          {#if f.again_slice}
+          {#if f.again_slice && !session.user?.is_requester}
             <div class="acts">
               <Button kind="secondary" size="sm" full href={`#/print/${f.id}?from=${f.again_slice}`}>
                 <Icon name="refresh" size={15} stroke={2.2} />{t('library.again')}
@@ -234,7 +235,9 @@
 
 <Sheet open={!!menu} title={menu ? stem(menu.name) : ''} onclose={() => (menu = null)}>
   <List>
-    <Row icon="clock" title={t('library.history')} onclick={() => showHistory(menu)} chevron={false} />
+    {#if !session.user?.is_requester}
+      <Row icon="clock" title={t('library.history')} onclick={() => showHistory(menu)} chevron={false} />
+    {/if}
     <Row icon="pencil" title={t('library.rename')} onclick={() => startRename(menu)} chevron={false} />
     <Row
       icon="trash"

@@ -166,6 +166,7 @@
               {u.display_name || u.username}
               {#if u.id === session.user.id}<span class="tag">{t('users.you')}</span>{/if}
               {#if u.role === 'admin'}<span class="tag accent">{t('account.role_admin')}</span>{/if}
+              {#if u.role === 'requester'}<span class="tag">{t('account.role_requester')}</span>{/if}
               {#if u.disabled}<span class="tag red">{t('users.disabled')}</span>{/if}
             </span>
             <span class="footnote">
@@ -186,11 +187,12 @@
       bind:value={role}
       label={t('users.invite_role')}
       options={[
+        { value: 'requester', label: t('account.role_requester') },
         { value: 'user', label: t('account.role_user') },
         { value: 'admin', label: t('account.role_admin') },
       ]}
     />
-    <p class="footnote hint">{role === 'admin' ? t('users.role_admin_hint') : t('users.role_user_hint')}</p>
+    <p class="footnote hint">{t(`users.role_${role}_hint`)}</p>
     <p class="label">{t('users.invite_days')}</p>
     <Segmented
       bind:value={days}
@@ -215,10 +217,14 @@
 <Sheet bind:open={userOpen} title={selected?.display_name || selected?.username || ''}>
   {#if selected}
     <List>
-      {#if selected.role === 'admin'}
-        <Row icon="person" tint="#8e8e93" title={t('users.make_user')} onclick={() => patchUser({ role: 'user' })} />
-      {:else}
+      {#if selected.role !== 'admin'}
         <Row icon="shield" tint="#007aff" title={t('users.make_admin')} onclick={() => patchUser({ role: 'admin' })} />
+      {/if}
+      {#if selected.role !== 'user'}
+        <Row icon="person" tint="#8e8e93" title={t('users.make_user')} onclick={() => patchUser({ role: 'user' })} />
+      {/if}
+      {#if selected.role !== 'requester'}
+        <Row icon="sparkles" tint="#ff9500" title={t('users.make_requester')} onclick={() => patchUser({ role: 'requester' })} />
       {/if}
       <Row icon="key" tint="#ff9500" title={t('users.reset_link')} onclick={resetLink} />
       <Row

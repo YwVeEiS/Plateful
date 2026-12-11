@@ -45,3 +45,32 @@ test('Mehr-Einträge je Gruppe, sortiert, nach Rolle', () => {
   assert.deepEqual(moreEntries(R, 'admin', { is_admin: false }), []);
   assert.deepEqual(moreEntries(R, 'admin', { is_admin: true }).map((r) => r.name), ['users']);
 });
+
+test('Wunschkonten nur auf freigegebenen Seiten (Erlaubnisliste)', async () => {
+  const { fallbackPath } = await import('./routematch.js');
+  const req = { is_requester: true, is_admin: false };
+  const W = [
+    { path: '/', name: 'printers' },
+    { path: '/wishes', name: 'wishes', requester: true },
+    { path: '/more', name: 'more', requester: true },
+    { path: '/more/stats', name: 'stats', more: { group: 'workshop' } },
+    { path: '/more/about', name: 'about', requester: true, more: { group: 'end' } },
+    { path: '/more/users', name: 'users', role: 'admin', requester: false, more: { group: 'admin' } },
+  ];
+  assert.deepEqual(W.filter((r) => allowed(r, req)).map((r) => r.name), ['wishes', 'more', 'about']);
+  assert.equal(fallbackPath(W[0], req), '/wishes');
+  assert.equal(fallbackPath(W[3], { is_admin: false }), '/more');
+  assert.deepEqual(moreEntries(W, 'workshop', req), []);
+  assert.deepEqual(moreEntries(W, 'end', req).map((r) => r.name), ['about']);
+  // admins and users are not limited by the flag
+  assert.equal(allowed(W[0], { is_admin: false }), true);
+});
+
+test('Seitenregister: Wunschkonten bekommen nur ausgewählte Seiten', async () => {
+  // routes.js imports Svelte components, so read the paths as text
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../pages/routes.js', import.meta.url), 'utf8');
+  const open = [...src.matchAll(/\{ path: '([^']+)'[^\n]*requester: true/g)].map((m) => m[1]).sort();
+  assert.deepEqual(open, ['/library', '/more', '/more/about', '/more/account', '/more/accounts', '/more/appearance',
+    '/more/notifications', '/print', '/search', '/wishes']);
+});
