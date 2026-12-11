@@ -44,7 +44,8 @@
   {:else if !store.printers.length}
     <EmptyState icon="printer" title={t('printers.empty_title')} text={session.user?.is_admin ? t('printers.empty_text') : t('printers.empty_text_user')}>
       {#if session.user?.is_admin}
-        <Button onclick={() => (adding = true)}><Icon name="search" size={18} stroke={2} />{t('printers.add')}</Button>
+        <Button href="#/setup"><Icon name="sparkles" size={18} stroke={2} />{t('printers.start_onboarding')}</Button>
+        <Button kind="plain" onclick={() => (adding = true)}><Icon name="search" size={18} stroke={2} />{t('printers.add')}</Button>
       {/if}
     </EmptyState>
   {:else}
@@ -85,12 +86,12 @@
 <style>
   .grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
     gap: 16px;
   }
   @media (max-width: 400px) {
     .grid {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
   }
   .off-title {

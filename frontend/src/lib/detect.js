@@ -284,50 +284,188 @@ function rotate(pos, r) {
   return out;
 }
 
-// candidate faces to lie on: the six axis directions and the biggest flat areas of the model
-function candidates(pos, count = 14) {
-  const byNormal = new Map();
+// centre of mass of a closed mesh (signed tetrahedra against the origin); area centre if it isn't closed
+function centreOfMass(pos) {
+  let v = 0, x = 0, y = 0, z = 0;
   for (let t = 0; t < pos.length; t += 9) {
+    const ax = pos[t], ay = pos[t + 1], az = pos[t + 2];
+    const bx = pos[t + 3], by = pos[t + 4], bz = pos[t + 5];
+    const cx = pos[t + 6], cy = pos[t + 7], cz = pos[t + 8];
+    const d = ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx);
+    v += d;
+    x += d * (ax + bx + cx);
+    y += d * (ay + by + cy);
+    z += d * (az + bz + cz);
+  }
+  if (Math.abs(v) > 1e-6) return [x / (4 * v), y / (4 * v), z / (4 * v)];
+  let n = 0;
+  x = y = z = 0;
+  for (let i = 0; i < pos.length; i += 3, n++) {
+    x += pos[i];
+    y += pos[i + 1];
+    z += pos[i + 2];
+  }
+  return n ? [x / n, y / n, z / n] : [0, 0, 0];
+}
+
+// convex hull of 2D points [x, y, x, y, …] (monotone chain), counter-clockwise
+function hull2d(pts) {
+  const p = [];
+  for (let i = 0; i < pts.length; i += 2) p.push([pts[i], pts[i + 1]]);
+  p.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (p.length < 3) return p;
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lower = [];
+  for (const q of p) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], q) <= 1e-9) lower.pop();
+    lower.push(q);
+  }
+  const upper = [];
+  for (let i = p.length - 1; i >= 0; i--) {
+    const q = p[i];
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], q) <= 1e-9) upper.pop();
+    upper.push(q);
+  }
+  return lower.slice(0, -1).concat(upper.slice(0, -1));
+}
+
+// signed distance of (x, y) to the edge of the polygon (> 0 inside), 0 for a point or a line
+function insideBy(poly, x, y) {
+  if (poly.length < 3) return 0;
+  let d = Infinity;
+  for (let i = 0; i < poly.length; i++) {
+    const [ax, ay] = poly[i];
+    const [bx, by] = poly[(i + 1) % poly.length];
+    const l = Math.hypot(bx - ax, by - ay);
+    if (l < 1e-9) continue;
+    d = Math.min(d, ((bx - ax) * (y - ay) - (by - ay) * (x - ax)) / l); // left of the edge = inside
+  }
+  return d === Infinity ? 0 : d;
+}
+
+/**
+ * Standing safely: how far the centre of mass may lean before the part tips over the edge of what touches
+ * the bed (distance to the edge / height of the centre of mass, i.e. tan of the tipping angle). ≤ 0: falls over.
+ * pos: placed triangles, com: centre of mass in the same coordinates.
+ */
+export function steadiness(pos, com) {
+  let minZ = Infinity;
+  for (let i = 2; i < pos.length; i += 3) if (pos[i] < minZ) minZ = pos[i];
+  const pts = [];
+  const seen = new Set();
+  for (let i = 0; i < pos.length; i += 3) {
+    if (pos[i + 2] - minZ > BED) continue;
+    const key = `${Math.round(pos[i] * 10)},${Math.round(pos[i + 1] * 10)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    pts.push(pos[i], pos[i + 1]);
+  }
+  const h = Math.max(com[2] - minZ, 0.5);
+  return insideBy(hull2d(pts), com[0], com[1]) / h;
+}
+
+// candidate faces to lie on: the six axis directions, the biggest flat areas of the model and the faces of
+// the biggest overhangs as it lies now (laid on the bed, they need nothing)
+function candidates(pos, now, count = 14) {
+  const byNormal = new Map();
+  const add = (map, t) => {
     const ux = pos[t + 3] - pos[t], uy = pos[t + 4] - pos[t + 1], uz = pos[t + 5] - pos[t + 2];
     const vx = pos[t + 6] - pos[t], vy = pos[t + 7] - pos[t + 1], vz = pos[t + 8] - pos[t + 2];
     const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
     const a = Math.hypot(nx, ny, nz);
-    if (a < 1e-9) continue;
+    if (a < 1e-9) return;
     const key = `${Math.round((nx / a) * 50)},${Math.round((ny / a) * 50)},${Math.round((nz / a) * 50)}`;
-    const e = byNormal.get(key);
+    const e = map.get(key);
     if (e) {
       e.area += a;
       e.n[0] += nx;
       e.n[1] += ny;
       e.n[2] += nz;
-    } else byNormal.set(key, { area: a, n: [nx, ny, nz] });
-  }
+    } else map.set(key, { area: a, n: [nx, ny, nz] });
+  };
+  for (let t = 0; t < pos.length; t += 9) add(byNormal, t);
   const out = [[0, 0, -1], [0, 0, 1], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0]];
-  const big = [...byNormal.values()].sort((a, b) => b.area - a.area).slice(0, count);
-  for (const { n } of big) {
-    const l = Math.hypot(...n);
-    const u = n.map((v) => v / l);
-    if (!out.some((o) => o[0] * u[0] + o[1] * u[1] + o[2] * u[2] > 0.999)) out.push(u);
+  const push = (list) => {
+    for (const { n } of list) {
+      const l = Math.hypot(...n);
+      if (l < 1e-9) continue;
+      const u = n.map((v) => v / l);
+      if (!out.some((o) => o[0] * u[0] + o[1] * u[1] + o[2] * u[2] > 0.999)) out.push(u);
+    }
+  };
+  // overhangs first: they are the reason to turn it at all (and come before the deadline)
+  if (now?.overhang > 0) {
+    const byOver = new Map();
+    for (const k of markTriangles(pos, now)) add(byOver, k * 9);
+    push([...byOver.values()].sort((a, b) => b.area - a.area).slice(0, 4));
   }
+  push([...byNormal.values()].sort((a, b) => b.area - a.area).slice(0, count));
   return out;
 }
 
+const clock = () => globalThis.performance?.now() ?? Date.now();
+
 /**
- * Lie the model on the face with the fewest overhangs. Keeps the file's orientation unless another one
- * is clearly better (many files are already made for printing). pos: triangles as they are placed now.
- * Returns null (keep it) or {rotation: 3×3 rows, overhang, before}.
+ * Score of a placement, lower is better (in mm², like the overhang): unsupported overhang, a penalty for
+ * standing unsafely (centre of mass close to or beyond the edge of the contact area), a little for the height
+ * (print time) and a little bonus for a big flat face on the bed (good contact, nice top).
+ * size: radius of the model around its centre of mass (mm), so the weights follow the model's size.
  */
-export function bestOrientation(pos, { maxCells = 120 } = {}) {
+export function score(res, steady, size) {
+  const r2 = size * size;
+  const tip = steady < TIP ? r2 * (TIP - Math.max(steady, -TIP)) * 4 : 0;
+  const bad = res.overhang + tip;
+  return { bad, tip, total: bad + 0.02 * res.height * size - 0.05 * Math.min(res.footprint, r2) };
+}
+const TIP = 0.25; // tan of the tipping angle below which a part counts as wobbly (≈ 14°)
+
+/**
+ * Lie the model on the face with the fewest overhangs that stands safely. pos: triangles as they are placed now.
+ * strict (when opening a file): keep the file's orientation unless another one is clearly better (many files are
+ * made for printing). Otherwise (button) any real improvement counts.
+ * deadline: time (performance.now()) after which no more candidates are tried; the best so far wins.
+ * Returns null (keep it) or {rotation: 3×3 rows, overhang, before, steadier}.
+ */
+export function bestOrientation(pos, { maxCells = 120, strict = true, deadline = Infinity } = {}) {
   const now = analyze(pos, { maxCells });
-  if (!now || now.overhang === 0) return null;
-  let best = null;
-  for (const n of candidates(pos)) {
-    const r = downRotation(n);
-    const res = analyze(rotate(pos, r), { maxCells });
-    if (!res) continue;
-    const score = res.overhang - Math.min(res.footprint, 2000) / 100; // equal overhangs: the steadier one
-    if (!best || score < best.score) best = { score, rotation: r, overhang: res.overhang };
+  if (!now) return null;
+  const com = centreOfMass(pos);
+  let size = 0;
+  for (let i = 0; i < pos.length; i += 3) {
+    const d = Math.hypot(pos[i] - com[0], pos[i + 1] - com[1], pos[i + 2] - com[2]);
+    if (d > size) size = d;
   }
-  if (!best || best.overhang > now.overhang - Math.max(20, now.overhang * 0.3)) return null;
-  return { rotation: best.rotation, overhang: best.overhang, before: now.overhang };
+  const nowSteady = steadiness(pos, com);
+  const cur = score(now, nowSteady, size);
+  if (cur.bad === 0 && strict) return null;
+  let best = null;
+  for (const n of candidates(pos, now)) {
+    if (best && clock() > deadline) break;
+    const r = downRotation(n);
+    const turned = rotate(pos, r);
+    const res = analyze(turned, { maxCells });
+    if (!res) continue;
+    const c = [0, 1, 2].map((k) => r[3 * k] * com[0] + r[3 * k + 1] * com[1] + r[3 * k + 2] * com[2]);
+    const s = score(res, steadiness(turned, c), size);
+    if (!best || s.total < best.s.total) best = { s, rotation: r, overhang: res.overhang };
+  }
+  if (!best) return null;
+  const better = strict
+    ? best.s.bad <= cur.bad - Math.max(20, cur.bad * 0.3)
+    : best.s.total < cur.total - Math.max(5, 0.02 * size * size) && best.s.bad <= cur.bad;
+  if (!better) return null;
+  return { rotation: best.rotation, overhang: best.overhang, before: now.overhang, steadier: best.s.tip < cur.tip };
+}
+
+/**
+ * Several objects, each on its own (list of triangle arrays). budget: ms for all together, shared out evenly
+ * (an object that finishes early leaves its rest to the next). Returns one result (or null) per object.
+ */
+export function orientAll(list, { budget = 1500, strict = true, maxCells = 120 } = {}) {
+  const end = clock() + budget;
+  return list.map((pos, i) => {
+    const left = list.length - i;
+    const deadline = clock() + Math.max(0, end - clock()) / left;
+    return pos ? bestOrientation(pos, { strict, maxCells, deadline }) : null;
+  });
 }

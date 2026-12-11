@@ -5,12 +5,30 @@
   import { session, appVersion } from '../lib/session.svelte.js';
   import { t } from '../lib/i18n.svelte.js';
 
-  const items = [
-    { id: 'printers', path: '/', icon: 'printer' },
-    { id: 'print', path: '/print', icon: 'cube' },
-    { id: 'library', path: '/library', icon: 'library' },
-    { id: 'more', path: '/more', icon: 'more' },
-  ];
+  import { wishStore, loadWishSummary, showWishesNav } from '../lib/wishes.svelte.js';
+
+  // wish accounts (family mode): wishes, finding models, library, more; admins see "Wishes" once there are any
+  const items = $derived(
+    session.user?.is_requester
+      ? [
+          { id: 'wishes', path: '/wishes', icon: 'sparkles' },
+          { id: 'find', path: '/print', icon: 'search' },
+          { id: 'library', path: '/library', icon: 'library' },
+          { id: 'more', path: '/more', icon: 'more' },
+        ]
+      : [
+          { id: 'printers', path: '/', icon: 'printer' },
+          { id: 'print', path: '/print', icon: 'cube' },
+          ...(showWishesNav(session.user) ? [{ id: 'wishes', path: '/wishes', icon: 'sparkles', badge: true }] : []),
+          { id: 'library', path: '/library', icon: 'library' },
+          { id: 'more', path: '/more', icon: 'more' },
+        ],
+  );
+  const badge = $derived(session.user?.is_admin ? wishStore.open : 0);
+
+  $effect(() => {
+    if (session.user) loadWishSummary();
+  });
 
   const active = $derived(route.parts[0] === 'search' ? 'print' : (route.parts[0] ?? ''));
   function isActive(item) {
@@ -18,10 +36,13 @@
   }
 </script>
 
-<nav class="tabbar" aria-label="Navigation">
+<nav class="tabbar" aria-label="Navigation" style:--tabs={items.length}>
   {#each items as item (item.id)}
     <a href={`#${item.path}`} class:active={isActive(item)} aria-current={isActive(item) ? 'page' : undefined}>
-      <Icon name={item.icon} size={26} stroke={isActive(item) ? 2.1 : 1.7} />
+      <span class="ico">
+        <Icon name={item.icon} size={26} stroke={isActive(item) ? 2.1 : 1.7} />
+        {#if item.badge && badge}<span class="badge" aria-label={t('wishes.open_n', { n: badge })}>{badge}</span>{/if}
+      </span>
       <span>{t(`nav.${item.id}`)}</span>
     </a>
   {/each}
@@ -30,13 +51,14 @@
 <aside class="sidebar" aria-label="Navigation">
   <div class="brand">
     <img src="icon.svg" alt="" width="30" height="30" />
-    <span>{session.app.instance_name}</span>
+    <span title={session.app.instance_name}>{session.app.instance_name}</span>
   </div>
   <div class="items">
     {#each items as item (item.id)}
       <a href={`#${item.path}`} class:active={isActive(item)} aria-current={isActive(item) ? 'page' : undefined}>
         <Icon name={item.icon} size={22} />
         <span>{t(`nav.${item.id}`)}</span>
+        {#if item.badge && badge}<span class="badge side" aria-label={t('wishes.open_n', { n: badge })}>{badge}</span>{/if}
       </a>
     {/each}
   </div>
@@ -58,7 +80,7 @@
     bottom: 0;
     z-index: 20;
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(var(--tabs, 4), minmax(0, 1fr));
     height: calc(var(--tabbar-h) + var(--safe-bottom));
     padding-bottom: var(--safe-bottom);
     background: var(--bar);
@@ -115,6 +137,12 @@
     }
     .brand img {
       border-radius: 8px;
+    }
+    .brand span {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
     .items {
       display: flex;
@@ -179,5 +207,28 @@
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+  }
+  .ico {
+    position: relative;
+    display: grid;
+  }
+  .badge {
+    position: absolute;
+    top: -4px;
+    right: -10px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 9px;
+    background: var(--danger);
+    color: #fff;
+    font-size: 11.5px;
+    font-weight: 700;
+    line-height: 18px;
+    text-align: center;
+  }
+  .badge.side {
+    position: static;
+    margin-left: auto;
   }
 </style>

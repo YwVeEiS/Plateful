@@ -26,6 +26,12 @@
     return v.spoolman_url !== (session.app.spoolman_url || '') || v.price_per_kg !== session.app.price_per_kg || v.currency !== session.app.currency;
   });
 
+  // electricity price for the estimated power cost (statistics, print page)
+  let perKwh = $state(String(session.app.price_per_kwh ?? 0.35).replace('.', ','));
+  const kwhValue = $derived(Number(perKwh.replace(',', '.')));
+  const kwhOk = $derived(perKwh.trim() !== '' && Number.isFinite(kwhValue) && kwhValue >= 0 && kwhValue <= 100);
+  const kwhDirty = $derived(kwhOk && kwhValue !== session.app.price_per_kwh);
+
   let detUrl = $state(session.app.detect_url || '');
   let detToken = $state('');
   let detBase = $state(session.app.detect_base || '');
@@ -40,6 +46,9 @@
     detUrl = session.app.detect_url || '';
     detBase = session.app.detect_base || '';
   }
+
+  // README section "AI failure detection" (Docker Compose profile `detect`)
+  const guideUrl = `${import.meta.env.VITE_SOURCE_URL || 'https://github.com/YwVeEiS/Plateful'}#ai-failure-detection-obico-ml-api`;
 
   async function testDetect() {
     testing = true;
@@ -120,6 +129,21 @@
     </form>
   </List>
 
+  <List header={t('instance.power_header')} footer={t('instance.power_footer')}>
+    <form
+      class="pad fields"
+      onsubmit={(e) => {
+        e.preventDefault();
+        if (kwhOk) save({ price_per_kwh: kwhValue });
+      }}
+    >
+      <Field label={t('instance.price_per_kwh')} inputmode="decimal" bind:value={perKwh} />
+      <div class="save inline">
+        <Button type="submit" kind="secondary" {busy} disabled={!kwhDirty}>{t('common.save')}</Button>
+      </div>
+    </form>
+  </List>
+
   <List header={t('detect.settings_header')} footer={t('detect.settings_footer')}>
     <form
       class="pad fields"
@@ -132,6 +156,8 @@
       <Field label={t('detect.token')} bind:value={detToken} type="password" autocomplete="off"
              placeholder={session.app.detect_token_set ? t('detect.token_set') : ''} />
       <Field label={t('detect.base')} hint={t('detect.base_hint')} bind:value={detBase} type="url" placeholder="http://192.168.1.10:8321" />
+      <a class="guide" href={guideUrl} target="_blank" rel="noopener">{t('detect.setup_guide')}</a>
+      <p class="hint">{t('detect.setup_guide_hint')}</p>
       <div class="save inline">
         {#if session.app.detect_url}
           <Button kind="gray" busy={testing} onclick={testDetect}>{t('detect.test')}</Button>
@@ -160,6 +186,18 @@
     display: grid;
     grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
     gap: 12px;
+  }
+  .guide {
+    font-size: 15px;
+    color: var(--accent);
+    text-decoration: none;
+    overflow-wrap: anywhere;
+  }
+  .hint {
+    margin: -8px 0 0;
+    font-size: 13px;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
   }
   .save.inline {
     margin: 0;

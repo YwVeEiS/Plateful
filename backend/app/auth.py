@@ -87,6 +87,7 @@ def public_user(u: dict) -> dict:
         "display_name": u.get("display_name") or u["username"],
         "role": u["role"],
         "is_admin": u["role"] == "admin",
+        "is_requester": u["role"] == "requester",
         "settings": settings,
     }
 

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 110" role="img">
+  <defs><clipPath id="c"><rect x="8" y="8" width="144" height="94" rx="8"/></clipPath></defs>
+  <rect x="4" y="4" width="152" height="102" rx="11" fill="#3a3a3c"/>
+  <rect x="8" y="8" width="144" height="94" rx="8" fill="#8e8e93"/>
+  <g clip-path="url(#c)"><path d="M16 0 V110" stroke="#000" opacity=".08"/><path d="M32 0 V110" stroke="#000" opacity=".08"/><path d="M48 0 V110" stroke="#000" opacity=".08"/><path d="M64 0 V110" stroke="#000" opacity=".08"/><path d="M80 0 V110" stroke="#000" opacity=".08"/><path d="M96 0 V110" stroke="#000" opacity=".08"/><path d="M112 0 V110" stroke="#000" opacity=".08"/><path d="M128 0 V110" stroke="#000" opacity=".08"/><path d="M144 0 V110" stroke="#000" opacity=".08"/><path d="M0 16 H160" stroke="#000" opacity=".08"/><path d="M0 32 H160" stroke="#000" opacity=".08"/><path d="M0 48 H160" stroke="#000" opacity=".08"/><path d="M0 64 H160" stroke="#000" opacity=".08"/><path d="M0 80 H160" stroke="#000" opacity=".08"/><path d="M0 96 H160" stroke="#000" opacity=".08"/></g>
+  <rect x="62" y="0" width="36" height="7" rx="3" fill="#3a3a3c"/>
+</svg>

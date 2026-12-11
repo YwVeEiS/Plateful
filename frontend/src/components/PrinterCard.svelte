@@ -5,8 +5,10 @@
   import Sheet from './Sheet.svelte';
   import Camera from './Camera.svelte';
   import SlotFilament from './SlotFilament.svelte';
+  import SkipObjects from './SkipObjects.svelte';
+  import RepeatPrint from './RepeatPrint.svelte';
   import { t, i18n, errorText } from '../lib/i18n.svelte.js';
-  import { post } from '../lib/api.js';
+  import { get, post } from '../lib/api.js';
   import { toast } from '../lib/ui.svelte.js';
   import { session } from '../lib/session.svelte.js';
   import { store, modelLabel, queueOf, failedOf, duration, endClock, onColor, upsertPrinter, upsertJob } from '../lib/printers.svelte.js';
@@ -30,6 +32,44 @@
   let slotFor = $state(null); // tool whose filament is being set (SlotFilament)
   let confirmCancel = $state(false);
   let confirmPlate = $state(null); // job that should start after "Plate is clear"
+  let skipOpen = $state(false); // skip objects of the running print
+  let skipJob = $state(null); // … or of a job that hasn't started
+  let skipJobOpen = $state(false);
+
+  // Number of objects of the running print and of the waiting jobs: "Objects" only with two or more
+  const canSkip = $derived(['bambu', 'moonraker'].includes(printer.protocol));
+  let objectCount = $state(0);
+  let countFor = '';
+  $effect(() => {
+    const key = active && canSkip ? `${s.job_file}|${status === 'preparing'}` : '';
+    if (key === countFor) return;
+    countFor = key;
+    objectCount = 0;
+    if (!key) return;
+    get(`/printers/${printer.id}/objects`)
+      .then((r) => { if (countFor === key) objectCount = r.objects.length; })
+      .catch(() => {});
+  });
+  let jobCounts = $state({});
+  $effect(() => {
+    if (!canSkip) return;
+    for (const j of queue) {
+      if (j.status === 'sending' || j.id in jobCounts) continue;
+      jobCounts[j.id] = 0;
+      get(`/jobs/${j.id}/objects`).then((r) => (jobCounts[j.id] = r.objects.length)).catch(() => {});
+    }
+  });
+  const skippedCount = $derived((s.skipped_objects ?? []).length);
+  // "Print again": the job that just ended on this printer
+  let repeatOpen = $state(false);
+  // the printer's newest job, if it has ended (also cancelled at the printer or in the app)
+  const lastJob = $derived.by(() => {
+    const j = store.jobs.filter((x) => x.printer_id === printer.id).sort((a, b) => b.id - a.id)[0];
+    return j && ['done', 'cancelled', 'failed'].includes(j.status) && j.started_at ? j : null;
+  });
+  // after a cancel or failure the printer is idle again: offer it for a day
+  const showRepeat = $derived(!!lastJob && (status === 'finished' || (['idle', 'error'].includes(status)
+    && lastJob.status !== 'done' && Date.now() - Date.parse((lastJob.finished_at || '').replace(' ', 'T') + 'Z') < 864e5)));
 
   function prettyName(n) {
     if (!n) return '';
@@ -40,8 +80,31 @@
       .replace(/[_]+/g, ' ');
   }
 
+  // What the printer reports while paused or on an error: Bambu sends codes (print_error, HMS), Klipper text
+  function reportText() {
+    const bambu = (code) => {
+      const key = `printers.bambu.${code}`;
+      return t(key) === key ? t('printers.reports_code', { code: `${code.slice(0, 4)}-${code.slice(4)}` }) : t(key);
+    };
+    if (s.error) return String(s.error).startsWith('bambu_') ? bambu(String(s.error).slice(6)) : String(s.error);
+    const hms = /^([0-9A-F]{8})_([0-9A-F]{8})/.exec(s.message || '');
+    if (hms) return t('printers.reports_code', { code: `${hms[1].slice(0, 4)}-${hms[1].slice(4)}-${hms[2].slice(0, 4)}-${hms[2].slice(4)}` });
+    return s.message || '';
+  }
+  const pauseReport = $derived(status === 'paused' ? reportText() : '');
+  // The printer refills by itself from another slot (U1, AMS backup): an info, nothing to do
+  const refilling = $derived(s.stage === 'refilling');
+  function refillText() {
+    const r = s.refill ?? {};
+    if (!r.from) return t('printers.refill.now_unknown');
+    if (!r.to || r.to === r.from) return t(r.to ? 'printers.refill.now_same' : 'printers.refill.now_unknown', r);
+    return t('printers.refill.now', r);
+  }
+  const refillsDone = $derived(active && !refilling ? (s.refills ?? []).filter((r) => r.from && r.to) : []);
+
   function stageText() {
-    if (status === 'error') return s.error ? String(s.error) : t('printers.status.error');
+    if (status === 'error') return s.error ? reportText() : t('printers.status.error');
+    if (pauseReport) return pauseReport;
     if (s.stage) return t(`printers.stage.${s.stage}`) === `printers.stage.${s.stage}` ? s.stage : t(`printers.stage.${s.stage}`);
     return '';
   }
@@ -130,7 +193,7 @@
       </div>
     {:else}
       <a class="name" href={`#/printer/${printer.id}`}>
-        <h2>{printer.name}<Icon name="chevron-right" size={16} stroke={2.4} class="name-chev" /></h2>
+        <h2><span class="pname" title={printer.name}>{printer.name}</span><Icon name="chevron-right" size={16} stroke={2.4} class="name-chev" /></h2>
         <span class="model">{modelLabel(printer.model)}</span>
       </a>
     {/if}
@@ -147,7 +210,12 @@
   {#if active || status === 'finished' || status === 'error'}
     <div class="job">
       {#if jobTitle}<p class="job-name">{jobTitle}</p>{/if}
-      {#if stageText()}<p class="stage" class:err={status === 'error'}>{stageText()}</p>{/if}
+      {#if stageText()}<p class="stage" class:err={status === 'error' || !!pauseReport}>{stageText()}</p>{/if}
+      {#if refilling}
+        <p class="refill" role="status"><Icon name="info" size={16} stroke={2.2} /><span>{refillText()}</span></p>
+      {:else}
+        {#each refillsDone as r}<p class="refill done"><Icon name="spool" size={15} stroke={2} /><span>{t('printers.refill.done', r)}</span></p>{/each}
+      {/if}
       {#if active && pct != null}
         <div class="bar" role="progressbar" aria-valuenow={pct} aria-valuemin="0" aria-valuemax="100">
           <span style:width="{pct}%" class:paused={status === 'paused'}></span>
@@ -193,10 +261,15 @@
 
   {#if active}
     <div class="actions">
-      {#if status === 'paused'}
+      {#if refilling}
+        <!-- the printer is busy refilling; pause/resume would only get in the way -->
+      {:else if status === 'paused'}
         <Button kind="secondary" size="sm" busy={busy === 'resume'} onclick={() => action('resume')}><Icon name="play" size={15} stroke={2} />{t('printers.resume')}</Button>
       {:else}
         <Button kind="gray" size="sm" busy={busy === 'pause'} onclick={() => action('pause')}><Icon name="pause" size={15} stroke={2.2} />{t('printers.pause')}</Button>
+      {/if}
+      {#if objectCount >= 2}
+        <Button kind="gray" size="sm" onclick={() => (skipOpen = true)}><Icon name="cube" size={15} stroke={2} />{t('skip.button')}{skippedCount ? ` · ${t('skip.queued_n', { n: skippedCount })}` : ''}</Button>
       {/if}
       <Button kind="danger" size="sm" onclick={() => (confirmCancel = true)}><Icon name="stop" size={14} stroke={2.2} />{t('printers.cancel')}</Button>
     </div>
@@ -206,6 +279,11 @@
     <div class="clear">
       <p>{t('printers.plate_clear_hint')}</p>
       <Button kind="primary" size="sm" busy={busy === 'clear'} onclick={clearPlate}><Icon name="check" size={16} stroke={2.4} />{t('printers.plate_clear')}</Button>
+    </div>
+  {/if}
+  {#if showRepeat}
+    <div class="actions">
+      <Button kind="secondary" size="sm" onclick={() => (repeatOpen = true)}><Icon name="refresh" size={15} stroke={2.2} />{t('repeat.button')}</Button>
     </div>
   {/if}
 
@@ -220,10 +298,13 @@
               {#if job.status === 'sending'}{t('printers.queue_sending')}
               {:else if job.status === 'uploaded'}{t('printers.queue_uploaded')}
               {:else if job.status === 'failed'}{t('printers.queue_failed')}{job.error ? ` · ${errorText(job.error)}` : ''}
-              {:else}#{job.position}{/if}
+              {:else}#{job.position}{/if}{#if job.options?.skip?.length} · {t('skip.queued_n', { n: job.options.skip.length })}{/if}
             </span>
           </div>
           {#if job.status !== 'sending'}
+            {#if jobCounts[job.id] >= 2}
+              <Button kind="gray" size="sm" onclick={() => { skipJob = job; skipJobOpen = true; }} aria-label={t('skip.title')}><Icon name="cube" size={15} stroke={2} /></Button>
+            {/if}
             <Button kind="secondary" size="sm" busy={busy === `job${job.id}`} disabled={active || status === 'offline'} onclick={() => startJob(job)}>{t('printers.start_next')}</Button>
             <button type="button" class="x" aria-label={t('printers.remove')} disabled={busy === `rm${job.id}`} onclick={() => removeJob(job)}><Icon name="close" size={16} stroke={2.2} /></button>
           {/if}
@@ -234,6 +315,9 @@
 </article>
 
 <SlotFilament printerId={printer.id} bind:tool={slotFor} />
+<SkipObjects bind:open={skipOpen} printerId={printer.id} />
+<RepeatPrint bind:open={repeatOpen} jobId={lastJob?.id} />
+<SkipObjects bind:open={skipJobOpen} job={skipJob} />
 
 <Sheet bind:open={confirmCancel} title={t('printers.cancel')}>
   <p class="sheet-text">{t('printers.cancel_confirm')}</p>
@@ -259,6 +343,10 @@
     flex-direction: column;
     gap: 14px;
   }
+  /* long names never widen the card: children may shrink, text is cut or wraps */
+  .card > * {
+    min-width: 0;
+  }
   .card.offline {
     opacity: 0.75;
   }
@@ -276,6 +364,15 @@
   a.name h2 {
     display: flex;
     align-items: center;
+  }
+  .pname {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .card.detail h2 {
+    overflow-wrap: anywhere;
   }
   .name :global(.name-chev) {
     color: var(--text-3);
@@ -363,9 +460,35 @@
   .stage {
     font-size: 14px;
     color: var(--text-2);
+    overflow-wrap: anywhere;
   }
   .stage.err {
     color: var(--danger);
+  }
+  .refill {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+    margin-top: 8px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    font-size: 14px;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+  .refill :global(svg) {
+    flex: none;
+    margin-top: 1px;
+    color: var(--accent);
+  }
+  .refill.done {
+    padding: 0;
+    background: none;
+    color: var(--text-2);
+  }
+  .refill.done :global(svg) {
+    color: var(--text-2);
   }
   .bar {
     margin-top: 10px;
@@ -480,6 +603,7 @@
   .actions {
     display: flex;
     gap: 8px;
+    flex-wrap: wrap;
   }
   .clear {
     display: flex;
@@ -491,6 +615,7 @@
   }
   .clear p {
     flex: 1;
+    min-width: 0;
     font-size: 14px;
   }
   .queue h3 {
@@ -523,6 +648,7 @@
   .qsub {
     font-size: 13px;
     color: var(--text-2);
+    overflow-wrap: anywhere;
   }
   .qsub.err {
     color: var(--danger);

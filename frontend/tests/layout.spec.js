@@ -1,0 +1,326 @@
+// The page is never wider than the screen: in phone widths with overlong names (120 characters,
+// no spaces) every page and the main sheets must fit, document.scrollWidth <= clientWidth.
+// Bars that scroll on purpose (plate bar) scroll inside themselves, not the page.
+import { test, expect } from '@playwright/test';
+import { answer, cubeStl, onboarding, onboardingPost, requesterState } from './fixtures/api.js';
+
+const WIDTHS = [
+  { width: 320, height: 640 },
+  { width: 360, height: 780 },
+  { width: 375, height: 812 },
+  { width: 412, height: 915 },
+];
+
+// every page of the app (hash routes, see App.svelte)
+const PAGES = [
+  '/',
+  '/printer/1',
+  '/printer/2',
+  '/print',
+  '/print/1',
+  '/print/1?wish=1',
+  '/library',
+  '/wishes',
+  '/search?q=Sehr_langer_Dateiname',
+  '/more',
+  '/more/account',
+  '/more/notifications',
+  '/more/tokens',
+  '/more/accounts',
+  '/more/spools',
+  '/more/stats',
+  '/more/timelapses',
+  '/more/timelapses?job=1',
+  '/more/profiles',
+  '/more/profiles/1',
+  '/more/calibrate',
+  '/more/calibrate?printer=1&tool=0',
+  '/more/calibrate/1',
+  '/more/calibrate/2',
+  '/more/calibrate/3',
+  '/more/calibrate/4',
+  '/more/appearance',
+  '/more/users',
+  '/more/instance',
+  '/more/about',
+  '/setup',
+];
+
+const missing = new Set();
+
+async function mockApi(page) {
+  await page.routeWebSocket('**/ws', () => {}); // live channel: stays open, sends nothing
+  await page.route('**/api/**', async (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname.replace(/^\/api/, '');
+    if (/\.(png|jpe?g)$/.test(path)) return route.fulfill({ status: 404, body: '' });
+    if (/^\/files\/\d+\/model$/.test(path)) {
+      return route.fulfill({ body: cubeStl(), contentType: 'application/octet-stream' });
+    }
+    if (route.request().method() !== 'GET') return route.fulfill({ json: {} });
+    return route.fulfill({ json: answer(path, missing) });
+  });
+}
+
+/** Width check for the page and (if open) the sheet: lists what sticks out, for the error message. */
+async function overflow(page) {
+  return page.evaluate(() => {
+    const doc = document.documentElement;
+    const vw = doc.clientWidth;
+    // what sticks out first (its parent still fits); fixed bars stretch with the page and are left out
+    const fixed = (el) => {
+      for (let e = el; e && e !== document.body; e = e.parentElement) {
+        if (getComputedStyle(e).position === 'fixed') return true;
+      }
+      return false;
+    };
+    const wide = [];
+    for (const el of document.querySelectorAll('main *, dialog[open] *')) {
+      const r = el.getBoundingClientRect();
+      const pr = el.parentElement.getBoundingClientRect();
+      if (r.width && r.right > vw + 1 && pr.right <= vw + 1 && !el.closest('.plates') && !fixed(el)) {
+        wide.push(`${el.tagName.toLowerCase()}.${[...el.classList].filter((c) => !c.startsWith('svelte-')).join('.')} right=${Math.round(r.right)}`);
+      }
+    }
+    // content that spills out of its box (cut off by a card or overlapping its neighbour)
+    const spill = [];
+    for (const el of document.querySelectorAll('main *, dialog[open] *')) {
+      if (el.closest('.plates, svg, canvas') || el.scrollWidth <= el.clientWidth + 8 || !el.clientWidth) continue;
+      const cs = getComputedStyle(el);
+      if (cs.overflowX !== 'visible' || cs.display === 'inline') continue;
+      spill.push(`${el.tagName.toLowerCase()}.${[...el.classList].filter((c) => !c.startsWith('svelte-')).join('.')} ${el.scrollWidth}>${el.clientWidth}`);
+    }
+    const sheets = [...document.querySelectorAll('dialog[open] .body')].map((b) => b.scrollWidth - b.clientWidth);
+    return { scrollWidth: doc.scrollWidth, clientWidth: vw, sheetOver: Math.max(0, ...sheets), wide: wide.slice(0, 8), spill: spill.slice(0, 8) };
+  });
+}
+
+async function expectFits(page, what) {
+  // measure without the global clip on html/body (app.css): otherwise it would hide what sticks out
+  await page.addStyleTag({ content: 'html, body { overflow-x: visible !important; }' });
+  // scroll right as far as possible: if the page is wider, scrollX moves
+  await page.evaluate(() => window.scrollTo(10000, 0));
+  const o = await overflow(page);
+  const scrollX = await page.evaluate(() => window.scrollX);
+  const info = `${what}: ${JSON.stringify(o)} scrollX=${scrollX}`;
+  expect(o.scrollWidth, info).toBeLessThanOrEqual(o.clientWidth);
+  expect(scrollX, info).toBe(0);
+  expect(o.sheetOver, info).toBe(0);
+  expect(o.spill, info).toEqual([]);
+}
+
+for (const size of WIDTHS) {
+  test.describe(`${size.width} px`, () => {
+    test.use({ viewport: size });
+
+    for (const path of PAGES) {
+      test(`page ${path}`, async ({ page }) => {
+        const errors = [];
+        page.on('pageerror', (e) => errors.push(e.message));
+        await mockApi(page);
+        await page.goto(`/#${path}`);
+        await page.locator('main.main').waitFor();
+        await page.waitForLoadState('networkidle');
+        await page.waitForTimeout(300);
+        await expectFits(page, path);
+        expect(errors, `${path}: JS errors`).toEqual([]);
+      });
+    }
+
+    // the main sheets: page, button that opens it
+    const SHEETS = [
+      ['/library', 'button.more'],
+      ['/', 'button.tool'],
+      ['/', 'button.gear'],
+      ['/', '.card button:has-text("Abbrechen")'],
+      ['/printer/1', 'button.tool'],
+      ['/printer/1', 'button:has-text("Letzte Treffer")'],
+      ['/print', '.samples button'],
+      ['/more/timelapses', 'button.card'],
+    ];
+    for (const [path, button] of SHEETS) {
+      test(`sheet ${path} ${button}`, async ({ page }) => {
+        const errors = [];
+        page.on('pageerror', (e) => errors.push(e.message));
+        await mockApi(page);
+        await page.goto(`/#${path}`);
+        await page.locator(button).first().click();
+        await page.locator('dialog[open]').first().waitFor();
+        await page.waitForTimeout(400);
+        await expectFits(page, `sheet ${path} ${button}`);
+        expect(errors, 'JS errors').toEqual([]);
+      });
+    }
+
+    // family mode: what a wish account sees (wishes, finding, wishing, library, more) and the decline sheet
+    for (const path of ['/wishes', '/print', '/print/1', '/library', '/more', '/more/notifications']) {
+      test(`wish account ${path}`, async ({ page }) => {
+        const errors = [];
+        page.on('pageerror', (e) => errors.push(e.message));
+        await mockApi(page);
+        await page.route('**/api/auth/state', (route) => route.fulfill({ json: requesterState }));
+        await page.goto(`/#${path}`);
+        await page.locator('main.main').waitFor();
+        await page.waitForLoadState('networkidle');
+        if (path === '/print/1') {
+          await page.locator('button:has-text("Farbe wählen")').click();
+          await page.locator('button.dot').first().click();
+        }
+        await page.waitForTimeout(300);
+        await expectFits(page, `wish account ${path}`);
+        expect(errors, `${path}: JS errors`).toEqual([]);
+      });
+    }
+
+    test('wishes: decline sheet', async ({ page }) => {
+      await mockApi(page);
+      await page.goto('/#/wishes');
+      await page.locator('.card button:has-text("Ablehnen")').first().click();
+      await page.locator('dialog[open]').first().waitFor();
+      await page.waitForTimeout(400);
+      await expectFits(page, 'decline sheet');
+    });
+
+    // setup assistant: every step with long names (search → connect via the first hit)
+    for (const step of ['search', 'check', 'plate', 'test', 'done']) {
+      test(`setup step ${step}`, async ({ page }) => {
+        const errors = [];
+        page.on('pageerror', (e) => errors.push(e.message));
+        await mockApi(page);
+        await page.route(/\/api\/(onboarding|printers\/discover|samples\/[^/]+|slices)$/, (route) => {
+          const path = new URL(route.request().url()).pathname.replace(/^\/api/, '');
+          if (route.request().method() === 'GET') return route.fulfill({ json: path === '/onboarding' ? onboarding(step) : answer(path) });
+          return route.fulfill({ json: onboardingPost(path) });
+        });
+        await page.goto('/#/setup');
+        await page.locator('.wizard .ob-title').waitFor();
+        await page.waitForLoadState('networkidle');
+        await page.waitForTimeout(300);
+        await expectFits(page, `setup ${step}`);
+        if (step === 'search') {
+          await page.locator('.wizard button.row').first().click(); // Bambu with LAN mode off: instructions first
+          await page.locator('.wizard img[src$="bambu-lan.svg"]').waitFor();
+          await expectFits(page, 'setup connect lan');
+          await page.locator('.wizard button:has-text("Erledigt")').click();
+          await page.locator('.wizard img[src$="bambu-code.svg"]').waitFor();
+          await expectFits(page, 'setup connect code');
+        }
+        if (step === 'test') {
+          await page.getByRole('button', { name: 'Drucken', exact: true }).click();
+          await page.locator('dialog[open]').waitFor();
+          await expectFits(page, 'setup plate question');
+        }
+        expect(errors, 'JS errors').toEqual([]);
+      });
+    }
+
+    test('toast with a long name', async ({ page }) => {
+      await mockApi(page);
+      await page.goto('/#/library');
+      await page.locator('button.more').first().click();
+      await page.locator('dialog[open] button:has-text("Aus der Bibliothek löschen")').click();
+      await page.locator('dialog[open] button:has-text("Löschen")').last().click();
+      const toast = page.locator('.toast').first();
+      await toast.waitFor();
+      const box = await toast.boundingBox();
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(size.width);
+      await expectFits(page, 'toast');
+    });
+
+    test('library: filter chips and model history', async ({ page }) => {
+      const errors = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      await mockApi(page);
+      await page.goto('/#/library');
+      await page.locator('.chip').nth(3).click();
+      await page.locator('button.star').first().click();
+      await expectFits(page, 'library chips');
+      await page.locator('button.more').first().click();
+      await page.locator('dialog[open] button:has-text("Verlauf")').click();
+      await page.locator('dialog[open] .item').first().waitFor();
+      await page.waitForTimeout(400);
+      await expectFits(page, 'model history');
+      expect(errors, 'JS errors').toEqual([]);
+    });
+
+    test('statistics with electricity cost and printer power', async ({ page }) => {
+      const errors = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      await mockApi(page);
+      await page.goto('/#/more/stats');
+      await page.locator('.legend').waitFor();
+      await expect(page.locator('.tile .split').first()).toContainText('Strom');
+      await expect(page.locator('.stack .pw').first()).toBeAttached();
+      await expectFits(page, 'stats electricity');
+      await page.goto('/#/printer/1');
+      await page.locator('button[aria-label="Drucker-Einstellungen"]').first().click();
+      await page.locator('dialog[open] input[placeholder="120"]').waitFor();
+      await expectFits(page, 'printer power');
+      expect(errors, 'JS errors').toEqual([]);
+    });
+
+    for (const path of ['/printer/1', '/print/1', '/more/profiles/1']) {
+      test(`bar title ${path} does not run under the buttons`, async ({ page }) => {
+        await mockApi(page);
+        await page.goto(`/#${path}`);
+        await page.locator('.bar-title').waitFor({ state: 'attached' });
+        await page.waitForLoadState('networkidle');
+        await page.evaluate(() => {
+          document.body.style.paddingBottom = '2000px'; // short pages must scroll too
+          window.scrollTo(0, 400);
+        });
+        await page.locator('.bar-title.visible').waitFor();
+        const r = await page.evaluate(() => {
+          const box = (sel) => document.querySelector(sel)?.getBoundingClientRect();
+          const title = box('.bar-title');
+          const back = box('.back');
+          const actions = [...document.querySelectorAll('.bar-actions > *')].map((e) => e.getBoundingClientRect());
+          return {
+            title: [title.left, title.right],
+            back: back ? back.right : null,
+            actions: actions.length ? Math.min(...actions.map((a) => a.left)) : null,
+            vw: document.documentElement.clientWidth,
+          };
+        });
+        if (r.back != null) expect(r.title[0]).toBeGreaterThanOrEqual(r.back - 1);
+        if (r.actions != null) expect(r.title[1]).toBeLessThanOrEqual(r.actions + 1);
+        expect(r.title[1]).toBeLessThanOrEqual(r.vw);
+      });
+    }
+
+    test('plate bar scrolls inside itself', async ({ page }) => {
+      await mockApi(page);
+      await page.goto('/#/print/1');
+      const bar = page.locator('.plates').first();
+      await bar.waitFor();
+      const m = await bar.evaluate((el) => {
+        el.scrollLeft = 10000;
+        return { sw: el.scrollWidth, cw: el.clientWidth, left: el.scrollLeft };
+      });
+      expect(m.sw).toBeGreaterThan(m.cw); // 8 plates do not fit next to each other
+      expect(m.left).toBeGreaterThan(0); // … and the bar scrolls
+      await expectFits(page, 'plate bar');
+      // the action bar below: every button shows its whole label
+      const cut = await page.locator('.go-row > .btn').evaluateAll((bs) =>
+        bs.filter((b) => {
+          const r = b.getBoundingClientRect();
+          const l = (b.querySelector('.label') ?? b).getBoundingClientRect();
+          return l.left < r.left - 1 || l.right > r.right + 1;
+        }).map((b) => b.textContent.trim()));
+      expect(cut).toEqual([]);
+    });
+  });
+}
+
+test('global clip is active', async ({ page }) => {
+  await mockApi(page);
+  await page.goto('/#/');
+  await page.locator('main.main').waitFor();
+  const o = await page.evaluate(() => [getComputedStyle(document.documentElement).overflowX, getComputedStyle(document.body).overflowX]);
+  expect(o).toEqual(['clip', 'clip']);
+});
+
+test.afterAll(() => {
+  if (missing.size) console.log('API paths without fixture:', [...missing].sort().join(', '));
+});

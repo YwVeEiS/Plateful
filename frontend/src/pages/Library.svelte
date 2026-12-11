@@ -1,6 +1,7 @@
 <script>
-  // Library: all uploaded models with preview image, search and sorting.
-  // Tapping opens the print flow, "Print again" takes the settings of the last print.
+  // Library: all uploaded models with preview image, search (name, material, printer), filter and sorting.
+  // Tapping opens the print flow, "Print again" takes the settings of the last print, the star marks
+  // favourites, ⋯ → History shows every print of the model (ModelHistory).
   import Page from '../components/Page.svelte';
   import EmptyState from '../components/EmptyState.svelte';
   import Icon from '../components/Icon.svelte';
@@ -10,14 +11,19 @@
   import Field from '../components/Field.svelte';
   import List from '../components/List.svelte';
   import Row from '../components/Row.svelte';
+  import ModelHistory from '../components/ModelHistory.svelte';
   import { get, patch, del } from '../lib/api.js';
   import { t, errorText, formatDate } from '../lib/i18n.svelte.js';
   import { toast } from '../lib/ui.svelte.js';
+  import { session } from '../lib/session.svelte.js';
 
   let files = $state(null);
   let error = $state(null);
   let q = $state('');
   let sort = $state(loadSort());
+  let filter = $state('all');
+  let historyFor = $state(null);
+  let historyOpen = $state(false);
   let noThumb = $state({}); // id → true if there is no image
   let menu = $state(null); // file whose actions are open
   let renaming = $state(null);
@@ -37,7 +43,7 @@
   async function load() {
     const my = ++seq;
     try {
-      const r = await get(`/files?${new URLSearchParams({ q: q.trim(), sort })}`);
+      const r = await get(`/files?${new URLSearchParams({ q: q.trim(), sort, filter })}`);
       if (my === seq) {
         files = r.files;
         error = null;
@@ -53,6 +59,7 @@
   $effect(() => {
     q;
     sort;
+    filter;
     if (first) {
       first = false;
       load();
@@ -76,6 +83,26 @@
     { value: 'name', label: t('library.sort_name') },
     { value: 'printed', label: t('library.sort_printed') },
   ]);
+
+  const filters = ['all', 'favorites', 'printed', 'never'];
+
+  async function toggleFavorite(f) {
+    const want = !f.favorite;
+    files = files.map((x) => (x.id === f.id ? { ...x, favorite: want } : x));
+    try {
+      await patch(`/files/${f.id}`, { favorite: want });
+      if (filter === 'favorites' && !want) files = files.filter((x) => x.id !== f.id);
+    } catch (err) {
+      files = files.map((x) => (x.id === f.id ? { ...x, favorite: !want } : x));
+      toast(errorText(err), { kind: 'error', ms: 4000 });
+    }
+  }
+
+  function showHistory(f) {
+    menu = null;
+    historyFor = f;
+    historyOpen = true;
+  }
 
   function stem(name) {
     return name.replace(/\.[^.]+$/, '');
@@ -135,18 +162,27 @@
 </script>
 
 <Page title={t('library.title')} wide>
-  {#if files?.length || q}
+  {#if files?.length || q || filter !== 'all'}
     <div class="tools">
       <label class="search">
         <Icon name="search" size={17} stroke={2} />
         <input type="search" bind:value={q} placeholder={t('library.search')} aria-label={t('library.search')} autocapitalize="off" spellcheck="false" />
       </label>
       <div class="sort"><Segmented options={sortOpts} bind:value={sort} onchange={setSort} label={t('library.sort_label')} /></div>
+      <div class="chips" role="group" aria-label={t('library.filter_label')}>
+        {#each filters as v (v)}
+          <button type="button" class="chip" class:on={filter === v} aria-pressed={filter === v} onclick={() => (filter = v)}>
+            {t(`library.filter_${v}`)}
+          </button>
+        {/each}
+      </div>
     </div>
   {/if}
 
   {#if error && !files}
     <EmptyState icon="wifi-off" title={errorText(error)} />
+  {:else if files && !files.length && !q && filter !== 'all'}
+    <p class="none">{t('library.no_filter_match')}</p>
   {:else if files && !files.length && !q}
     <EmptyState icon="library" title={t('library.empty_title')} text={t('library.empty_text')} />
   {:else if files && !files.length}
@@ -169,10 +205,22 @@
               <span class="sub">{when(f)}</span>
             </span>
           </a>
+          <button
+            type="button"
+            class="star"
+            class:on={f.favorite}
+            aria-pressed={f.favorite}
+            onclick={() => toggleFavorite(f)}
+            aria-label={t(f.favorite ? 'library.favorite_remove' : 'library.favorite_add', { name: stem(f.name) })}
+          >
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+              <path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.6Z" />
+            </svg>
+          </button>
           <button type="button" class="more" onclick={() => (menu = f)} aria-label={t('library.actions', { name: stem(f.name) })}>
             <Icon name="more" size={20} stroke={2.2} />
           </button>
-          {#if f.again_slice}
+          {#if f.again_slice && !session.user?.is_requester}
             <div class="acts">
               <Button kind="secondary" size="sm" full href={`#/print/${f.id}?from=${f.again_slice}`}>
                 <Icon name="refresh" size={15} stroke={2.2} />{t('library.again')}
@@ -187,6 +235,9 @@
 
 <Sheet open={!!menu} title={menu ? stem(menu.name) : ''} onclose={() => (menu = null)}>
   <List>
+    {#if !session.user?.is_requester}
+      <Row icon="clock" title={t('library.history')} onclick={() => showHistory(menu)} chevron={false} />
+    {/if}
     <Row icon="pencil" title={t('library.rename')} onclick={() => startRename(menu)} chevron={false} />
     <Row
       icon="trash"
@@ -198,6 +249,8 @@
     />
   </List>
 </Sheet>
+
+<ModelHistory bind:open={historyOpen} file={historyFor} />
 
 <Sheet open={!!renaming} title={t('library.rename_title')} onclose={() => (renaming = null)}>
   <form onsubmit={doRename}>
@@ -247,6 +300,54 @@
   .sort {
     flex: 1 1 280px;
     max-width: 380px;
+  }
+  .chips {
+    flex: 1 1 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .chip {
+    height: 32px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 16px;
+    background: var(--fill);
+    color: var(--text);
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .chip.on {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+  .star {
+    position: absolute;
+    top: 6px;
+    left: 6px;
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border: 0;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--surface) 80%, transparent);
+    backdrop-filter: blur(8px);
+    color: var(--text-2);
+    cursor: pointer;
+  }
+  .star path {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linejoin: round;
+  }
+  .star.on {
+    color: #ffb800;
+  }
+  .star.on path {
+    fill: currentColor;
   }
   .none {
     color: var(--text-2);

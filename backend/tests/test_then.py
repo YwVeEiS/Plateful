@@ -68,18 +68,34 @@ def test_starts_and_queues_further_plates(client, admin, monkeypatch):
     assert len(calls) == 3
 
 
-def test_held_on_warnings(client, admin, monkeypatch):
-    calls, notes = _setup(monkeypatch, short=[{"spool_id": 1}])
+def test_held_on_soft_nozzle(client, admin, monkeypatch):
+    calls, notes = _setup(monkeypatch)
     conn = db.connect()
-    sid = _slice(conn, admin["id"], {})
     soft = _slice(conn, admin["id"], {}, result={"warnings": [{"code": "nozzle_too_soft"}]})
     conn.close()
-    asyncio.run(printing.run_then(sid))
     asyncio.run(printing.run_then(soft))
     assert not calls
-    assert _then(sid)["state"] == "held" and _then(sid)["reason"] == "spool_short"
-    assert _then(soft)["reason"] == "nozzle_too_soft"
-    assert len(notes) == 2
+    assert _then(soft)["state"] == "held" and _then(soft)["reason"] == "nozzle_too_soft"
+    assert len(notes) == 1
+
+
+def test_short_spool_only_warns(client, admin, monkeypatch):
+    short = [{"spool_id": 1, "need": 120.0, "left": 80.0, "missing": 40.0, "slot": "2"}]
+    calls, notes = _setup(monkeypatch, short=short)
+    conn = db.connect()
+    sid = _slice(conn, admin["id"], {})
+    queued = _slice(conn, admin["id"], {"action": "queue"})
+    upload = _slice(conn, admin["id"], {"action": "upload"})
+    conn.close()
+    for x in (sid, queued, upload):
+        asyncio.run(printing.run_then(x))
+    assert calls == [(sid, "print"), (queued, "queue"), (upload, "upload")]
+    t = _then(sid)
+    assert t["state"] == "started" and t["reason"] is None and t["short"] == short
+    assert _then(queued)["state"] == "started" and _then(queued)["short"] == short
+    # only uploading: nothing runs out, no warning
+    assert _then(upload)["short"] == []
+    assert len(notes) == 2 and "Spule" in notes[0][1]
 
 
 def test_held_when_printer_cannot_start(client, admin, monkeypatch):

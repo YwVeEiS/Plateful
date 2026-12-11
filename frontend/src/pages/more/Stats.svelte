@@ -78,13 +78,26 @@
 
   const cur = $derived(stats?.currency || 'EUR');
   const tot = $derived(stats?.totals);
-  const maxMonth = $derived(Math.max(1, ...(stats?.months ?? []).map((m) => m.grams)));
+  const maxMonth = $derived(Math.max(0.01, ...(stats?.months ?? []).map((m) => m.cost_total ?? m.cost)));
   const maxMat = $derived(Math.max(1, ...(stats?.materials ?? []).map((m) => m.grams)));
 
   function hours(sec) {
     if (!sec) return '0 h';
     const h = sec / 3600;
     return h < 10 ? `${h.toFixed(1).replace('.', ',')} h` : `${Math.round(h)} h`;
+  }
+
+  const locale = $derived(i18n.lang === 'de' ? 'de-DE' : 'en-GB');
+  function kwh(v) {
+    return t('stats.kwh', { kwh: (v || 0).toLocaleString(locale, { maximumFractionDigits: v < 10 ? 2 : 1 }) });
+  }
+  function rate(r) {
+    return r == null ? '–' : `${Math.round(r * 100)} %`;
+  }
+  // "0,84 € (0,61 € Filament + 0,23 € Strom)"; without electricity only the filament cost
+  function costText(x) {
+    if (!x.energy_cost) return money(x.cost, cur);
+    return `${money(x.cost_total, cur)} (${t('stats.cost_split', { filament: money(x.cost, cur), power: money(x.energy_cost, cur) })})`;
   }
 
   function monthLabel(m) {
@@ -97,7 +110,7 @@
     if (printer === 'all' && it.printer) parts.push(it.printer);
     if (it.seconds) parts.push(duration(it.seconds));
     if (it.grams) parts.push(grams(it.grams));
-    if (it.cost) parts.push(money(it.cost, cur));
+    if (it.cost || it.energy_cost) parts.push(costText(it));
     return parts.join(' · ');
   }
 </script>
@@ -127,9 +140,13 @@
       </div>
       <div class="tile"><span class="v">{hours(tot.seconds)}</span><span class="k">{t('stats.time')}</span></div>
       <div class="tile"><span class="v">{grams(tot.grams) || '0 g'}</span><span class="k">{t('stats.filament')}</span></div>
-      <div class="tile"><span class="v">{money(tot.cost, cur)}</span><span class="k">{t('stats.cost')}</span></div>
+      <div class="tile" title={t('stats.cost_split', { filament: money(tot.cost, cur), power: money(tot.energy_cost, cur) })}>
+        <span class="v">{money(tot.cost_total, cur)}</span><span class="k">{t('stats.cost_total')}</span>
+        <span class="split">{t('stats.cost_split', { filament: money(tot.cost, cur), power: money(tot.energy_cost, cur) })}</span>
+      </div>
       <div class="tile">
-        <span class="v">{tot.prints ? money(tot.cost / tot.prints, cur) : '–'}</span><span class="k">{t('stats.cost_avg')}</span>
+        <span class="v">{tot.prints ? money(tot.cost_total / tot.prints, cur) : '–'}</span><span class="k">{t('stats.cost_avg')}</span>
+        <span class="split">{kwh(tot.energy_kwh)}</span>
       </div>
     </div>
     {#if tot.failed || tot.cancelled}
@@ -137,15 +154,24 @@
     {/if}
 
     {#if stats.months.length > 1}
-      <List header={t('stats.per_month')}>
-        <div class="months" role="img" aria-label={t('stats.per_month')}>
+      <List header={t('stats.per_month_cost')}>
+        <div class="months" role="img" aria-label={t('stats.per_month_cost')}>
           {#each stats.months as m (m.month)}
-            <div class="mcol" title={`${m.prints} · ${grams(m.grams)} · ${money(m.cost, cur)}`}>
-              <span class="mval">{m.grams >= 1000 ? `${(m.grams / 1000).toFixed(1).replace('.', ',')}k` : Math.round(m.grams)}</span>
-              <span class="mbar"><span style:height={`${Math.max(2, (m.grams / maxMonth) * 100)}%`}></span></span>
+            <div class="mcol" title={`${m.prints} · ${grams(m.grams)} · ${costText(m)}`}>
+              <span class="mval">{(m.cost_total ?? m.cost).toLocaleString(locale, { maximumFractionDigits: (m.cost_total ?? m.cost) < 10 ? 1 : 0 })}</span>
+              <span class="mbar">
+                <span class="stack" style:height={`${Math.max(2, ((m.cost_total ?? m.cost) / maxMonth) * 100)}%`}>
+                  <span class="pw" style:flex-grow={m.energy_cost || 0}></span>
+                  <span class="fil" style:flex-grow={m.cost || (m.energy_cost ? 0 : 1)}></span>
+                </span>
+              </span>
               <span class="mlab">{monthLabel(m.month)}</span>
             </div>
           {/each}
+        </div>
+        <div class="legend">
+          <span><i class="fil"></i>{t('stats.legend_filament')}</span>
+          <span><i class="pw"></i>{t('stats.legend_power')}</span>
         </div>
       </List>
     {/if}
@@ -158,7 +184,7 @@
               <span class="dots">
                 {#each m.colors as c (c.color)}<i style:background={c.color}></i>{/each}
               </span>
-              <span class="mname">{m.material}</span>
+              <span class="mname" title={m.material}>{m.material}</span>
               <span class="mline"><span style:width={`${Math.max(2, (m.grams / maxMat) * 100)}%`}></span></span>
               <span class="mnum">{grams(m.grams)}<small>{money(m.cost, cur)}</small></span>
             </span>
@@ -167,11 +193,13 @@
       </List>
     {/if}
 
-    {#if printer === 'all' && stats.printers.length > 1}
+    {#if printer === 'all' ? stats.printers.length > 0 : stats.printers.length === 1}
       <List header={t('stats.printers')}>
         {#each stats.printers as p (p.printer_id)}
-          <Row title={p.name} subtitle={`${t('stats.n_prints', { n: p.prints })} · ${hours(p.seconds)} · ${grams(p.grams)}`}
-               value={money(p.cost, cur)} onclick={() => (printer = String(p.printer_id))} />
+          <Row title={p.name ?? '–'}
+               subtitle={`${t('stats.n_prints', { n: p.prints })} · ${t('stats.printer_line', { rate: rate(p.success_rate), avg: p.cost_avg == null ? '–' : money(p.cost_avg, cur), kwh: kwh(p.energy_kwh) })}`}
+               value={money(p.cost_total, cur)}
+               onclick={printer === 'all' && stats.printers.length > 1 ? () => (printer = String(p.printer_id)) : undefined} />
         {/each}
       </List>
     {/if}
@@ -212,6 +240,7 @@
       <div class="more"><Button kind="gray" busy={loadingMore} onclick={loadMore}>{t('stats.load_more')}</Button></div>
     {/if}
     <p class="caption note">{t('stats.footer')}</p>
+    <p class="caption note">{t('stats.power_estimated', { price: money(stats.price_per_kwh, cur) })}</p>
   {/if}
 </Page>
 
@@ -227,12 +256,12 @@
   }
   .tiles {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 10px;
   }
   @media (max-width: 420px) {
     .tiles {
-      grid-template-columns: repeat(2, 1fr);
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
   .tile {
@@ -283,10 +312,44 @@
     display: flex;
     align-items: flex-end;
   }
-  .mbar span {
+  .stack {
+    display: flex;
+    flex-direction: column;
     width: 100%;
     border-radius: 5px 5px 2px 2px;
+    overflow: hidden;
+  }
+  .stack span {
+    flex-basis: 0;
+    min-height: 0;
+  }
+  .fil {
     background: var(--accent);
+  }
+  .pw {
+    background: color-mix(in srgb, var(--accent) 45%, var(--surface));
+  }
+  .legend {
+    display: flex;
+    gap: 16px;
+    padding: 0 16px 12px;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .legend i {
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+  }
+  .tile .split {
+    font-size: 12px;
+    color: var(--text-3, var(--text-2));
+    overflow-wrap: anywhere;
   }
   .mval,
   .mlab {
@@ -296,7 +359,7 @@
   }
   .mat {
     display: grid;
-    grid-template-columns: 52px 64px 1fr auto;
+    grid-template-columns: 52px 64px minmax(0, 1fr) auto;
     align-items: center;
     gap: 10px;
     width: 100%;
@@ -313,6 +376,10 @@
   }
   .mname {
     font-weight: 600;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .mline {
     height: 6px;

@@ -15,6 +15,8 @@
   import EmptyState from '../components/EmptyState.svelte';
   import Timelapses from '../components/Timelapses.svelte';
   import DetectSettings from '../components/DetectSettings.svelte';
+  import DetectAlert from '../components/DetectAlert.svelte';
+  import RepeatPrint from '../components/RepeatPrint.svelte';
   import { t, errorText, formatDate } from '../lib/i18n.svelte.js';
   import { get, post, put } from '../lib/api.js';
   import { spoolStore, loadSpools, spoolById, spoolTitle, grams } from '../lib/spools.svelte.js';
@@ -76,6 +78,10 @@
   let editing = $state(null);
   let pending = $state('');
   let expert = $state(false);
+  let repeatJob = $state(null); // job for "Print again"
+  let repeatOpen = $state(false);
+  $effect(() => { if (repeatJob) repeatOpen = true; });
+  $effect(() => { if (!repeatOpen) repeatJob = null; });
   let tempSheet = $state(null); // {heater, index, label, target}
   let tempValue = $state('');
   let confirm = $state(null); // {title, text, run}
@@ -213,6 +219,10 @@
   {:else}
     <div class="layout">
       <div class="left">
+        {#if busy}
+          <!-- hit of the failure detection: frame, "false alarm – resume", "cancel" -->
+          <DetectAlert {printerId} {status} />
+        {/if}
         {#if cams.length && online}
           {#key cam}
             {#if cam}<Camera printerId={printerId} {cam} live />{/if}
@@ -380,7 +390,13 @@
         {#if history.length}
           <List header={t('detail.history')}>
             {#each history as j (j.id)}
-              <Row title={j.name} subtitle={`${formatDate(j.finished_at || j.created_at, { time: true })} · ${t(`detail.job_${j.status}`)}`} />
+              <Row title={j.name} subtitle={`${formatDate(j.finished_at || j.created_at, { time: true })} · ${t(`detail.job_${j.status}`)}`}>
+                {#snippet trailing()}
+                  {#if j.started_at}
+                    <Button kind="gray" size="sm" onclick={() => (repeatJob = j.id)} aria-label={t('repeat.title')}><Icon name="refresh" size={15} stroke={2.2} /></Button>
+                  {/if}
+                {/snippet}
+              </Row>
             {/each}
             <Row icon="gauge" tint="#af52de" title={t('more.stats')} href={`#/more/stats?printer=${printerId}`} />
           </List>
@@ -389,6 +405,8 @@
     </div>
   {/if}
 </Page>
+
+<RepeatPrint bind:open={repeatOpen} jobId={repeatJob} />
 
 <Sheet open={!!assignFor} title={assignFor ? t('spools.assign_title', { tool: assignFor.label === 'ext' ? t('printers.external') : assignFor.label }) : ''} onclose={() => (assignFor = null)}>
   {#if assignFor}
@@ -443,6 +461,7 @@
 <style>
   .layout {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 20px;
   }
   .left {
@@ -540,10 +559,18 @@
     display: flex;
     align-items: center;
     gap: 10px;
+    min-width: 0;
   }
   .tool-text {
     display: flex;
     flex-direction: column;
+    min-width: 0;
+  }
+  /* long filament names: one line each, cut with … (full text in the slot sheet) */
+  .tool-text > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .tool-text small {
     color: var(--text-2);
@@ -652,7 +679,7 @@
   }
   .presets {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 8px;
     margin-bottom: 16px;
   }

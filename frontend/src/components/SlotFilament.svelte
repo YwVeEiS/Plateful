@@ -10,6 +10,7 @@
   import { t, errorText } from '../lib/i18n.svelte.js';
   import { get, put, del } from '../lib/api.js';
   import { toast } from '../lib/ui.svelte.js';
+  import { go } from '../lib/router.svelte.js';
 
   let { printerId, tool = $bindable(null) } = $props();
 
@@ -28,6 +29,13 @@
   let own = $state([]);
   let loadedFor = null;
   let wantDefault = $state(false); // slot without a profile: pick Generic PLA/PETG once the profiles are there
+
+  // guided calibration for this slot (feature 3): close the sheet, open the test list
+  function calibrate() {
+    const index = tool.index;
+    tool = null;
+    go(`/more/calibrate?printer=${printerId}&tool=${index}`);
+  }
 
   const label = $derived(tool ? (tool.label === 'ext' ? t('printers.external') : tool.label) : '');
   const custom = $derived(!MATERIALS.includes(type));
@@ -205,6 +213,11 @@
         <Row title={t('slots.reset')} onclick={reset} disabled={saving} chevron={false} />
       {/if}
     </List>
+    {#if tool.type}
+      <List footer={t('slots.calibrate_text')}>
+        <Row icon="scale" tint="#5ac8fa" title={t('slots.calibrate')} onclick={calibrate} />
+      </List>
+    {/if}
   {/if}
   {#snippet actions()}
     <Button size="lg" full busy={saving} onclick={save}>{t('slots.save')}</Button>

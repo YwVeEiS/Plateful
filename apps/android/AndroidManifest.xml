@@ -4,6 +4,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.plateful">
   <uses-permission android:name="android.permission.INTERNET" />
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+  <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -63,5 +64,20 @@
       <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
           android:value="Local slicer server (Plateful backend and Snapmaker Orca) for the app's web app" />
     </service>
+    <!-- While a printer is busy: progress and the server's messages (finished, errors) as notifications -->
+    <service android:name=".PrintWatch" android:exported="false" android:foregroundServiceType="specialUse">
+      <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+          android:value="Shows the progress of a running 3D print and the printer's messages from the user's own Plateful server" />
+    </service>
+    <!-- Buttons of the server's notifications (failure detection: resume, cancel) -->
+    <receiver android:name=".NoticeAction" android:exported="false" />
+    <!-- Home screen widget: progress of the running prints (ProgressWidget.java) -->
+    <receiver android:name=".ProgressWidget" android:exported="false" android:label="@string/widget_name">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info" />
+    </receiver>
+    <service android:name=".NoticeJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
   </application>
 </manifest>

@@ -17,3 +17,5 @@ apps/tauri/local/build/
 apps/tauri/local/.venv/
 apps/android/build/
 apps/ios/build/
+frontend/.layout-dist/
+frontend/.layout-results/

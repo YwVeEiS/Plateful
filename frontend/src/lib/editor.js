@@ -16,11 +16,22 @@ export function fromM12(THREE, a) {
   return new THREE.Matrix4().set(a[0], a[3], a[6], a[9], a[1], a[4], a[7], a[10], a[2], a[5], a[8], a[11], 0, 0, 0, 1);
 }
 
+/** Factor (≤ 1) that makes an object of size {w, d, h} fit on a square bed with `margin` mm free at the
+ *  sides; 1 when it already fits. `height` = build height (default: bed). Rounded down to 0.1 % so it
+ *  never lands just outside. */
+export function fitFactor({ w, d, h }, bed, margin = MARGIN, height = bed) {
+  const room = bed - 2 * margin;
+  if (!(room > 0) || !(w > 0) || !(d > 0) || !(h > 0)) return null;
+  const f = Math.min(room / w, room / d, height / h);
+  return f >= 1 ? 1 : Math.floor(f * 1000) / 1000;
+}
+
 import { payload, partGeometry, partMaterial, partsKey, maxExtruder, MAX_PARTS, MAX_RANGES } from './parts.js';
 
 export function createEditor(THREE, { root, bed, camera, dom, controls, sources, initial, accent, onchange }) {
   // sources: [{src, object}] templates without own placement; initial: [{src, m: Matrix4}]
   const tmpl = new Map(sources.map((s) => [s.src, s.object]));
+  const names = new Map(sources.map((s) => [s.src, s.name || '']));
   const ray = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
   let items = [];
@@ -28,6 +39,11 @@ export function createEditor(THREE, { root, bed, camera, dom, controls, sources,
   let enabled = false;
   let mode = 'move'; // move | flat
   let extra; // only set when the further plates (many copies) have changed
+  let extraNow = []; // further plates as they are now (for undo)
+  // undo/redo of the placement: snapshots before each change
+  const past = [];
+  const future = [];
+  const MAX_UNDO = 50;
   const startKey = JSON.stringify(initial.map((i) => [i.src, toM12(i.m)]));
 
   const helper = new THREE.Box3Helper(new THREE.Box3(), new THREE.Color(accent || '#34c759'));
@@ -117,6 +133,23 @@ export function createEditor(THREE, { root, bed, camera, dom, controls, sources,
   }
   load(initial);
 
+  function snap() {
+    return { list: items.map((it) => ({ src: it.src, m: it.obj.matrix.clone() })), extra: extraNow, selected };
+  }
+  // call before every change of the placement
+  function remember() {
+    past.push(snap());
+    if (past.length > MAX_UNDO) past.shift();
+    future.length = 0;
+  }
+  function apply(s) {
+    load(s.list);
+    selected = s.selected < items.length ? s.selected : -1;
+    extra = s.extra;
+    extraNow = s.extra;
+    emit();
+  }
+
   // box in the bed coordinate system (root is only rotated/moved, axes stay axis-aligned)
   const inv = new THREE.Matrix4();
   function box(it) {
@@ -165,11 +198,15 @@ export function createEditor(THREE, { root, bed, camera, dom, controls, sources,
     return { x0: b.min.x, x1: b.max.x, y0: b.min.y, y1: b.max.y };
   }
 
-  function emit() {
-    const outside = items.some((it) => {
+  function isOutside() {
+    return items.some((it) => {
       const b = box(it);
       return b.min.x < -0.01 || b.min.y < -0.01 || b.max.x > bed + 0.01 || b.max.y > bed + 0.01 || b.max.z > bed + 0.01;
     });
+  }
+
+  function emit() {
+    const outside = isOutside();
     if (selected >= items.length) selected = items.length - 1;
     updateHelper();
     const edit = items.map((it) => ({ src: it.src, m: toM12(it.obj.matrix) }));
@@ -210,12 +247,14 @@ export function createEditor(THREE, { root, bed, camera, dom, controls, sources,
 
   function info() {
     const it = items[selected];
-    if (!it) return { count: items.length, selected: -1 };
+    const common = { count: items.length, canUndo: past.length > 0, canRedo: future.length > 0,
+      objects: items.map((x) => names.get(x.src) || '') };
+    if (!it) return { ...common, selected: -1 };
     const b = box(it);
     const s = new THREE.Vector3();
     it.obj.matrix.decompose(new THREE.Vector3(), new THREE.Quaternion(), s);
     return {
-      count: items.length,
+      ...common,
       selected,
       x: (b.min.x + b.max.x) / 2,
       y: (b.min.y + b.max.y) / 2,
@@ -282,6 +321,7 @@ export function createEditor(THREE, { root, bed, camera, dom, controls, sources,
     const p = bedPoint(e);
     if (!p) return;
     const it = items[selected];
+    if (!drag.moved) remember();
     premul(it, new THREE.Matrix4().makeTranslation(p.x - drag.last.x, p.y - drag.last.y, 0));
     drag.last = p;
     drag.moved = true;
@@ -308,6 +348,7 @@ export function createEditor(THREE, { root, bed, camera, dom, controls, sources,
   function layFlat(h) {
     if (h.index < 0 || !h.hit.face) return;
     const it = items[h.index];
+    remember();
     selected = h.index;
     const n = h.hit.face.normal.clone().transformDirection(h.hit.object.matrixWorld);
     // world → bed: (X, Y, Z) → (X, −Z, Y)
@@ -342,6 +383,7 @@ export function createEditor(THREE, { root, bed, camera, dom, controls, sources,
       if (axis === 'x') r.makeRotationX(a);
       else if (axis === 'y') r.makeRotationY(a);
       else r.makeRotationZ(a);
+      remember();
       for (const it of targets()) around(it, r);
       emit();
     },
@@ -351,6 +393,7 @@ export function createEditor(THREE, { root, bed, camera, dom, controls, sources,
       const s = new THREE.Vector3();
       it.obj.matrix.decompose(new THREE.Vector3(), new THREE.Quaternion(), s);
       const cur = (s.x + s.y + s.z) / 3;
+      remember();
       const f = Math.min(5000, Math.max(1, percent)) / 100 / cur;
       around(it, new THREE.Matrix4().makeScale(f, f, f));
       emit();
@@ -364,18 +407,85 @@ export function createEditor(THREE, { root, bed, camera, dom, controls, sources,
       if (!k) return;
       const cur = b.max[k] - b.min[k];
       if (!(cur > 1e-6)) return;
+      remember();
       const f = Math.min(50, Math.max(0.01, mm / cur));
       around(it, new THREE.Matrix4().makeScale(k === 'x' ? f : 1, k === 'y' ? f : 1, k === 'z' ? f : 1));
       emit();
     },
+    // shrink the chosen (or only) object until it fits on the bed, then centre it. Without a choice and with
+    // several objects: every object that is too big shrinks on its own, then all are arranged.
+    // Returns the factor of the chosen/only object (1 = already fitted), null if nothing to do.
+    fitToBed(margin = MARGIN) {
+      const one = items[selected] ?? (items.length === 1 ? items[0] : null);
+      const list = one ? [one] : items;
+      if (!list.length) return null;
+      const fs = list.map((it) => {
+        const b = box(it);
+        return fitFactor({ w: b.max.x - b.min.x, d: b.max.y - b.min.y, h: b.max.z - b.min.z }, bed, margin);
+      });
+      if (fs.some((f) => f == null)) return null;
+      const placedOk = one && (() => {
+        const b = box(one);
+        return b.min.x >= margin - 0.01 && b.min.y >= margin - 0.01 && b.max.x <= bed - margin + 0.01 && b.max.y <= bed - margin + 0.01;
+      })();
+      if (fs.every((f) => f === 1) && (one ? placedOk : !isOutside())) return 1;
+      remember();
+      list.forEach((it, k) => {
+        if (fs[k] < 1) around(it, new THREE.Matrix4().makeScale(fs[k], fs[k], fs[k]));
+      });
+      if (one) {
+        const b = box(one);
+        premul(one, new THREE.Matrix4().makeTranslation(bed / 2 - (b.min.x + b.max.x) / 2, bed / 2 - (b.min.y + b.max.y) / 2, 0));
+        emit();
+      } else {
+        api.arrange();
+        past.pop(); // arrange() remembered again: one undo step for the whole action
+      }
+      return one ? fs[0] : Math.min(...fs);
+    },
+    // automatic orientation (Feature 7): turn objects by 3×3 rotations (rows, bed coordinates), each keeps its
+    // centre on the bed, one undo step. Objects that overlap after turning are arranged anew. list: [{index, r}]
+    turn(list) {
+      const todo = list.filter((x) => items[x.index] && x.r);
+      if (!todo.length) return false;
+      remember();
+      for (const { index, r } of todo) {
+        const it = items[index];
+        const c = box(it).getCenter(new THREE.Vector3());
+        around(it, new THREE.Matrix4().set(r[0], r[1], r[2], 0, r[3], r[4], r[5], 0, r[6], r[7], r[8], 0, 0, 0, 0, 1));
+        const b = box(it); // keep its place on the bed
+        premul(it, new THREE.Matrix4().makeTranslation(c.x - (b.min.x + b.max.x) / 2, c.y - (b.min.y + b.max.y) / 2, 0));
+      }
+      const turned = new Set(todo.map((x) => items[x.index]));
+      const rects = items.map((it) => rect(box(it)));
+      const clash = items.some((a, i) => turned.has(a) && rects.some((r, j) => j !== i
+        && rects[i].x0 < r.x1 && rects[i].x1 > r.x0 && rects[i].y0 < r.y1 && rects[i].y1 > r.y0));
+      if (clash) {
+        api.arrange();
+        past.pop(); // arrange() remembered again: one undo step for the whole action
+      } else emit();
+      return true;
+    },
+    // objects the automatic orientation works on: the chosen one, otherwise all
+    targetIndices() {
+      return selected >= 0 ? [selected] : items.map((_, i) => i);
+    },
+    outside() {
+      return isOutside();
+    },
+    state() {
+      return { info: info(), outside: isOutside() };
+    },
     moveTo(x, y) {
       const it = items[selected];
       if (!it) return;
+      remember();
       const b = box(it);
       premul(it, new THREE.Matrix4().makeTranslation(x - (b.min.x + b.max.x) / 2, y - (b.min.y + b.max.y) / 2, 0));
       emit();
     },
     arrange() {
+      remember();
       // shelves: largest first, rows from left to right, then everything centred on the bed
       const list = items.map((it) => ({ it, b: box(it) })).sort((p, q) => (q.b.max.y - q.b.min.y) - (p.b.max.y - p.b.min.y));
       let x = 0;
@@ -407,6 +517,7 @@ export function createEditor(THREE, { root, bed, camera, dom, controls, sources,
     center() {
       // all objects centred on the bed together, the gaps stay
       if (!items.length) return;
+      remember();
       const all = items.map(box);
       const x0 = Math.min(...all.map((b) => b.min.x));
       const x1 = Math.max(...all.map((b) => b.max.x));
@@ -419,6 +530,7 @@ export function createEditor(THREE, { root, bed, camera, dom, controls, sources,
     duplicate(count = 1) {
       const base = items[selected] ?? (items.length === 1 ? items[0] : null);
       if (!base) return;
+      remember();
       for (let k = 0; k < count && items.length < 100; k++) {
         const b = box(base);
         const w = b.max.x - b.min.x;
@@ -453,6 +565,7 @@ export function createEditor(THREE, { root, bed, camera, dom, controls, sources,
       let per = Math.min(MAX_PER_PLATE, cols * rows);
       if (per < 1) return null;
       n = Math.min(n, per * MAX_PLATES);
+      remember();
       const counts = [];
       for (let left = n; left > 0; left -= per) counts.push(Math.min(per, left));
       const src = base.src;
@@ -466,8 +579,25 @@ export function createEditor(THREE, { root, bed, camera, dom, controls, sources,
         if (!cache.has(c)) cache.set(c, grid(items[0], box(items[0]), cols, c).map((m) => ({ src, m: toM12(m) })));
         return cache.get(c);
       });
+      extraNow = extra;
       emit();
       return { perPlate: per, plates: counts };
+    },
+    undo() {
+      if (!past.length) return;
+      future.push(snap());
+      apply(past.pop());
+    },
+    redo() {
+      if (!future.length) return;
+      past.push(snap());
+      apply(future.pop());
+    },
+    // choose an object (list in the panel); -1 = none
+    select(i) {
+      selected = i >= 0 && i < items.length ? i : -1;
+      updateHelper();
+      onchange?.({ info: info() });
     },
     // cut: the target is the chosen or only object
     cutTarget() {
@@ -494,6 +624,7 @@ export function createEditor(THREE, { root, bed, camera, dom, controls, sources,
     },
     remove() {
       if (selected < 0 || items.length <= 1) return;
+      remember();
       drop(items[selected]);
       items.splice(selected, 1);
       selected = -1;
@@ -504,8 +635,10 @@ export function createEditor(THREE, { root, bed, camera, dom, controls, sources,
         partsMap.delete(src);
         rebuildGhosts(src);
       }
+      remember();
       load(initial);
       extra = [];
+      extraNow = [];
       selected = items.length === 1 ? 0 : -1;
       emit();
     },

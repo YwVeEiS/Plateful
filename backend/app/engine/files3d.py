@@ -311,6 +311,55 @@ def grow_filaments(cfg: dict, total: int, skip: set[str], fil_keys: set[str] = f
                 cols[i] = c
 
 
+# Filament profile keys stored under another name in the project
+_PROFILE_TO_PROJECT = {"filament_id": "filament_ids"}
+# Bambu beds Orca's generic profiles have no temperature for: take the cool plate's
+_BED_FALLBACK = {"supertack_plate_temp": "cool_plate_temp", "textured_cool_plate_temp": "cool_plate_temp"}
+
+
+def swap_filament(cfg: dict, index: int, profile: dict, name: str = "") -> None:
+    """Replace filament `index` of the project with the values of a filament profile (e.g. the project has
+    PETG there, the printer holds PLA). The colour stays the project's. Bambu Studio stores some lists per
+    filament and nozzle variant: `filament_self_index` says which entries belong to which filament."""
+    n = len(cfg.get("filament_settings_id", []) or cfg.get("filament_colour", []))
+    if not 0 <= index < n:
+        return
+    owner = cfg.get("filament_self_index")
+    variants = [j for j, x in enumerate(owner) if str(x) == str(index + 1)] if isinstance(owner, list) else []
+    values = dict(profile)
+    # a filament of the same material elsewhere in the project: its bed temperatures for beds the profile lacks
+    want = str((profile.get("filament_type") or [""])[0] if isinstance(profile.get("filament_type"), list)
+               else profile.get("filament_type") or "").upper()
+    types = [str(x).upper() for x in cfg.get("filament_type") or []]
+    twin = next((j for j, x in enumerate(types) if j != index and x == want), None) if want else None
+    for bed, alt in _BED_FALLBACK.items():
+        for suffix in ("", "_initial_layer"):
+            k = bed + suffix
+            if k in values:
+                continue
+            cur = cfg.get(k)
+            if twin is not None and isinstance(cur, list) and len(cur) == n:
+                values[k] = [cur[twin]]
+            elif alt + suffix in values:
+                values[k] = values[alt + suffix]
+    for pk, val in values.items():
+        k = _PROFILE_TO_PROJECT.get(pk, pk)
+        cur = cfg.get(k)
+        if k in ("filament_colour", "filament_settings_id", "filament_self_index", "filament_extruder_variant") \
+                or not isinstance(cur, list) or not cur:
+            continue
+        vals = [str(x) for x in val] if isinstance(val, list) else [str(val)]
+        if not vals:
+            continue
+        if len(cur) == n:
+            cur[index] = vals[0]
+        elif variants and len(cur) == len(owner) and (k.startswith("filament_") or k in _PER_FILAMENT):
+            for j in variants:
+                cur[j] = vals[0]
+    if name and isinstance(cfg.get("filament_settings_id"), list):
+        cfg["filament_settings_id"][index] = name
+
+
 def _num(x) -> bool:
     try:
         float(x)
@@ -320,12 +369,12 @@ def _num(x) -> bool:
 
 
 def prepare_project(src: Path, dst: Path, overrides: dict | None = None,
-                    grow: tuple | None = None) -> int:
+                    grow: tuple | None = None, swap: dict[int, tuple[str, dict]] | None = None) -> int:
     """Make a Bambu Studio project readable for Orca; optionally set values in the project.
 
     Bambu Studio writes e.g. `wall_filament = 0` ("default"), Orca expects ≥ 1 (except for the supports).
     grow = (count, machine keys, filament keys, colours): extend the project to more filaments
-    (grow_filaments).
+    (grow_filaments). swap = {index: (name, filament profile)}: put another filament into the project (swap_filament).
     Returns the number of filaments.
     """
     with zipfile.ZipFile(src) as zin:
@@ -338,6 +387,8 @@ def prepare_project(src: Path, dst: Path, overrides: dict | None = None,
             cfg.pop("wipe_tower_filament", None)
             for k, v in (overrides or {}).items():
                 cfg[k] = v
+            for i, (name, prof) in (swap or {}).items():
+                swap_filament(cfg, i, prof, name)
             if grow:
                 grow_filaments(cfg, *grow)
         with zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as zout:

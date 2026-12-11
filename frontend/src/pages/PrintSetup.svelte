@@ -22,6 +22,8 @@
   import { uploadFile } from '../lib/upload.js';
   import { money } from '../lib/spools.svelte.js';
   import { go, route } from '../lib/router.svelte.js';
+  import WishNote from '../components/WishNote.svelte';
+  import { linkWish } from '../lib/wishes.svelte.js';
   import { toast } from '../lib/ui.svelte.js';
   import {
     store,
@@ -71,6 +73,7 @@
   let viewerSettled = $state(false);
   let view = $state('model'); // model | layers
   let editing = $state(false); // editing in 3D
+  let editFull = $state(''); // full EditPanel open (its start tab); '' = only the quick bar
   let edit = $state(null); // [{src, m}] or null (unchanged)
   let extraEdits = $state([]); // many copies: edit per further plate (only applies with edit)
   let editInfo = $state({});
@@ -100,6 +103,7 @@
   const processName = $derived(isSys(processProfile) ? processProfile.slice(4) : null);
   let sending = $state('');
   let plateAsk = $state(null); // action run after "Plate is clear"
+  let shortAsk = $state(null); // { action, plateConfirmed } run after "Print anyway"
 
   const analysis = $derived(file?.analysis ?? {});
   const baseFilaments = $derived(analysis.filaments?.length ? analysis.filaments : [{ color: null, type: null }]);
@@ -173,6 +177,9 @@
     get(`/slices/${id}/cost`).then((c) => { if (sliceId === id) cost = c; }).catch(() => {});
   });
   const short = $derived(cost?.short ?? []);
+  // only a warning: the print still starts (printers pause on their own when a spool runs out)
+  const shortText = (f) =>
+    f.slot ? t('print.spool_short', { missing: grams(f.missing), slot: f.slot }) : t('print.spool_short_any', { missing: grams(f.missing) });
   const groupSlices = $derived(group.length > 1 ? group.map((g) => ({ ...g, s: store.slices[g.id] })) : []);
   const groupDone = $derived(groupSlices.length > 0 && groupSlices.every((g) => g.s?.status === 'done'));
   // with several plates only send when all are done
@@ -269,12 +276,14 @@
   $effect(() => {
     viewer?.showOverhangs(!painting && !smartOff);
   });
-  // STL/OBJ: lie it on the face with the fewest overhangs (only when clearly better), sliced exactly as shown
-  let oriented = $state(null); // {overhang, before} after turning it
+  // STL/OBJ: lay each object on the face with the fewest overhangs that stands safely (only when clearly better),
+  // sliced exactly as shown. 3MF only by the button (makers have mostly oriented it already).
+  let oriented = $state(null); // {turned, overhang, before} after turning
   async function autoOrient() {
     if (file?.ext === '.3mf' || edit || fromSlice) return;
     try {
-      oriented = await viewer?.orientBest();
+      const r = await viewer?.orientBest({ all: true, strict: true });
+      oriented = r?.turned ? r : null;
     } catch (e) {
       console.warn('orient', e);
     }
@@ -307,6 +316,9 @@
       })
       .catch((e) => (loadError = e));
   });
+
+  // approved wish (family mode, #/print/<id>?wish=<wish>): the job created here is linked to the wish
+  const wishId = Number(route.query.wish) || null;
 
   // "Print again" from the library (#/print/<id>?from=<slice>): take the settings of that slice
   const fromSlice = Number(route.query.from) || null;
@@ -353,6 +365,11 @@
     if (pr && Array.isArray(p.mapping) && p.mapping.length >= baseFilaments.length) {
       const valid = new Set(usableTools(pr).map((x) => x.index));
       const m = p.mapping.slice(0, baseFilaments.length);
+      // "Print again" with other slots (#/print/<id>?from=<slice>&slots=<filament>:<slot>,…)
+      for (const pair of String(route.query.slots || '').split(',')) {
+        const [i, slot] = pair.split(':').map(Number);
+        if (Number.isInteger(i) && i >= 0 && i < m.length && valid.has(slot)) m[i] = slot;
+      }
       if (m.every((x) => valid.has(x))) mapping = m;
     }
     toast(t(p.edit || p.painted ? 'library.again_lost' : 'library.again_hint'), { ms: 3500 });
@@ -657,9 +674,12 @@
   $effect(() => {
     if (chain?.state !== 'started' || chainDone === sliceId) return;
     chainDone = sliceId;
+    linkWish(wishId, chain.jobs?.[0]);
     const n = chain.jobs?.length ?? 1;
     const key = { print: 'print.started', queue: 'print.queued', upload: 'print.uploaded' }[chain.action];
-    toast(n > 1 ? t('print.plates_sent', { n, name: printer?.name ?? '' }) : t(key, { name: printer?.name ?? '' }));
+    const warn = chain.short?.length ? chain.short.map(shortText).join(' ') : '';
+    if (warn) toast(t('print.started_short', { warn }), { kind: 'error', ms: 7000 });
+    else toast(n > 1 ? t('print.plates_sent', { n, name: printer?.name ?? '' }) : t(key, { name: printer?.name ?? '' }));
     go('/');
   });
 
@@ -806,18 +826,24 @@
     return ownProfiles.find((x) => x.id === id)?.name ?? '';
   }
 
-  async function send(action, plateConfirmed = false) {
+  async function send(action, plateConfirmed = false, shortOk = false) {
     if (!result) return;
     if (action === 'print' && printer?.state?.status === 'finished' && !printer.plate_clear && !plateConfirmed) {
       plateAsk = action;
       return;
     }
     plateAsk = null;
+    if (action !== 'upload' && short.length && !shortOk) {
+      shortAsk = { action, plateConfirmed };
+      return;
+    }
+    shortAsk = null;
     sending = action;
     try {
       const opts = sendOpts();
       const job = await post('/jobs', { slice_id: sliceId, action, plate_confirmed: plateConfirmed, options: opts });
       upsertJob(job);
+      await linkWish(wishId, job.id);
       // further plates: one after another through the queue
       const rest = groupDone ? group.slice(1) : []; // with many copies the same slice can appear more than once
       for (const g of rest) {
@@ -863,6 +889,7 @@
   {:else if !file}
     <div class="loading"><span class="spin"></span></div>
   {:else}
+    {#if wishId}<WishNote id={wishId} />{/if}
     <div class="layout">
       <div class="left" class:editing={editing || painting}>
         <div class="viewbar">
@@ -888,7 +915,7 @@
               </button>
             {/if}
             {#if canEdit && view === 'model' && !morePlates.length}
-              <button type="button" class="editbtn" class:mod={!!edit || !!partsKey} onclick={() => (editing = true)}>
+              <button type="button" class="editbtn" class:mod={!!edit || !!partsKey} onclick={() => { editFull = 'rotate'; editing = true; }}>
                 <Icon name="cube" size={16} stroke={2} />{edit || partsKey ? t('edit.edited') : t('edit.start')}
               </button>
             {/if}
@@ -904,7 +931,10 @@
         <ModelView
           bind:this={viewer}
           sceneUrl={`/api/files/${fileId}/scene?plate=${plate}`}
-          {editing}
+          bind:editing
+          bind:editFull
+          quick={canEdit && view === 'model' && !morePlates.length}
+          multiPlate={file.ext === '.3mf' && plates.length > 1}
           {edit}
           onedit={onEdit}
           {painting}
@@ -932,8 +962,8 @@
         {#if painting}
           <PaintPanel {viewer} {tools} baseTool={mapping[0] ?? null} {colorOf} canUndo={paintUndo} />
         {/if}
-        {#if editing}
-          <EditPanel {viewer} info={editInfo} outside={editOutside} changed={!!edit} plates={edit ? extraEdits.length + 1 : 1}
+        {#if editing && editFull}
+          <EditPanel start={editFull} {viewer} info={editInfo} outside={editOutside} changed={!!edit} plates={edit ? extraEdits.length + 1 : 1}
                      project={file.ext === '.3mf'} oncut={doCut} {cutting}
                      filaments={Math.min(16, Math.max(filaments.length, tools.length))} mixes={validMixes.length} />
         {/if}
@@ -957,14 +987,16 @@
                 <span class="k">{t('print.layers', { n: result.layers ?? '–' })}</span>
               </div>
             </div>
-            {#if cost?.cost}
+            {#if cost?.cost && cost.energy_cost}
+              <p class="cost">{t('print.cost_total', { total: money(cost.cost_total, cost.currency), filament: money(cost.cost, cost.currency), power: money(cost.energy_cost, cost.currency) })}</p>
+            {:else if cost?.cost}
               <p class="cost">{t('print.cost', { cost: money(cost.cost, cost.currency) })}</p>
             {/if}
             {#if slice?.params?.device}
               <p class="cost">{t('print.sliced_device')}</p>
             {/if}
             {#each short as f (f.spool_id)}
-              <p class="err short"><Icon name="warning" size={18} stroke={2} />{t('print.spool_short', { need: grams(f.need), left: grams(f.left) })}</p>
+              <p class="err short"><Icon name="warning" size={18} stroke={2} />{shortText(f)}</p>
             {/each}
             {#if result.warnings?.some((w) => w.code === 'nozzle_too_soft')}
               <p class="err short"><Icon name="warning" size={18} stroke={2} />{t('print.nozzle_too_soft')}</p>
@@ -1309,7 +1341,26 @@
   {/snippet}
 </Sheet>
 
+<Sheet open={!!shortAsk} title={t('print.short_title')} onclose={() => (shortAsk = null)}>
+  {#each short as f (f.spool_id)}
+    <p class="sheet-text short-line"><Icon name="warning" size={18} stroke={2} />{shortText(f)}</p>
+  {/each}
+  <p class="sheet-text">{t('print.short_text')}</p>
+  {#snippet actions()}
+    <Button size="lg" full busy={!!sending} onclick={() => shortAsk && send(shortAsk.action, shortAsk.plateConfirmed, true)}>
+      {t(shortAsk?.action === 'queue' ? 'print.short_queue' : 'print.short_go')}
+    </Button>
+  {/snippet}
+</Sheet>
+
 <style>
+  .sheet-text.short-line {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+    color: var(--warning, #ff9500);
+    font-weight: 600;
+  }
   .layout {
     display: grid;
     /* minmax(0, …): otherwise wide content (plate strip) stretches the column and the whole page on phones */
@@ -1318,7 +1369,7 @@
   }
   @media (min-width: 900px) {
     .layout {
-      grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+      grid-template-columns: minmax(0, 1.minmax(0, 1fr)) minmax(0, 1fr);
       align-items: start;
     }
   }
@@ -1436,7 +1487,7 @@
   }
   .stats {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px;
   }
   .stat {
@@ -1681,6 +1732,20 @@
   }
   .go-row > :global(.btn:nth-child(3)) {
     padding: 0;
+  }
+  .go-row > :global(.btn) {
+    min-width: 0;
+    overflow: hidden;
+  }
+  /* very narrow phones (320 px): without icons and with less padding both buttons fit */
+  @media (max-width: 359px) {
+    .go-row > :global(.btn:not(:nth-child(3))) {
+      padding: 0 10px;
+      font-size: 15px;
+    }
+    .go-row > :global(.btn:not(:nth-child(3)) svg) {
+      display: none;
+    }
   }
   .status {
     margin: 0;

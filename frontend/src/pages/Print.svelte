@@ -7,6 +7,8 @@
   import List from '../components/List.svelte';
   import Row from '../components/Row.svelte';
   import PrintSetup from './PrintSetup.svelte';
+  import WishSetup from '../components/WishSetup.svelte';
+  import { session } from '../lib/session.svelte.js';
   import LinkImport from '../components/LinkImport.svelte';
   import SamplePicker from '../components/SamplePicker.svelte';
   import { t, errorText, formatDate } from '../lib/i18n.svelte.js';
@@ -136,9 +138,10 @@
 <SamplePicker bind:open={showSamples} models={samples} />
 
 {#if fileId}
-  {#key fileId}<PrintSetup {fileId} />{/key}
+  <!-- wish accounts (family mode) wish instead of printing -->
+  {#key fileId}{#if session.user?.is_requester}<WishSetup {fileId} />{:else}<PrintSetup {fileId} />{/if}{/key}
 {:else}
-  <Page title={t('print.title')} subtitle={t('print.steps')}>
+  <Page title={session.user?.is_requester ? t('nav.find') : t('print.title')} subtitle={session.user?.is_requester ? t('wishes.find_steps') : t('print.steps')}>
     <button type="button" class="drop" class:over onclick={() => input.click()} disabled={progress != null}>
       <div class="art"><Icon name="upload" size={40} stroke={1.6} /></div>
       {#if progress != null}

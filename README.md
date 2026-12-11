@@ -63,6 +63,9 @@ are in [apps/android/README.md](apps/android/README.md).
   Bambu Lab P1S and X1C. Every printer the slicer has a profile for can be picked as the model, one entry per nozzle
   size, and you can import your own printer profiles from Orca. Plateful finds printers on your network. You get the live camera, temperatures, fans, speed, filament load/unload, jog controls, console, macros
   and timelapses.
+- **Timelapse gallery:** after each print Plateful copies its timelapse from the printer to the server and links it
+  to the print (More → Timelapses). Star a video to keep it forever; the others are deleted after 90 days or when
+  the gallery grows beyond 20 GB. Bambu P1/A1 videos are converted to MP4 with ffmpeg.
 - **Queue and multiple plates:** each printer has its own queue. Multi-plate 3MF projects are sliced in one go and
   printed one after another. Before the next print starts, Plateful asks "Is the plate clear?".
 - **Edit in 3D:** move, rotate, lay on face, scale, arrange, center, fill the plate with copies and cut. You can add
@@ -238,13 +241,22 @@ During a print, Plateful sends a camera frame to a self-hosted
 [Obico](https://github.com/TheSpaghettiDetective/obico-server) ML API every 20 seconds. If the frame looks like
 spaghetti, you get a notification, and if you want, the print is paused. Nothing leaves your network.
 
-1. Uncomment the `ml-api` service in `docker-compose.yml`. It builds the CPU image from `ml_api/Containerfile.cpu`
-   in the obico-server repository. The old `thespaghettidetective/ml_api` image on Docker Hub is from 2019, so
-   don't use it. Set `ML_API_TOKEN` to a long random value.
+1. In `docker-compose.yml`, set `ML_API_TOKEN` of the `ml-api` service to a long random value and start it with the
+   profile `detect`: `docker compose --profile detect up -d`. It builds the CPU image from
+   `ml_api/Containerfile.cpu` in the obico-server repository. The old `thespaghettidetective/ml_api` image on
+   Docker Hub is from 2019, so don't use it.
 2. In Plateful, go to More → Plateful settings → Failure detection and enter `http://<your-server>:3333` and the
    token. "Test" grades a real camera frame.
-3. On each printer page, open Failure detection and choose "Just tell me" or "Pause", plus a sensitivity (relaxed,
-   normal or strict).
+3. Printers you add from then on watch and pause by default (sensitivity normal). Printers added before keep their
+   setting: on the printer page, open Failure detection and choose "Just tell me" or "Pause", plus a sensitivity
+   (relaxed, normal or strict).
+
+On a hit, the notification shows the camera frame with "Resume (false alarm)" and "Cancel" (Android app and
+Chrome). The printer page shows the same frame with the boxes the detection saw. A false alarm makes the detection
+one step more relaxed for the rest of that print. Under Failure detection → Recent hits you find the frames of the
+last 30 days (at most 500 MB) and can mark each one as real or false alarm. Prusa printers have no camera over
+PrusaLink, so there is no detection for them. In the apps without a server (local mode), the detection only runs while
+the app is running.
 
 The ML API fetches the frame from Plateful itself (port 8321 on your LAN). Use the server's LAN address here, not a
 domain behind an access list.
@@ -371,7 +383,7 @@ Database migrations run automatically on start. Open apps notice the new version
 - uploaded models, slices and timelapses,
 - daily database backups in `backups/`.
 
-Old slice results are removed after 48 hours unless a queued job still needs them. Include the folder in your own
+Timelapse copies of the gallery are in `timelapses/archive/`. Old slice results are removed after 48 hours unless a queued job still needs them. Include the folder in your own
 backups.
 
 ## Architecture
@@ -434,6 +446,15 @@ cd frontend && npm test
 ```
 
 One test checks that `de.js` and `en.js` have the same keys and placeholders.
+
+Layout test (before every PR that touches the frontend): opens every page and the main sheets in phone widths
+(320–412 px) with overlong names and checks that the page never gets wider than the screen. It uses mocked API
+answers (`frontend/tests/fixtures/`), no backend needed. It runs in Playwright's Chromium if installed
+(`npx playwright install chromium`), otherwise in the installed Google Chrome.
+
+```bash
+cd frontend && npm run test:layout
+```
 
 GitHub Actions ([`.github/workflows/docker.yml`](.github/workflows/docker.yml)) builds the Docker images for every
 `v*` tag and pushes them to `ghcr.io/<owner>/plateful-backend` and `ghcr.io/<owner>/plateful-webapp`.

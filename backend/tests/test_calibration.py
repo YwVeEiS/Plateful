@@ -1,0 +1,466 @@
+"""Guided calibration (feature 3): test plates, G-code changes, formulas, tuning and the API."""
+import asyncio
+import hashlib
+import json
+import re
+import struct
+import time
+import zipfile
+from pathlib import Path
+
+import pytest
+
+from app import calibration, config, db, tuning
+from app.engine import calib, gcode, slicer
+from app.printers.base import Adapter, empty_state
+from app.printers.manager import manager
+
+APP_RES = Path("/Applications/Snapmaker Orca.app/Contents/Resources")
+needs_orca = pytest.mark.skipif(not (APP_RES / "profiles").is_dir() or not (APP_RES / "calib").is_dir(),
+                                reason="Orca-Profile/Kalibriermodelle fehlen")
+
+# --- G-code fixtures per flavor ----------------------------------------------------------------
+
+KLIPPER = """; HEADER_BLOCK_START
+; HEADER_BLOCK_END
+PRINT_START
+SET_PRESSURE_ADVANCE ADVANCE=0.04 ; from the filament profile
+;LAYER_CHANGE
+;Z:0.25
+;HEIGHT:0.25
+G1 X10 Y10 E1
+;LAYER_CHANGE
+;Z:0.45
+G1 X11 E1
+;LAYER_CHANGE
+;Z:1.05
+G1 X12 E1
+;LAYER_CHANGE
+;Z:2.05
+G1 X13 E1
+;LAYER_CHANGE
+;Z:9.05
+G1 X14 E1
+"""
+BAMBU = """; HEADER_BLOCK_START
+; HEADER_BLOCK_END
+M900 K0.02 L1000 M10
+; CHANGE_LAYER
+; Z_HEIGHT: 0.2
+; LAYER_HEIGHT: 0.2
+G1 X1 E1
+; CHANGE_LAYER
+; Z_HEIGHT: 1
+; LAYER_HEIGHT: 0.2
+G1 X2 E1
+"""
+PRUSA = ";LAYER_CHANGE\r\n;Z:0.2\r\nG1 X1 E1\r\n;LAYER_CHANGE\r\n;Z:1.2\r\nG1 X2 E1\r\n"
+
+
+def _cmds(text: str) -> list[str]:
+    return [l.split(" ;")[0] for l in text.splitlines() if "Plateful calibration" in l]
+
+
+def test_pa_commands_per_flavor():
+    p = {"start": 0.0, "end": 0.1, "step": 0.002}
+    out, n = calib.insert(KLIPPER.encode(), "pa", p, "klipper")
+    text = out.decode()
+    assert _cmds(text) == ["SET_PRESSURE_ADVANCE ADVANCE=0", "SET_PRESSURE_ADVANCE ADVANCE=0.002",
+                           "SET_PRESSURE_ADVANCE ADVANCE=0.004", "SET_PRESSURE_ADVANCE ADVANCE=0.018"] and n == 4
+    # after the profile's own command (which only counts before the first layer) and right after the height
+    assert text.index("ADVANCE=0.04") < text.index("ADVANCE=0 ;")
+    assert ";Z:0.25\nSET_PRESSURE_ADVANCE ADVANCE=0 ;" in text
+    out, _ = calib.insert(BAMBU.encode(), "pa", p, "bambu")
+    assert _cmds(out.decode()) == ["M900 K0 L1000 M10", "M900 K0.002 L1000 M10"]
+    out, _ = calib.insert(PRUSA.encode(), "pa", p, "prusa")
+    assert _cmds(out.decode()) == ["M572 S0", "M572 S0.002"] and b"\r\nM572 S0 ;" in out
+    out, _ = calib.insert(PRUSA.encode(), "pa", p, "marlin")
+    assert _cmds(out.decode()) == ["M900 K0", "M900 K0.002"]
+    assert calib.insert(KLIPPER.encode(), "flow", p, "klipper") == (KLIPPER.encode(), 0)
+
+
+def test_pa_top_layer_stays_in_last_band():
+    p = {"start": 0.0, "end": 0.004, "step": 0.002}  # 3 mm tower
+    assert calib.pa_height(p) == 3
+    out, _ = calib.insert(KLIPPER.encode(), "pa", p, "klipper")
+    assert _cmds(out.decode())[-1] == "SET_PRESSURE_ADVANCE ADVANCE=0.004"
+
+
+def test_temp_commands():
+    p = {"start": 230, "end": 190}
+    g = "".join(f";LAYER_CHANGE\n;Z:{z}\nG1 X1 E1\n" for z in (0.25, 9.85, 10.05, 25.0, 89.8, 90.05))
+    out, n = calib.insert(g.encode(), "temp", p, "klipper")
+    assert _cmds(out.decode()) == ["M104 S230", "M104 S225", "M104 S220", "M104 S190"] and n == 4
+
+
+def test_postprocess_gcode_3mf_md5(tmp_path):
+    data = BAMBU.encode()
+    with zipfile.ZipFile(tmp_path / "print.gcode.3mf", "w") as z:
+        z.writestr("Metadata/plate_1.gcode", data)
+        z.writestr("Metadata/plate_1.gcode.md5", hashlib.md5(data).hexdigest().upper())
+        z.writestr("Metadata/plate_1.png", b"png")
+    (tmp_path / "plate_1.gcode").write_bytes(data)
+    n = calib.postprocess(tmp_path, "print.gcode.3mf", "temp", {"start": 230, "end": 190}, "bambu")
+    assert n == 1
+    with zipfile.ZipFile(tmp_path / "print.gcode.3mf") as z:
+        new = z.read("Metadata/plate_1.gcode")
+        assert b"M104 S230 ;" in new
+        assert z.read("Metadata/plate_1.gcode.md5").decode() == hashlib.md5(new).hexdigest().upper()
+        assert z.read("Metadata/plate_1.png") == b"png"
+    assert b"M104 S230" in (tmp_path / "plate_1.gcode").read_bytes()
+    (tmp_path / "print.gcode").write_text(KLIPPER)
+    assert calib.postprocess(tmp_path, "print.gcode", "pa", {"start": 0, "end": 0.1, "step": 0.002}, "klipper") == 4
+
+
+# --- Formulas and parameters ---------------------------------------------------------------------
+
+def test_flow_offset_and_results():
+    assert calib.flow_offset("flowrate_m0.015") == -0.015
+    assert calib.flow_offset("flowrate_0.05") == 0.05
+    assert calib.flow_offset("other") is None
+    layout = {"fields": [{"n": 1, "offset": -0.02}, {"n": 2, "offset": 0.03}],
+              "bands": [{"n": 1, "value": 0.0}, {"n": 2, "value": 0.002}]}
+    assert calib.result("flow", layout, 1, {"filament_flow_ratio": 0.98}) == {
+        "value": 0.96, "values": {"filament_flow_ratio": 0.96}}
+    assert calib.result("pa", layout, 2, {})["values"] == {"enable_pressure_advance": True, "pressure_advance": 0.002}
+    temp = {"bands": [{"n": 1, "value": 230}, {"n": 2, "value": 225}]}
+    assert calib.result("temp", temp, 2, {})["values"] == {"nozzle_temperature": 225,
+                                                            "nozzle_temperature_initial_layer": 230}
+    with pytest.raises(calib.CalibError):
+        calib.result("flow", layout, 7, {})
+
+
+def test_params():
+    assert calib.default_params("temp", "PLA") == {"start": 230, "end": 190}
+    assert calib.default_params("temp", "PETG-CF") == {"start": 260, "end": 230}
+    assert calib.default_params("temp", "PC") == {"start": 290, "end": 260}
+    assert calib.default_params("pa", "PLA") == {"start": 0.0, "end": 0.1, "step": 0.002}
+    assert calib.default_params("pa", "PLA", bowden=True)["step"] == 0.02
+    assert calib.clean_params("temp", {"start": 222, "end": 201}, "PLA") == {"start": 220, "end": 200}
+    assert calib.clean_params("flow", {"fine": 1}, "PLA") == {"fine": True}
+    for kind, bad in (("temp", {"start": 200, "end": 220}), ("temp", {"start": 400}), ("pa", {"step": 0}),
+                      ("pa", {"end": 1.0}), ("pa", {"start": "x"})):
+        with pytest.raises(calib.CalibError):
+            calib.clean_params(kind, bad, "PLA")
+    assert calib.flavor({"protocol": "bambu"}) == "bambu"
+    assert calib.flavor({"protocol": "moonraker"}) == "klipper"
+    assert calib.flavor({"protocol": "prusalink"}) == "prusa"
+    assert calib.flavor({"protocol": "x"}, {"gcode_flavor": "reprapfirmware"}) == "reprap"
+    assert calib.flavor({"protocol": "x"}, {"gcode_flavor": "marlin2"}) == "marlin"
+
+
+# --- Test plates -------------------------------------------------------------------------------------
+
+def _box_stl(path: Path, w: float, d: float, h: float) -> None:
+    p = [(x, y, z) for z in (0, h) for y in (0, d) for x in (0, w)]
+    faces = [(0, 2, 1), (1, 2, 3), (4, 5, 6), (5, 7, 6), (0, 1, 4), (1, 5, 4), (2, 6, 3), (3, 6, 7),
+             (0, 4, 2), (2, 4, 6), (1, 3, 5), (3, 7, 5)]
+    out = b"\0" * 80 + struct.pack("<I", len(faces))
+    for f in faces:
+        out += struct.pack("<3f", 0, 0, 0)
+        for i in f:
+            out += struct.pack("<3f", *p[i])
+        out += b"\0\0"
+    path.write_bytes(out)
+
+
+@pytest.fixture()
+def models(tmp_path, monkeypatch):
+    d = tmp_path / "calib"
+    (d / "pressure_advance").mkdir(parents=True)
+    (d / "temperature_tower").mkdir()
+    (d / "filament_flow").mkdir()
+    _box_stl(d / "pressure_advance" / "tower_with_seam.stl", 70, 70, 60)
+    _box_stl(d / "temperature_tower" / "temperature_tower.stl", 44, 10, 370)
+    objs = "".join(
+        f'<object id="{i + 1}" name="flowrate_{n}" type="model"><mesh><vertices>'
+        + "".join(f'<vertex x="{x + 32 * i}" y="{y}" z="{z}"/>' for z in (0, 2) for y in (0, 30) for x in (0, 30))
+        + '</vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object>'
+        for i, n in enumerate(("m0.01", "0", "0.01")))
+    items = "".join(f'<item objectid="{i + 1}"/>' for i in range(3))
+    with zipfile.ZipFile(d / "filament_flow" / "Orca-LinearFlow.3mf", "w") as z:
+        z.writestr("3D/3dmodel.model", f'<model><resources>{objs}</resources><build p:UUID="x">{items}</build></model>')
+        z.writestr("Metadata/thumbnail.png", b"png")
+    monkeypatch.setattr(calib, "calib_dir", lambda: d)
+    return d
+
+
+def _model(path: Path) -> str:
+    with zipfile.ZipFile(path) as z:
+        return z.read("3D/3dmodel.model").decode()
+
+
+def test_available(models):
+    assert all(calib.available(k) for k in calib.KINDS)
+    (models / "pressure_advance" / "tower_with_seam.stl").unlink()
+    assert not calib.available("pa")
+
+
+def test_build_pa_scales_to_the_range(models, tmp_path):
+    lay = calib.build("pa", tmp_path / "pa.3mf", {"printable_area": ["0x0", "270x0", "270x270", "0x270"]},
+                      {"start": 0, "end": 0.05, "step": 0.002})
+    assert lay["height"] == 26 and len(lay["bands"]) == 26
+    assert lay["bands"][0] == {"n": 1, "z0": 0, "z1": 1, "value": 0} and lay["bands"][-1]["value"] == 0.05
+    item = re.search(r'transform="([^"]+)"', _model(tmp_path / "pa.3mf"))[1].split()
+    assert float(item[8]) == pytest.approx(26 / 60) and float(item[9]) == pytest.approx(100)  # 135 − 35
+
+
+def test_build_temp_cuts_the_blocks(models, tmp_path):
+    lay = calib.build("temp", tmp_path / "t.3mf", {"printable_area": ["0x0", "256x0", "256x256", "0x256"]},
+                      {"start": 230, "end": 190})
+    assert [b["value"] for b in lay["bands"]] == [230, 225, 220, 215, 210, 205, 200, 195, 190]
+    model = _model(tmp_path / "t.3mf")
+    zs = [float(z) for z in re.findall(r'<vertex [^>]*z="([^"]+)"', model)]
+    assert min(zs) == pytest.approx(240) and max(zs) == pytest.approx(330)  # blocks 24 … 32
+    assert re.search(r'transform="([^"]+)"', model)[1].split()[-1] == "-240.0000"
+
+
+def test_build_flow_layout(models, tmp_path):
+    lay = calib.build("flow", tmp_path / "f.3mf", {"printable_area": ["0x0", "256x0", "256x256", "0x256"]},
+                      {"fine": False})
+    assert [f["offset"] for f in lay["fields"]] == [-0.01, 0.0, 0.01]  # one row: left to right
+    assert lay["fields"][0]["box"][0] == pytest.approx(128 - 47)
+    model = _model(tmp_path / "f.3mf")
+    assert model.count("<item ") == 3 and 'transform="1 0 0 0 1 0 0 0 1 ' in model
+    with zipfile.ZipFile(tmp_path / "f.3mf") as z:
+        assert z.read("Metadata/thumbnail.png") == b"png"
+    calib.flow_ratios(tmp_path / "f.3mf", 0.98)
+    with zipfile.ZipFile(tmp_path / "f.3mf") as z:
+        cfg = z.read("Metadata/model_settings.config").decode()
+    assert '<object id="1">' in cfg and 'value="0.989796"' in cfg and 'value="1.010204"' in cfg
+
+
+def test_cut_mesh_keeps_it_closed():
+    verts = [(x, y, z) for z in (0, 100) for y in (0, 10) for x in (0, 10)]
+    tris = [(0, 2, 1), (1, 2, 3), (4, 5, 6), (5, 7, 6), (0, 1, 4), (1, 5, 4), (2, 6, 3), (3, 6, 7),
+            (0, 4, 2), (2, 4, 6), (1, 3, 5), (3, 7, 5)]
+    mesh = ("<mesh><vertices>" + "".join(f'<vertex x="{x}" y="{y}" z="{z}"/>' for x, y, z in verts)
+            + "</vertices><triangles>" + "".join(f'<triangle v1="{a}" v2="{b}" v3="{c}"/>' for a, b, c in tris)
+            + "</triangles></mesh>")
+    out = calib.cut_mesh(mesh, 20, 50)
+    zs = [float(z) for z in re.findall(r'z="([^"]+)"', out)]
+    assert min(zs) == pytest.approx(20) and max(zs) == pytest.approx(50)
+    edges = {}
+    for a, b, c in re.findall(r'v1="(\d+)" v2="(\d+)" v3="(\d+)"', out):
+        for e in ((a, b), (b, c), (c, a)):
+            edges[e] = edges.get(e, 0) + 1
+    assert all(edges.get((b, a)) == n for (a, b), n in edges.items())  # every edge has its partner
+
+
+def test_apply_overrides(tmp_path, models):
+    machine = {"nozzle_diameter": ["0.4"]}
+    fil = {"filament_flow_ratio": ["0.98"], "filament_max_volumetric_speed": ["21"], "pressure_advance": ["0.04"],
+           "enable_pressure_advance": ["1"], "nozzle_temperature": ["220"]}
+    process = {"outer_wall_speed": ["200", "200"], "line_width": "0.42", "layer_height": "0.2",
+               "top_surface_speed": "250", "internal_solid_infill_speed": "300"}
+    f = json.loads(json.dumps(fil))
+    pr = json.loads(json.dumps(process))
+    calib.apply({"kind": "pa", "params": {}}, tmp_path / "x.3mf", pr, [f], machine)
+    assert f["enable_pressure_advance"] == ["0"] and f["slow_down_layer_time"] == "1"
+    assert pr["seam_position"] == "back" and pr["wall_loops"] == "2" and pr["brim_type"] == "brim_ears"
+    assert pr["outer_wall_speed"] == ["200", "200"]  # 21 mm³/s are 260 mm/s here
+    f["filament_max_volumetric_speed"] = ["5"]
+    calib.apply({"kind": "pa", "params": {}}, tmp_path / "x.3mf", pr, [f], machine)
+    assert pr["outer_wall_speed"] == ["66", "66"]  # the filament's limit wins (as Orca)
+    f = json.loads(json.dumps(fil))
+    calib.apply({"kind": "temp", "params": {"start": 240}}, tmp_path / "x.3mf", pr, [f], machine)
+    assert f["nozzle_temperature"] == ["240"] and f["nozzle_temperature_initial_layer"] == "240"
+    calib.build("flow", tmp_path / "f.3mf", {"printable_area": ["0x0", "256x256"]}, {})
+    pr = json.loads(json.dumps(process))
+    calib.apply({"kind": "flow", "params": {}}, tmp_path / "f.3mf", pr, [json.loads(json.dumps(fil))], machine)
+    assert pr["wall_loops"] == "1" and pr["top_surface_pattern"] == "archimedeanchords"
+    assert pr["layer_height"] == "0.2" and pr["top_surface_line_width"] == "0.48"
+    assert int(pr["top_surface_speed"]) < 250
+    with zipfile.ZipFile(tmp_path / "f.3mf") as z:
+        assert "print_flow_ratio" in z.read("Metadata/model_settings.config").decode()
+
+
+# --- API, tuning ----------------------------------------------------------------------------------------
+
+TOOLS = [{"index": 0, "label": "1", "type": "PLA", "color": "#FFFFFF", "empty": False},
+         {"index": 1, "label": "2", "type": "PETG", "color": "#00FF00", "empty": False},
+         {"index": 2, "label": "3", "type": None, "color": None, "empty": True}]
+
+
+class FakeU1(Adapter):
+    protocol = "moonraker"
+
+    def __init__(self, row):
+        super().__init__(row, self._noop)
+        self.sent = []
+        self.reported_tools = [dict(t) for t in TOOLS]
+        self.state = {**empty_state(), "status": "idle", "tools": [dict(t) for t in TOOLS]}
+
+    async def _noop(self, pid):
+        return None
+
+    async def set_filament(self, index, entry, info):
+        self.sent.append(index)
+
+
+@pytest.fixture()
+def u1(client, admin, monkeypatch):
+    from app import push
+    monkeypatch.setattr(push, "public_key", lambda: None)  # no Web Push here, only the notice
+    monkeypatch.setattr(config, "ORCA_PROFILES", str(APP_RES / "profiles"))
+    monkeypatch.setattr(slicer, "_library", None)
+    conn = db.connect()
+    try:
+        pid = conn.execute("INSERT INTO printers(name, model, protocol, host) "
+                           "VALUES ('U1', 'snapmaker_u1', 'moonraker', 'x')").lastrowid
+        conn.commit()
+    finally:
+        conn.close()
+    row = {"id": pid, "name": "U1", "model": "snapmaker_u1", "protocol": "moonraker", "host": "x", "settings": {}}
+    manager.rows[pid] = row
+    manager.adapters[pid] = FakeU1(row)
+    yield pid
+    manager.adapters.clear()
+    manager.rows.clear()
+
+
+def _slots(pid):
+    conn = db.connect()
+    try:
+        return json.loads(conn.execute("SELECT settings FROM printers WHERE id = ?", (pid,)).fetchone()[0]).get("slots") or {}
+    finally:
+        conn.close()
+
+
+def _finish_print(cid, status="done"):
+    """A slice and a job for the test plate, the job ended as status."""
+    conn = db.connect()
+    try:
+        c = conn.execute("SELECT * FROM calibrations WHERE id = ?", (cid,)).fetchone()
+        sid = c["slice_id"] or conn.execute("INSERT INTO slices(file_id, user_id, printer_id, model, status) "
+                                            "VALUES (?, 1, ?, 'snapmaker_u1', 'done')",
+                                            (c["file_id"], c["printer_id"])).lastrowid
+        conn.execute("UPDATE calibrations SET slice_id = ? WHERE id = ?", (sid, cid))
+        conn.execute("INSERT INTO jobs(slice_id, printer_id, user_id, name, status) VALUES (?, ?, 1, 'k', ?)",
+                     (sid, c["printer_id"], status))
+        conn.commit()
+        return c["printer_id"]
+    finally:
+        conn.close()
+
+
+@needs_orca
+def test_tests_for_a_slot(client, u1):
+    r = client.get("/api/calibrations/tests", params={"printer_id": u1, "tool": 1})
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["material"] == "PETG" and d["tool"]["label"] == "T2" and d["printer"]["flavor"] == "klipper"
+    assert [t["kind"] for t in d["tests"]] == ["temp", "flow", "pa"] and all(t["available"] for t in d["tests"])
+    assert d["tests"][0]["params"] == {"start": 260, "end": 230}
+    assert "filament_flow_ratio" in d["values"] and d["profile"]["name"]
+    assert client.get("/api/calibrations/tests", params={"printer_id": u1, "tool": 7}).status_code == 404
+
+
+@needs_orca
+def test_flow_from_start_to_profile(client, u1):
+    r = client.post("/api/calibrations", json={"printer_id": u1, "tool": 1, "kind": "flow"})
+    assert r.status_code == 200, r.text
+    c = r.json()
+    assert c["status"] == "prepared" and len(c["layout"]["fields"]) == 11
+    # the plate stays out of the library, but it is a file of its own
+    assert client.get("/api/files").json()["files"] == []
+    assert client.get(f"/api/files/{c['file_id']}").status_code == 200
+    assert client.post("/api/calibrations", json={"printer_id": u1, "tool": 2, "kind": "flow"}).json()["detail"][
+        "code"] == "slot_empty"
+    # printed → evaluate
+    pid = _finish_print(c["id"])
+    asyncio.run(calibration.on_printer_change(pid, {"status": "printing"}, {"status": "finished"}))
+    assert client.get(f"/api/calibrations/{c['id']}").json()["status"] == "printed"
+    notes = client.get("/api/push/notices", params={"after": 0}).json()["notices"]
+    assert [n["url"] for n in notes] == [f"#/more/calibrate/{c['id']}"]
+    field = next(f for f in c["layout"]["fields"] if f["offset"] == -0.02)
+    r = client.post(f"/api/calibrations/{c['id']}/choice", json={"choice": field["n"]})
+    assert r.status_code == 200, r.text
+    old = c["base"]["values"]["filament_flow_ratio"]
+    assert r.json()["value"] == pytest.approx(round(old - 0.02, 3))
+    r = client.post(f"/api/calibrations/{c['id']}/apply", json={"suffix": "kalibriert"})
+    assert r.status_code == 200, r.text
+    a = r.json()["applied"]
+    assert a["created"] and a["name"].endswith("· kalibriert (U1 T2)")
+    assert a["old"]["filament_flow_ratio"] == old and a["new"]["filament_flow_ratio"] == pytest.approx(old - 0.02)
+    # the slot points to the profile, nothing went to the printer
+    entry = _slots(u1)["1"]
+    assert entry["profile"]["id"] == a["profile_id"] and entry["type"] == "PETG"
+    assert manager.adapters[u1].sent == []
+    prof = client.get(f"/api/profiles/{a['profile_id']}").json()
+    assert prof["inherits"] == c["base"]["name"]
+    # closed: no second apply, the plate file is gone
+    assert client.post(f"/api/calibrations/{c['id']}/apply", json={}).status_code == 409
+    assert client.get(f"/api/files/{c['file_id']}").status_code == 404
+
+    # next test of the same slot: the same profile is updated
+    c2 = client.post("/api/calibrations", json={"printer_id": u1, "tool": 1, "kind": "temp"}).json()
+    assert c2["base"]["name"] == a["name"]
+    assert client.post(f"/api/calibrations/{c2['id']}/apply", json={}).json()["detail"]["code"] == "choice_missing"
+    _finish_print(c2["id"])
+    client.post(f"/api/calibrations/{c2['id']}/choice", json={"choice": 3})
+    a2 = client.post(f"/api/calibrations/{c2['id']}/apply", json={}).json()["applied"]
+    assert a2["profile_id"] == a["profile_id"] and not a2["created"]
+    assert a2["new"] == {"nozzle_temperature": 250, "nozzle_temperature_initial_layer": 255}
+    data = client.get(f"/api/profiles/{a['profile_id']}").json()["set"]
+    assert data["filament_flow_ratio"] == pytest.approx(old - 0.02) and data["nozzle_temperature"] == 250
+
+
+@needs_orca
+def test_discard_and_reprint(client, u1):
+    c = client.post("/api/calibrations", json={"printer_id": u1, "tool": 0, "kind": "pa"}).json()
+    assert c["layout"]["height"] == 51 and c["layout"]["bands"][10]["value"] == 0.02
+    _finish_print(c["id"], "failed")
+    assert client.get(f"/api/calibrations/{c['id']}").json()["status"] == "sliced"  # can print again
+    r = client.post(f"/api/calibrations/{c['id']}/discard")
+    assert r.json()["status"] == "discarded"
+    assert client.post(f"/api/calibrations/{c['id']}/choice", json={"choice": 1}).status_code == 409
+    assert _slots(u1) == {}
+    assert [x["id"] for x in client.get("/api/calibrations").json()["calibrations"]] == [c["id"]]
+
+
+@needs_orca
+def test_slicing_hook(client, u1, monkeypatch):
+    """create_slice takes the test and the slot from the calibration, _run_slice puts the commands in."""
+    seen = {}
+
+    async def fake_run(job, on_state=None, runner=None):
+        seen["job"] = job
+        job.workdir.mkdir(parents=True, exist_ok=True)
+        (job.workdir / "print.gcode").write_text(KLIPPER)
+        return {"output": "print.gcode", "seconds": 60}
+
+    monkeypatch.setattr(slicer, "run", fake_run)
+    c = client.post("/api/calibrations", json={"printer_id": u1, "tool": 1, "kind": "pa"}).json()
+    r = client.post("/api/slices", json={"file_id": c["file_id"], "printer_id": u1, "mapping": [0],
+                                         "edit": [{"src": 0, "m": [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]}]})
+    assert r.status_code == 200, r.text
+    sid = r.json()["id"]
+    assert r.json()["params"]["calibration"] == c["id"] and r.json()["params"]["mapping"] == [1]
+    for _ in range(100):
+        s = client.get(f"/api/slices/{sid}").json()
+        if s["status"] == "done":
+            break
+        time.sleep(0.05)
+    assert s["status"] == "done" and s["result"]["calibration"] == {"kind": "pa", "commands": 4}
+    assert seen["job"].calib["kind"] == "pa" and seen["job"].edit is None
+    assert "SET_PRESSURE_ADVANCE ADVANCE=0.002" in (config.SLICES_DIR / str(sid) / "print.gcode").read_text()
+    assert client.get(f"/api/calibrations/{c['id']}").json()["status"] == "sliced"
+    # another printer can't slice the plate
+    conn = db.connect()
+    try:
+        other = conn.execute("INSERT INTO printers(name, model, protocol, host) "
+                             "VALUES ('B', 'bambu_p1s', 'bambu', 'y')").lastrowid
+        conn.commit()
+    finally:
+        conn.close()
+    r = client.post("/api/slices", json={"file_id": c["file_id"], "printer_id": other})
+    assert r.json()["detail"]["code"] == "calibration_printer"
+
+
+def test_slot_label_and_short_name():
+    assert tuning.slot_label({"index": 1, "label": "2"}) == "T2"
+    assert tuning.slot_label({"index": 254, "label": "ext"}) == "Ext"
+    assert tuning.slot_label({"index": 5, "label": "B2"}) == "B2"
+    assert tuning.short_name("Snapmaker PLA Basic @U1") == "Snapmaker PLA Basic"
+    assert gcode  # imported for the 3MF helpers

@@ -9,13 +9,23 @@
   import { t, errorText } from '../../lib/i18n.svelte.js';
   import { toast } from '../../lib/ui.svelte.js';
   import { pushSupport, pushStatus, enablePush, disablePush, savePrefs } from '../../lib/push.js';
+  import { session } from '../../lib/session.svelte.js';
 
-  const KINDS = ['finished', 'problem', 'paused'];
-  const support = pushSupport();
+  // wish accounts (family mode) only hear about their wishes; admins also about new wishes
+  const KINDS = $derived(
+    session.user?.is_requester
+      ? ['wish']
+      : session.user?.is_admin
+        ? ['finished', 'problem', 'paused', 'refill', 'wish']
+        : ['finished', 'problem', 'paused', 'refill'],
+  );
+  // The Android app gets the messages itself (PrintWatch, /api/push/notices), not by Web Push
+  const androidApp = navigator.userAgent.includes('Plateful-Android/');
+  const support = androidApp ? 'android' : pushSupport();
   let on = $state(false);
   let loaded = $state(false);
   let busy = $state(false);
-  let prefs = $state({ finished: true, problem: true, paused: true, queue: true });
+  let prefs = $state({ finished: true, problem: true, paused: true, queue: true, refill: true, wish: true });
 
   if (support === 'ok') {
     pushStatus()
@@ -50,11 +60,12 @@
     }
   }
 
-  async function test() {
+  // picture: like a hit of the failure detection (sample frame and buttons), admins only
+  async function test(picture = false) {
     busy = true;
     try {
-      await post('/push/test');
-      toast(t('notify.test_sent'));
+      await post('/push/test', picture ? { image: true } : undefined);
+      toast(picture ? t('detect.test_picture_sent') : t('notify.test_sent'));
     } catch (e) {
       toast(errorText(e), { kind: 'error' });
     } finally {
@@ -64,7 +75,15 @@
 </script>
 
 <Page title={t('notify.title')} backTo="/more" backLabel={t('more.title')} narrow>
-  {#if support !== 'ok'}
+  {#if androidApp}
+    <List footer={t('notify.android_hint')}>
+      <Row icon="bell" tint="#ff3b30" title={t('notify.this_device')} value={t('notify.android_on')} />
+      <Row title={t('notify.android_settings')} href="plateful-app://notification-settings" chevron />
+    </List>
+    {#if session.user?.is_admin}
+      <Button kind="secondary" full {busy} onclick={() => test(true)}>{t('detect.test_picture')}</Button>
+    {/if}
+  {:else if support !== 'ok'}
     <List footer={t(`notify.${support}`)}>
       <Row icon="bell" tint="#ff3b30" title={t('notify.this_device')} value={t('notify.not_here')} />
     </List>
@@ -86,7 +105,20 @@
           </Row>
         {/each}
       </List>
-      <Button kind="secondary" full busy={busy} onclick={test}>{t('notify.test')}</Button>
+      <div class="tests">
+        <Button kind="secondary" full busy={busy} onclick={() => test()}>{t('notify.test')}</Button>
+        {#if session.user?.is_admin}
+          <Button kind="gray" full {busy} onclick={() => test(true)}>{t('detect.test_picture')}</Button>
+        {/if}
+      </div>
     {/if}
   {/if}
 </Page>
+
+<style>
+  .tests {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+</style>

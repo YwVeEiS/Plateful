@@ -9,6 +9,8 @@
   import { post } from '../lib/api.js';
   import { t, errorText } from '../lib/i18n.svelte.js';
   import { go } from '../lib/router.svelte.js';
+  import { appPlatform } from '../lib/nativeapp.js';
+  import { thingiverseSteps } from '../lib/sharehint.js';
 
   // url set = resolve the link; packed set = result of a dropped ZIP ({pack, name, entries})
   let { url = $bindable(null), packed = $bindable(null) } = $props();
@@ -90,6 +92,9 @@
     }
   }
 
+  // Thingiverse: steps open → download → hand the file over (Share in the Android app, otherwise drop/choose)
+  const tv = thingiverseSteps(appPlatform());
+
   const sourceName = $derived(
     { printables: 'Printables', makerworld: 'MakerWorld', thingiverse: 'Thingiverse', direct: '' }[info?.source] ?? '',
   );
@@ -125,12 +130,20 @@
       </List>
     {:else if info.needs_browser}
       <p class="hint">{t(`link.${info.reason}`)}</p>
+      {#if info.reason === 'thingiverse_blocked'}
+        <ol class="steps">
+          {#each tv.steps as k (k)}<li>{t(`link.${k}`)}</li>{/each}
+        </ol>
+      {/if}
       <div class="acts">
         <Button kind="secondary" href={info.link} target="_blank" rel="noopener noreferrer">{t('link.open_site', { site: sourceName })}</Button>
         {#if info.reason === 'makerworld_login'}
           <Button kind="plain" href="#/more/accounts" onclick={close}>{t('link.connect_makerworld')}</Button>
         {/if}
       </div>
+      {#if info.reason === 'thingiverse_blocked'}
+        <p class="hint note">{t(`link.${tv.note}`)}</p>
+      {/if}
     {:else}
       <List header={info.files.length > 1 ? t('link.choose') : ''}>
         {#each info.files as f (f.ref)}
@@ -185,6 +198,21 @@
   .hint {
     color: var(--text-2);
     margin: 0 0 14px;
+  }
+  .steps {
+    margin: 0 0 16px;
+    padding-left: 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    overflow-wrap: anywhere;
+  }
+  .steps li::marker {
+    font-weight: 600;
+  }
+  .note {
+    margin: 14px 0 0;
+    font-size: 14px;
   }
   .acts {
     display: flex;

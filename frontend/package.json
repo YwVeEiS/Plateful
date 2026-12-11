@@ -8,9 +8,11 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test src/lib/"
+    "test": "node --test src/lib/",
+    "test:layout": "playwright test"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.1",
     "@sveltejs/vite-plugin-svelte": "7.3.1",
     "svelte": "5.57.3",
     "vite": "8.3.8"

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2×1 (one printer) up to 4×2 (up to four). No updatePeriodMillis: PrintWatch updates every 10 s while
+     printing, NoticeJob otherwise about every 15 minutes (ProgressWidget.java). -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="110dp" android:minHeight="40dp"
+    android:minResizeWidth="110dp" android:minResizeHeight="40dp"
+    android:maxResizeWidth="400dp" android:maxResizeHeight="220dp"
+    android:targetCellWidth="2" android:targetCellHeight="1"
+    android:resizeMode="horizontal|vertical" android:widgetCategory="home_screen"
+    android:updatePeriodMillis="0" android:initialLayout="@layout/widget"
+    android:previewLayout="@layout/widget_preview" android:previewImage="@mipmap/ic_launcher"
+    android:description="@string/widget_desc" />

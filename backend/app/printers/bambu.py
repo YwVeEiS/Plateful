@@ -94,6 +94,8 @@ class BambuAdapter(Adapter):
         self._lock = threading.Lock()
         self._task: asyncio.Task | None = None
         self._dirty = asyncio.Event()
+        self._runout_tray: int | None = None  # AMS slot that ran out while the print goes on (backup spool)
+        self._refills: list[dict] = []
 
     # --- Verbindung --------------------------------------------------------------
     async def start(self) -> None:
@@ -209,6 +211,8 @@ class BambuAdapter(Adapter):
                 st["progress"] = 0.0 if status == "preparing" else (p.get("mc_percent") or 0) / 100
             rem = p.get("mc_remaining_time")
             st["remaining"] = rem * 60 if isinstance(rem, (int, float)) and status != "finished" else None
+        if status in ("printing", "paused", "preparing"):
+            st["skipped_objects"] = [str(x) for x in p.get("s_obj") or []]
         if status == "error" or (err and status in ("paused", "error")):
             st["error"] = f"bambu_{err:08X}" if err else "print_failed"
         nd = p.get("nozzle_diameter")
@@ -249,6 +253,7 @@ class BambuAdapter(Adapter):
             now = 255
         if now != 255 and any(t["index"] == now for t in tools):
             st["active_tool"] = now
+        self._refill(st, now, {t["index"]: t["label"] for t in tools})
 
         lights = {x.get("node"): x.get("mode") for x in p.get("lights_report") or []}
         if "chamber_light" in lights:
@@ -267,6 +272,27 @@ class BambuAdapter(Adapter):
         st["fans"] = fans
         st["homed"] = "xyz"  # Bambu handles this itself
         return st
+
+    def _refill(self, st: dict, tray: int, labels: dict) -> None:
+        """AMS backup ("filament auto refill"): the spool runs out, the print does not pause, the AMS feeds
+        the same filament from another slot. Report that as an info (stage "refilling"), not as a problem.
+        A runout that pauses (no backup spool) stays a pause."""
+        if st["status"] not in ("printing", "preparing", "paused"):
+            self._runout_tray, self._refills = None, []
+            return
+        cur = tray if tray in labels else None
+        if st["status"] in ("printing", "preparing") and st.get("stage") == "runout":
+            if self._runout_tray is None:
+                self._runout_tray = cur if cur is not None else -1
+            src = self._runout_tray if self._runout_tray >= 0 else None
+            st["stage"] = "refilling"
+            st["refill"] = {"from": labels.get(src), "to": labels.get(cur) if cur is not None and cur != src else None}
+        elif self._runout_tray is not None:
+            if cur is not None and self._runout_tray >= 0 and cur != self._runout_tray:
+                self._refills.append({"from": labels.get(self._runout_tray), "to": labels.get(cur)})
+            self._runout_tray = None
+        if self._refills:
+            st["refills"] = list(self._refills)
 
     @staticmethod
     def _tool(index: int, label: str, tray: dict, ttype: str | None, present: bool | None = None) -> dict:
@@ -440,6 +466,17 @@ class BambuAdapter(Adapter):
             raise PrinterError("printer_offline")
         self._seq += 1
         self._publish(slots.bambu_payload(index, entry, info, str(self._seq)))
+
+    async def skip_objects(self, ids: list[str]) -> None:
+        """As Bambu Studio's "skip parts": the label ids from the G-code."""
+        if not self.connected:
+            raise PrinterError("printer_offline")
+        try:
+            obj = [int(i) for i in ids]
+        except ValueError:
+            raise PrinterError("object_unknown") from None
+        self._seq += 1
+        self._publish({"print": {"sequence_id": str(self._seq), "command": "skip_objects", "obj_list": obj}})
 
     async def command(self, action: str) -> None:
         cmds = {"pause": "pause", "resume": "resume", "cancel": "stop"}
@@ -645,18 +682,43 @@ def ftps_delete(host: str, code: str, paths: list[str]) -> None:
         _quit(f)
 
 
-async def probe(host: str, serial: str, code: str, timeout: float = 8) -> dict:
-    """Check access: MQTT sign-in and an answer to pushall. Raises PrinterError."""
+# MQTT reason codes for a wrong access code (MQTT 3.1.1: 4/5, MQTT 5: 134/135)
+_AUTH_CODES = {4, 5, 134, 135}
+
+
+def _probe_error(exc: BaseException) -> PrinterError:
+    """Error of the connection attempt → clear code for the setup:
+    bambu_refused: port closed, usually LAN mode or developer mode off;
+    bambu_busy: the printer drops the connection, usually too many open connections (Bambu Studio, Handy app);
+    printer_unreachable: no answer at all (wrong address, printer off)."""
+    if isinstance(exc, ConnectionRefusedError):
+        return PrinterError("bambu_refused", str(exc))
+    if isinstance(exc, (ConnectionResetError, ConnectionAbortedError, BrokenPipeError, ssl.SSLEOFError)):
+        return PrinterError("bambu_busy", str(exc))
+    return PrinterError("printer_unreachable", str(exc))
+
+
+async def probe(host: str, serial: str, code: str, timeout: float = 8, client_factory=None) -> dict:
+    """Check access: MQTT sign-in and an answer to pushall. Raises PrinterError with
+    bambu_auth (wrong access code), bambu_refused, bambu_busy, printer_unreachable or no_answer."""
     done = threading.Event()
     result: dict = {}
 
     def on_connect(c, u, f, rc, p=None):
-        if getattr(rc, "is_failure", False):
-            result["error"] = "access_denied"
+        if getattr(rc, "is_failure", False) or (isinstance(rc, int) and rc != 0):
+            value = getattr(rc, "value", rc)
+            result["error"] = "bambu_auth" if value in _AUTH_CODES else "bambu_busy"
             done.set()
             return
+        result["connected"] = True
         c.subscribe(f"device/{serial}/report")
         c.publish(f"device/{serial}/request", json.dumps({"pushing": {"sequence_id": "0", "command": "pushall"}}))
+
+    def on_disconnect(c, u, f=None, rc=None, p=None):
+        # dropped before the sign-in was answered: the printer takes no further connections
+        if not result.get("connected") and not result.get("error"):
+            result["error"] = "bambu_busy"
+            done.set()
 
     def on_message(c, u, m):
         try:
@@ -665,14 +727,17 @@ async def probe(host: str, serial: str, code: str, timeout: float = 8) -> dict:
             pass
         done.set()
 
-    c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"plateful-probe-{int(time.time())}")
+    if client_factory:
+        c = client_factory()
+    else:
+        c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"plateful-probe-{int(time.time())}")
+        c.tls_set_context(_tls())
     c.username_pw_set("bblp", code)
-    c.tls_set_context(_tls())
-    c.on_connect, c.on_message = on_connect, on_message
+    c.on_connect, c.on_message, c.on_disconnect = on_connect, on_message, on_disconnect
     try:
         await asyncio.to_thread(c.connect, host, 8883, 20)
     except Exception as e:  # noqa: BLE001
-        raise PrinterError("printer_unreachable", str(e)) from None
+        raise _probe_error(e) from None
     c.loop_start()
     try:
         ok = await asyncio.to_thread(done.wait, timeout)

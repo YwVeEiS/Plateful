@@ -4,16 +4,22 @@
       <stop offset="0" stop-color="#3b9bff"/>
       <stop offset="1" stop-color="#0060df"/>
     </linearGradient>
-    <linearGradient id="layer" x1="0" y1="0" x2="0" y2="1">
+    <linearGradient id="light" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#ffffff"/>
       <stop offset="1" stop-color="#e3eeff"/>
     </linearGradient>
   </defs>
   <rect width="512" height="512" rx="114" fill="url(#bg)"/>
-  <!-- Schichten -->
-  <rect x="196" y="150" width="120" height="44" rx="22" fill="url(#layer)"/>
-  <rect x="156" y="210" width="200" height="44" rx="22" fill="url(#layer)"/>
-  <rect x="124" y="270" width="264" height="44" rx="22" fill="url(#layer)"/>
+  <!-- Düse -->
+  <rect x="232" y="82" width="48" height="40" rx="6" fill="#ffffff" fill-opacity="0.8"/>
+  <rect x="184" y="112" width="144" height="72" rx="14" fill="url(#light)"/>
+  <polygon points="218,184 294,184 268,228 244,228" fill="#ffc94a"/>
+  <!-- Faden und frische Schicht -->
+  <rect x="246" y="220" width="20" height="56" rx="10" fill="#ff7a3d"/>
+  <rect x="124" y="268" width="142" height="36" rx="18" fill="#ff7a3d"/>
+  <!-- Gedruckte Schichten -->
+  <rect x="124" y="312" width="264" height="36" rx="18" fill="url(#light)"/>
+  <rect x="124" y="356" width="264" height="36" rx="18" fill="url(#light)"/>
   <!-- Druckplatte -->
-  <rect x="84" y="340" width="344" height="30" rx="15" fill="#ffffff" fill-opacity="0.55"/>
+  <rect x="84" y="406" width="344" height="24" rx="12" fill="#ffffff" fill-opacity="0.55"/>
 </svg>

@@ -19,7 +19,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from .. import config
-from . import catalog, files3d, gcode, nozzle, scene, sinking
+from . import calib, catalog, files3d, gcode, nozzle, scene, sinking
 from .profiles import Library, ProfileError
 
 log = logging.getLogger("plateful.slicer")
@@ -79,6 +79,7 @@ class SliceJob:
     base_extruder: int | None = None  # whole model in this filament (also a mix), only with edit
     process_name: str | None = None  # Orca process profile picked by the user instead of the quality
     nozzle_type: str | None = None  # brass / stainless_steel / hardened_steel (engine/nozzle.py), None = profile
+    calib: dict | None = None       # calibration test (engine/calib.py apply): {"kind", "params"}
 
 
 _HEX = re.compile(r"#[0-9A-Fa-f]{6}")
@@ -183,7 +184,8 @@ def build_command(job: SliceJob) -> list[str]:
                 fil_keys = set()
             skip = ({k for k in machine if not k.startswith("filament_")} - fil_keys) | {"printable_area", "bed_exclude_area"}
             grow = (scene.paint_colors(job.paint), skip, fil_keys, list(job.colors))
-        files3d.prepare_project(job.source, inp, project, grow)
+        swap = _creator_swaps(lib, job) if job.use_creator and not job.creator_foreign else None
+        files3d.prepare_project(job.source, inp, project, grow, swap)
         if job.edit:
             edit = job.edit
             # Project for another bed (e.g. X1 on the U1): Orca itself shifts by half the size difference
@@ -298,6 +300,8 @@ def build_command(job: SliceJob) -> list[str]:
             cols = [c if _HEX.fullmatch(c or "") else (fd.get("filament_colour") or ["#FFFFFF"])[0]
                     for c, fd in zip(job.colors + [""] * len(fils), fils)]
             process["filament_colour"] = cols
+        if job.calib:
+            calib.apply(job.calib, inp, process, fils, machine)
         if m.get("generic"):
             _pin_compatible(machine, [process, *fils])
         process_p = _write_json(w / "process.json", process)
@@ -306,6 +310,28 @@ def build_command(job: SliceJob) -> list[str]:
     cmd.append(str(inp))
     _nozzle_check(lib, job, machine, fils)
     return cmd
+
+
+def _creator_swaps(lib, job: SliceJob) -> dict[int, tuple[str, dict]]:
+    """Settings from the file, but the file's filament is another material than the chosen one (file PETG,
+    printer PLA): the chosen profile replaces it, otherwise the print gets the wrong temperatures."""
+    try:
+        types = files3d.project_values(job.source).get("filament_type") or []
+    except (OSError, zipfile.BadZipFile):
+        return {}  # prepare_project reports it
+    out = {}
+    for i, name in enumerate(job.filaments):
+        if i >= len(types):
+            break
+        own = job.filament_data[i] if i < len(job.filament_data) else None
+        try:
+            prof = own or lib.flat("filament", name)
+        except ProfileError:
+            continue
+        want = str(_first(prof.get("filament_type")) or "").upper()
+        if want and want != str(types[i]).upper():
+            out[i] = (name, prof)
+    return out
 
 
 def _nozzle_check(lib, job: SliceJob, machine: dict, fils: list[dict]) -> None:
