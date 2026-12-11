@@ -515,17 +515,26 @@ export function createEditor(THREE, { root, bed, camera, dom, controls, sources,
       emit();
     },
     center() {
-      // all objects centred on the bed together, the gaps stay
-      if (!items.length) return;
-      remember();
+      // all objects centred on the bed together, the gaps stay; one undo step. false: already in the middle
+      if (!items.length) return false;
       const all = items.map(box);
       const x0 = Math.min(...all.map((b) => b.min.x));
       const x1 = Math.max(...all.map((b) => b.max.x));
       const y0 = Math.min(...all.map((b) => b.min.y));
       const y1 = Math.max(...all.map((b) => b.max.y));
-      const t = new THREE.Matrix4().makeTranslation(bed / 2 - (x0 + x1) / 2, bed / 2 - (y0 + y1) / 2, 0);
+      const dx = bed / 2 - (x0 + x1) / 2;
+      const dy = bed / 2 - (y0 + y1) / 2;
+      if (Math.abs(dx) < 0.05 && Math.abs(dy) < 0.05) return false;
+      remember();
+      const t = new THREE.Matrix4().makeTranslation(dx, dy, 0);
       for (const it of items) premul(it, t);
       emit();
+      return true;
+    },
+    // when opened: a single object goes to the middle of the bed (one undo step); several stay as they are.
+    // Returns true if it moved.
+    centerSingle() {
+      return items.length === 1 && api.center();
     },
     duplicate(count = 1) {
       const base = items[selected] ?? (items.length === 1 ? items[0] : null);

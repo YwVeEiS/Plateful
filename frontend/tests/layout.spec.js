@@ -292,6 +292,8 @@ for (const size of WIDTHS) {
       expect(errors, 'JS errors').toEqual([]);
     });
 
+    // phones (one column): the print page scrolls as a whole and the title moves into the bar, as on
+    // every page; only the two-column layout keeps the window still (see below)
     for (const path of ['/printer/1', '/print/1', '/more/profiles/1']) {
       test(`bar title ${path} does not run under the buttons`, async ({ page }) => {
         await mockApi(page);
@@ -341,6 +343,55 @@ for (const size of WIDTHS) {
           return l.left < r.left - 1 || l.right > r.right + 1;
         }).map((b) => b.textContent.trim()));
       expect(cut).toEqual([]);
+    });
+  });
+}
+
+// print page in two columns (Mac, desktop, tablet across): the window does not scroll, the plate stays
+// where it is, only the settings column scrolls inside itself
+for (const viewport of [{ width: 1024, height: 700 }, { width: 1280, height: 800 }, { width: 1920, height: 1080 }]) {
+  test.describe(`print page ${viewport.width}×${viewport.height}`, () => {
+    test.use({ viewport, isMobile: false, hasTouch: false });
+
+    test('only the settings column scrolls', async ({ page }) => {
+      const errors = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      await mockApi(page);
+      await page.goto('/#/print/1');
+      await page.locator('.right').waitFor();
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(300);
+      const top = () => page.evaluate(() => document.querySelector('.left .view').getBoundingClientRect().top);
+      const before = await top();
+      const right = page.locator('.right');
+      const box = await right.boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.wheel(0, 3000);
+      await page.waitForTimeout(300);
+      const r = await page.evaluate(() => {
+        const doc = document.scrollingElement;
+        const right = document.querySelector('.right');
+        window.scrollTo(0, 10000);
+        return {
+          scrollY: window.scrollY,
+          docOver: doc.scrollHeight - doc.clientHeight,
+          rightOver: right.scrollHeight - right.clientHeight,
+          rightTop: right.scrollTop,
+          goBottom: document.querySelector('.go').getBoundingClientRect().bottom,
+          vh: innerHeight,
+        };
+      });
+      expect(r.scrollY, JSON.stringify(r)).toBe(0);
+      expect(r.docOver, JSON.stringify(r)).toBeLessThanOrEqual(0);
+      if (viewport.width < 1900) {
+        expect(r.rightOver).toBeGreaterThan(0); // the fixture has more settings than fit …
+        expect(r.rightTop).toBeGreaterThan(0); // … and the wheel scrolls them
+      }
+      expect(r.goBottom).toBeLessThanOrEqual(r.vh); // print buttons visible without scrolling
+      expect(await top()).toBe(before);
+      await expect(page.locator('.bar-title.visible')).toHaveCount(0);
+      await expectFits(page, `print page ${viewport.width}`);
+      expect(errors, 'JS errors').toEqual([]);
     });
   });
 }

@@ -1,11 +1,13 @@
 <script>
   // Page frame: large title (iOS style), optional back button and action on the right.
   // When scrolling, a narrow bar with the title appears at the top.
+  // fit: on wide, tall enough screens the page fills the window and does not scroll (so the title stays
+  // where it is), the page's own columns scroll inside themselves. Narrow screens scroll as usual.
   import Icon from './Icon.svelte';
   import { back } from '../lib/router.svelte.js';
   import { t } from '../lib/i18n.svelte.js';
 
-  let { title = '', backTo = '', backLabel = '', subtitle = '', narrow = false, wide = false, actions, children } = $props();
+  let { title = '', backTo = '', backLabel = '', subtitle = '', narrow = false, wide = false, fit = false, actions, children } = $props();
 
   let scrolled = $state(false);
   function onScroll() {
@@ -15,7 +17,7 @@
 
 <svelte:window onscroll={onScroll} />
 
-<div class="page" class:narrow class:wide>
+<div class="page" class:narrow class:wide class:fit>
   <div class="bar" class:show={scrolled || !!backTo}>
     <div class="bar-inner">
       <span class="bar-side">
@@ -134,6 +136,25 @@
     }
     .head {
       padding-top: 16px;
+    }
+  }
+  /* same breakpoint as the two-column print page: the page is exactly as tall as the window */
+  @media (min-width: 900px) and (min-height: 520px) {
+    .page.fit {
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      padding-bottom: 16px;
+    }
+    .page.fit .bar,
+    .page.fit .head {
+      flex: none;
+    }
+    .page.fit .content {
+      flex: 1 1 0;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
     }
   }
 </style>
