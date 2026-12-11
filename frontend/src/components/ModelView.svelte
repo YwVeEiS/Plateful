@@ -56,6 +56,8 @@
     else if (k === 'r') ed.rotate('z', e.shiftKey ? -90 : 90);
     else if (k === 's') quickTool !== 'size' && quickBar?.open('size');
     else if (k === 'l') quickTool !== 'flat' && quickBar?.open('flat');
+    else if (k === 'c') quickBar?.center();
+    else if (k === 'o') autoOrient();
     else if ((k === 'delete' || k === 'backspace') && editing) ed.remove();
     else done = false;
     if (done) e.preventDefault();
@@ -350,6 +352,9 @@
         onchange: editorEvent,
       });
       if (edit?.length) editor.restore(edit);
+      // a single object (e.g. a 3MF placed off-centre) starts in the middle of the bed; not over a restored edit
+      // and not in a project with several plates (editing there prints only this plate)
+      else if (!multiPlate) editor.centerSingle();
       {
         // too big when opened: the quick bar suggests "Fit to bed"
         const st = editor.state();

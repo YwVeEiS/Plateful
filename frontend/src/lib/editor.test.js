@@ -29,7 +29,7 @@ test('fitFactor: ungültige Maße', () => {
   assert.equal(fitFactor({ w: 10, d: 10, h: 10 }, 6, 4), null);
 });
 
-function editorWith(sizes, bed = 256) {
+function editorWith(sizes, bed = 256, at = null) {
   const root = new THREE.Group();
   root.rotation.x = -Math.PI / 2;
   root.updateMatrixWorld(true);
@@ -38,7 +38,7 @@ function editorWith(sizes, bed = 256) {
     geo.translate(0, 0, h / 2);
     return { src: i, object: new THREE.Mesh(geo) };
   });
-  const initial = sizes.map((_, i) => ({ src: i, m: new THREE.Matrix4().makeTranslation(bed / 2 + i * 20, bed / 2, 0) }));
+  const initial = sizes.map((_, i) => ({ src: i, m: new THREE.Matrix4().makeTranslation(...(at?.[i] ?? [bed / 2 + i * 20, bed / 2]), 0) }));
   const events = [];
   const dom = { addEventListener() {}, removeEventListener() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 1, height: 1 }) };
   const ed = createEditor(THREE, { root, bed, camera: new THREE.PerspectiveCamera(), dom, controls: {}, sources, initial, onchange: (e) => events.push(e) });
@@ -120,4 +120,29 @@ test('turn: überlappen sich Objekte danach, wird neu angeordnet', () => {
   assert.equal(overlap, false);
   ed.undo();
   assert.equal(ed.state().info.canUndo, false);
+});
+
+test('centerSingle: ein Objekt neben der Mitte → mittig, ein Schritt rückgängig', () => {
+  const { ed, events } = editorWith([[30, 20, 10]], 256, [[40, 200]]);
+  assert.equal(ed.centerSingle(), true);
+  const b = ed.bounds();
+  assert.ok(Math.abs((b.min.x + b.max.x) / 2 - 128) < 1e-6);
+  assert.ok(Math.abs((b.min.y + b.max.y) / 2 - 128) < 1e-6);
+  assert.ok(Math.abs(b.min.z) < 1e-6, 'bleibt auf dem Bett');
+  assert.ok(events.at(-1).edit, 'zählt als Änderung (wird so gedruckt)');
+  ed.undo();
+  const u = ed.bounds();
+  assert.ok(Math.abs((u.min.x + u.max.x) / 2 - 40) < 1e-6);
+});
+
+test('centerSingle: schon mittig → nichts, kein Rückgängig-Schritt', () => {
+  const { ed } = editorWith([[30, 20, 10]]);
+  assert.equal(ed.centerSingle(), false);
+  assert.equal(ed.state().info.canUndo, false);
+});
+
+test('centerSingle: mehrere Objekte bleiben, wie sie sind', () => {
+  const { ed } = editorWith([[10, 10, 10], [10, 10, 10]], 256, [[30, 30], [60, 30]]);
+  assert.equal(ed.centerSingle(), false);
+  assert.ok(Math.abs(ed.bounds().min.x - 25) < 1e-6);
 });

@@ -1,4 +1,4 @@
-// Quick bar above the 3D view (size, rotate, lay flat, copies).
+// Quick bar above the 3D view (size, rotate, lay flat, copies, center, orient).
 export default {
   quick: {
     bar: 'Quick edit',
@@ -6,6 +6,10 @@ export default {
     rotate: 'Rotate',
     flat: 'Lay flat',
     copies: 'Copies',
+    center: 'Center',
+    center_hint: 'Move everything to the middle of the bed',
+    centered: 'Already in the middle.',
+    orient: 'Orient',
     more: 'More …',
     close: 'Close',
     lock: 'Aspect ratio locked',
@@ -24,6 +28,6 @@ export default {
     copies_one: '{n} pieces on the plate.',
     select: 'Tap an object first.',
     multi_plate: 'After editing, only this plate of the project is printed.',
-    keys: 'Keys: R rotate · S size · L lay flat · Ctrl/⌘+D copy · Del delete · Ctrl/⌘+Z/Y',
+    keys: 'Keys: R rotate · S size · L lay flat · C center · O orient · Ctrl/⌘+D copy · Del delete · Ctrl/⌘+Z/Y',
   },
 };
