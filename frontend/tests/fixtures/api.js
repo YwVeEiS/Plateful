@@ -128,7 +128,25 @@ const wish = (id, status) => ({
   progress: status === 'printing' ? 0.42 : null, job_id: null, order_id: null,
 });
 
+// queue across printers: one order per status, long names, many colours
+const order = (id, status, extra = {}) => ({
+  id, user_id: 1, file_id: 1, name: LONG, status, printer_id: ['waiting'].includes(status) ? null : 1, slice_id: null,
+  job_id: null, position: id, reason: null, color_mode: 'similar', allowed: [], skipped: [], plate: 1,
+  wants: Array.from({ length: 6 }, (_, i) => ({ type: `${LONG.slice(0, 16)}${i}`, color: ['#FF3B30', '#34C759', '#007AFF'][i % 3] })),
+  created_at: now, updated_at: now, ...extra,
+});
+
 const answers = {
+  '/orders': {
+    orders: [
+      order(1, 'waiting', { fits: [1, 2, 3], missing: null }),
+      order(2, 'waiting', { fits: [], missing: { type: LONG.slice(0, 20), color: '#FF3B30' }, why: ['filament_missing'] }),
+      order(3, 'waiting', { fits: [], missing: null, why: ['bed_small', 'nozzle_soft', 'skipped'] }),
+      order(4, 'slicing'), order(5, 'ready'), order(6, 'ready', { reason: 'nozzle_too_soft' }), order(7, 'printing'),
+      order(8, 'failed', { reason: LONG }), order(9, 'done'), order(10, 'cancelled'),
+    ],
+  },
+  '/orders/summary': { waiting: 3, ready: 2 },
   '/auth/state': { setup_needed: false, user, app, version: 'test', local: false },
   '/wishes': { wishes: [wish(1, 'open'), wish(2, 'printing'), wish(3, 'approved'), wish(4, 'declined'), wish(5, 'done')] },
   '/wishes/summary': { open: 12, requesters: 1, total: 5 },

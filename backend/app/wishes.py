@@ -29,6 +29,9 @@ STATUSES = ("open", "approved", "declined", "queued", "printing", "done", "cance
 # the admin can print it again and link the new job)
 JOB_TO_WISH = {"queued": "queued", "uploaded": "queued", "sending": "printing", "printing": "printing",
                "done": "done", "failed": "approved", "cancelled": "approved"}
+# order of the queue across printers (feature 8) → wish status
+ORDER_TO_WISH = {"waiting": "queued", "slicing": "queued", "ready": "queued", "sending": "printing",
+                 "printing": "printing", "done": "done", "failed": "approved", "cancelled": "approved"}
 LINKABLE = ("open", "approved", "queued", "printing")   # an admin may (re)link these to a job
 MAX_COPIES = 20
 
@@ -197,7 +200,7 @@ def get_wish(wish_id: int, user: dict = Depends(current_user), conn: sqlite3.Con
 
 class ApproveIn(BaseModel):
     job_id: int | None = None
-    order_id: int | None = None   # queue across printers (feature 8), once it exists
+    order_id: int | None = None   # queue across printers (feature 8): the wish follows that order
     note: str = Field(default="", max_length=300)
 
 
@@ -210,6 +213,11 @@ async def approve(wish_id: int, body: ApproveIn | None = None, user: dict = Depe
     if r["status"] not in LINKABLE:
         raise HTTPException(409, {"code": "wish_closed"})
     status = "approved"
+    if body.order_id is not None:
+        o = row(conn.execute("SELECT status FROM orders WHERE id = ?", (body.order_id,)))
+        if not o:
+            raise HTTPException(404, {"code": "order_not_found"})
+        status = ORDER_TO_WISH.get(o["status"], "approved")
     if body.job_id is not None:
         j = row(conn.execute("SELECT status FROM jobs WHERE id = ?", (body.job_id,)))
         if not j:
@@ -266,18 +274,20 @@ async def cancel(wish_id: int, user: dict = Depends(current_user), conn: sqlite3
 # --- Following the job ----------------------------------------------------------------------
 
 async def on_live(msg: dict) -> None:
-    """Hub listener: a job changed → its wishes take over the status (and tell the wisher)."""
-    if msg.get("type") != "job":
+    """Hub listener: a job or an order (queue across printers) changed → its wishes take over the status
+    (and tell the wisher)."""
+    kind = msg.get("type")
+    if kind not in ("job", "order"):
         return
-    job = msg.get("job") or {}
+    job = msg.get(kind) or {}
     jid, jstatus = job.get("id"), job.get("status")
-    status = JOB_TO_WISH.get(jstatus)
+    status = (JOB_TO_WISH if kind == "job" else ORDER_TO_WISH).get(jstatus)
     if not jid or not status:
         return
     conn = db.connect()
     try:
         changed = []
-        for r in rows(conn.execute("SELECT * FROM wishes WHERE job_id = ? AND status IN "
+        for r in rows(conn.execute(f"SELECT * FROM wishes WHERE {kind}_id = ? AND status IN "
                                    "('approved', 'queued', 'printing')", (jid,))):
             if r["status"] == status:
                 continue
