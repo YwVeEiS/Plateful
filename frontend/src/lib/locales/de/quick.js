@@ -1,4 +1,4 @@
-// Kurzleiste über der 3D-Ansicht (Größe, Drehen, Hinlegen, Kopien).
+// Kurzleiste über der 3D-Ansicht (Größe, Drehen, Hinlegen, Kopien, Zentrieren, Ausrichten).
 export default {
   quick: {
     bar: 'Schnell bearbeiten',
@@ -6,6 +6,10 @@ export default {
     rotate: 'Drehen',
     flat: 'Hinlegen',
     copies: 'Kopien',
+    center: 'Zentrieren',
+    center_hint: 'Alles mittig aufs Bett setzen',
+    centered: 'Liegt schon mittig.',
+    orient: 'Ausrichten',
     more: 'Mehr …',
     close: 'Schließen',
     lock: 'Seitenverhältnis gesperrt',
@@ -24,6 +28,6 @@ export default {
     copies_one: '{n} Stück auf der Platte.',
     select: 'Tippe zuerst auf ein Objekt.',
     multi_plate: 'Nach dem Bearbeiten wird nur diese Platte des Projekts gedruckt.',
-    keys: 'Tasten: R drehen · S Größe · L hinlegen · Strg/⌘+D Kopie · Entf löschen · Strg/⌘+Z/Y',
+    keys: 'Tasten: R drehen · S Größe · L hinlegen · C zentrieren · O ausrichten · Strg/⌘+D Kopie · Entf löschen · Strg/⌘+Z/Y',
   },
 };

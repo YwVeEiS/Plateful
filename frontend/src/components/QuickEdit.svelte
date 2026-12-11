@@ -1,9 +1,11 @@
 <script>
-  // Quick bar above the 3D view: the four most common edits without searching (size, rotate, lay flat,
-  // copies). Each opens a small panel (lay flat: tap a face or "Orient automatically", Feature 7); "More …" opens the full EditPanel (full = its start tab).
+  // Quick bar above the 3D view: the most common edits without searching. Size, rotate, lay flat and copies
+  // open a small panel (lay flat: tap a face); center and "Orient automatically" (Feature 7) act at once, one
+  // undo step each. "More …" opens the full EditPanel (full = its start tab). Narrow: two rows of three.
   // Commands go through act(name, …) to lib/editor.js, like EditPanel; mode() = the editor's mode (move | flat).
   import { t } from '../lib/i18n.svelte.js';
   import Icon from './Icon.svelte';
+  import { toast } from '../lib/ui.svelte.js';
 
   let {
     act, mode = () => 'move', info = {}, outside = false, size = null, changed = false, bed = 256, multiPlate = false,
@@ -45,6 +47,12 @@
     tool = null;
     setFlat(false);
     if (!outside) editing = false;
+  }
+
+  // all objects to the middle of the bed together (lib/editor.js center)
+  export function center() {
+    if (!info?.count) return;
+    if (act('center') === false) toast(t('quick.centered'));
   }
 
   function setFlat(on) {
@@ -110,6 +118,16 @@
     <button type="button" class:on={tool === 'copies'} aria-pressed={tool === 'copies'} onclick={() => open('copies')}>
       <Icon name="copy" size={20} stroke={2} /><span>{t('quick.copies')}</span>
     </button>
+    <button type="button" class="now" onclick={center} disabled={!info?.count} title={t('quick.center_hint')}>
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3" /><rect x="9" y="9" width="6" height="6" rx="1" /><path d="M12 3v3 M12 18v3 M3 12h3 M18 12h3" /></svg>
+      <span>{t('quick.center')}</span>
+    </button>
+    {#if onorient}
+      <button type="button" class="now" class:busy={orienting} onclick={onorient} disabled={orienting || !info?.count}
+              aria-busy={orienting} aria-label={orienting ? t('orient.busy') : t('orient.button')} title={t('orient.hint')}>
+        <Icon name="sparkles" size={20} stroke={2} /><span>{t('quick.orient')}</span>
+      </button>
+    {/if}
   </div>
 
   {#if outside}
@@ -158,12 +176,6 @@
           {/each}
         </div>
       {:else if tool === 'flat'}
-        {#if onorient}
-          <button type="button" class="chip accent wide" onclick={onorient} disabled={orienting || !info?.count}>
-            <Icon name="sparkles" size={16} stroke={2} />{orienting ? t('orient.busy') : t('orient.button')}
-          </button>
-          <p class="hint">{info?.count > 1 && !sel ? t('edit.rotate_all') : t('orient.hint')}</p>
-        {/if}
         {#if flatOn}
           <p class="hint tap"><span class="finger" aria-hidden="true"></span>{t('quick.flat_hint')}</p>
         {:else}
@@ -194,6 +206,7 @@
 
 <style>
   .quick {
+    container-type: inline-size;
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -202,8 +215,14 @@
   }
   .bar {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 6px;
+  }
+  /* room for all in one row */
+  @container (min-width: 500px) {
+    .bar {
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
   }
   .bar button {
     min-width: 0;
@@ -229,6 +248,27 @@
   .bar button.on {
     background: var(--accent);
     color: #fff;
+  }
+  /* one tap, no panel */
+  .bar button.now {
+    color: var(--accent);
+  }
+  .bar button:disabled {
+    opacity: 0.45;
+  }
+  .bar button.busy {
+    opacity: 1;
+    animation: pulse 1s ease-in-out infinite alternate;
+  }
+  @keyframes pulse {
+    to {
+      opacity: 0.5;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .bar button.busy {
+      animation: none;
+    }
   }
   .panel {
     display: flex;
