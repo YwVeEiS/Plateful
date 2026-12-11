@@ -84,6 +84,9 @@ are in [apps/android/README.md](apps/android/README.md).
 - **Spools:** works with [Spoolman](https://github.com/Donkie/Spoolman). Spools with an RFID tag are created
   automatically, and usage and cost are booked after every print.
 - **Statistics and history:** prints, success rate, time, filament and cost per printer.
+- **"Something went wrong?" help:** tap the picture that looks like your failed print and get one concrete change
+  for the next print of that model (before → after), plus tips. Material values can also go into the slot's own
+  filament profile.
 - **AI failure detection:** spaghetti detection with the self-hosted Obico ML API. It notifies you or pauses the
   print.
 - **Push notifications** when a print finishes or needs attention.

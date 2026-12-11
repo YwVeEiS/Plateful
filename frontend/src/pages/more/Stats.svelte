@@ -7,6 +7,7 @@
   import Button from '../../components/Button.svelte';
   import EmptyState from '../../components/EmptyState.svelte';
   import Icon from '../../components/Icon.svelte';
+  import Troubleshoot from '../../components/troubleshoot/Troubleshoot.svelte';
   import { get } from '../../lib/api.js';
   import { t, i18n, errorText, formatDate } from '../../lib/i18n.svelte.js';
   import { route } from '../../lib/router.svelte.js';
@@ -23,6 +24,18 @@
   let more = $state(false);
   let loadingMore = $state(false);
   let noThumb = $state({});
+  let trouble = $state(null); // history entry for "Something went wrong?"
+  let troubleOpen = $state(false);
+  function openTrouble(e, it) {
+    e.preventDefault();
+    e.stopPropagation();
+    trouble = it;
+    troubleOpen = true;
+  }
+  function rated() {
+    trouble.rating = 'bad';
+    load();
+  }
 
   const periods = [
     { value: '30', label: t('stats.days_30') },
@@ -152,6 +165,9 @@
     {#if tot.failed || tot.cancelled}
       <p class="caption note">{t('stats.failed_cancelled', { failed: tot.failed, cancelled: tot.cancelled })}</p>
     {/if}
+    {#if tot.bad}
+      <p class="caption note">{t('trouble.stats_bad', { n: tot.bad })}</p>
+    {/if}
 
     {#if stats.months.length > 1}
       <List header={t('stats.per_month_cost')}>
@@ -229,7 +245,10 @@
             </span>
             {#if it.status !== 'done'}
               <span class="badge" class:bad={it.status === 'failed'}>{t(`stats.status_${it.status}`)}</span>
+            {:else if it.rating === 'bad'}
+              <span class="badge bad">{t('trouble.history_bad')}</span>
             {/if}
+            <button type="button" class="trouble" onclick={(e) => openTrouble(e, it)} aria-label={t('trouble.title')} title={t('trouble.title')}><Icon name="bulb" size={17} stroke={2} /></button>
           </span>
         </Row>
       {:else}
@@ -243,6 +262,8 @@
     <p class="caption note">{t('stats.power_estimated', { price: money(stats.price_per_kwh, cur) })}</p>
   {/if}
 </Page>
+
+<Troubleshoot bind:open={troubleOpen} job={trouble} onrated={rated} />
 
 <style>
   .muted {
@@ -453,6 +474,23 @@
   .badge.bad {
     background: color-mix(in srgb, var(--danger) 15%, transparent);
     color: var(--danger);
+  }
+  .trouble {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    margin: -4px -6px -4px 0;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    color: var(--text-2);
+    cursor: pointer;
+  }
+  .trouble:hover {
+    background: var(--fill);
   }
   .more {
     display: flex;

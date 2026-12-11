@@ -10,8 +10,12 @@
   import { t, errorText } from '../lib/i18n.svelte.js';
   import { session } from '../lib/session.svelte.js';
   import { store, startPrinters, loadPrinters, modelLabel } from '../lib/printers.svelte.js';
+  import { orderStore, startOrders, orderCounts } from '../lib/orders.svelte.js';
 
   startPrinters();
+  startOrders();
+  // queue across printers: "3 orders waiting" above the printers
+  const orders = $derived(orderCounts(orderStore.orders));
 
   let adding = $state(false);
   let editing = $state(null);
@@ -49,6 +53,13 @@
       {/if}
     </EmptyState>
   {:else}
+    {#if orders.waiting || orders.ready}
+      <a class="orders" href="#/queue">
+        <Icon name="layers" size={18} stroke={2} />
+        <span>{[orders.waiting ? (orders.waiting === 1 ? t('printers.orders_waiting_one') : t('printers.orders_waiting', { n: orders.waiting })) : '', orders.ready ? t('printers.orders_ready', { n: orders.ready }) : ''].filter(Boolean).join(' · ')}</span>
+        <Icon name="chevron-right" size={16} stroke={2.2} />
+      </a>
+    {/if}
     {#if online.length}
       <div class="grid">
         {#each online as p (p.id)}
@@ -161,6 +172,24 @@
     color: var(--text-2);
     padding: 12px 16px;
     cursor: pointer;
+  }
+  .orders {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    margin: 0 0 12px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: var(--card);
+    color: var(--text);
+    text-decoration: none;
+    font-weight: 600;
+  }
+  .orders span {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
   .loading {
     display: grid;

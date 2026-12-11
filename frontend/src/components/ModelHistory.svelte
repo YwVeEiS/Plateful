@@ -7,6 +7,7 @@
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
   import RepeatPrint from './RepeatPrint.svelte';
+  import Troubleshoot from './troubleshoot/Troubleshoot.svelte';
   import { get } from '../lib/api.js';
   import { t, errorText, formatDate } from '../lib/i18n.svelte.js';
   import { duration } from '../lib/printers.svelte.js';
@@ -20,6 +21,8 @@
   let noThumb = $state({});
   let repeatOpen = $state(false);
   let repeatJob = $state(null);
+  let troubleOpen = $state(false);
+  let troubleJob = $state(null);
 
   const name = $derived(file ? file.name.replace(/\.[^.]+$/, '') : '');
 
@@ -66,6 +69,12 @@
     open = false;
     repeatOpen = true;
   }
+
+  function trouble(it) {
+    troubleJob = it;
+    open = false;
+    troubleOpen = true;
+  }
 </script>
 
 <Sheet bind:open side title={file ? t('library.history_title', { name }) : ''}>
@@ -90,7 +99,7 @@
             <span class="text">
               <span class="when">{formatDate(it.finished_at || it.started_at, { time: true })}</span>
               <span class="sub">{it.printer || '–'}</span>
-              <span class="status {it.status}">{t(`library.history_status.${it.status}`)}</span>
+              <span class="status {it.status}" class:bad={it.rating === 'bad'}>{t(`library.history_status.${it.status}`)}{#if it.status === 'done' && it.rating === 'bad'} · {t('trouble.history_bad')}{/if}</span>
             </span>
           </div>
           {#if settings(it.settings)}<p class="line">{settings(it.settings)}</p>{/if}
@@ -111,6 +120,9 @@
             <Button kind="gray" size="sm" full href={`#/print/${file.id}?from=${it.slice_id}`}>
               <Icon name="sliders" size={15} stroke={2.2} />{t('library.history_again_settings')}
             </Button>
+            <Button kind="gray" size="sm" full onclick={() => trouble(it)}>
+              <Icon name="bulb" size={15} stroke={2.2} />{t('trouble.title')}
+            </Button>
           </div>
         </li>
       {/each}
@@ -119,6 +131,7 @@
 </Sheet>
 
 <RepeatPrint bind:open={repeatOpen} jobId={repeatJob} />
+<Troubleshoot bind:open={troubleOpen} job={troubleJob} />
 
 <style>
   .note {
@@ -190,7 +203,8 @@
   .status.done {
     color: var(--success);
   }
-  .status.failed {
+  .status.failed,
+  .status.bad {
     color: var(--danger);
   }
   .line {

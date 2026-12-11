@@ -7,7 +7,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, admin, auth, backup, calibration, config, current_version, db, importer, live, onboarding, printing, push, requirements_ok, samples, spools, stats, summary, timelapse, tokens, detect, userprofiles, wishes
+from . import __version__, admin, auth, backup, calibration, config, current_version, db, dispatch, importer, live, onboarding, orders, printing, push, requirements_ok, samples, spools, stats, summary, timelapse, tokens, detect, troubleshoot, userprofiles, wishes
 from .cameras import relay
 from .engine import device, slicer
 from .printers import api as printers_api
@@ -28,6 +28,7 @@ async def lifespan(app: FastAPI):
     if not app.state.testing:
         scheduler.start()
         await manager.start()
+        dispatch.kick()   # orders that waited while the server was down
         cleaner = asyncio.create_task(printing.cleanup_loop())
         spool_sync = asyncio.create_task(spools.sync_loop())
         detector = asyncio.create_task(detect.loop())
@@ -86,7 +87,7 @@ REQUESTER_ALLOWED: tuple[tuple[str, str], ...] = (
     ("PATCH", "/api/files/"),
     ("DELETE", "/api/files/"),
 )
-REQUESTER_BLOCKED_BELOW = ("/prints",)   # sub paths that stay closed inside an allowed prefix
+REQUESTER_BLOCKED_BELOW = ("/prints", "/prefs", "/prefs/next")   # sub paths closed inside an allowed prefix
 
 
 def requester_allowed(method: str, path: str) -> bool:
@@ -147,6 +148,8 @@ app.include_router(onboarding.router)
 app.include_router(wishes.router)
 app.include_router(wishes.catalog_router)
 app.include_router(calibration.router)
+app.include_router(orders.router)
+app.include_router(troubleshoot.router)
 manager.listeners.append(push.on_printer_change)
 
 

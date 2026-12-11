@@ -174,6 +174,7 @@ class PrinterPatch(BaseModel):
     model: str | None = Field(default=None, max_length=300)   # e.g. another nozzle size
     nozzle_type: str | None = None   # brass / stainless_steel / hardened_steel, "" = as reported / profile
     power_w: int | None = Field(default=None, ge=0, le=3000)   # power while printing, 0 = model default
+    auto_start: bool | None = None   # queue across printers: start the next fitting order once the plate is clear
 
 
 @router.patch("/printers/{printer_id}")
@@ -214,6 +215,13 @@ async def patch_printer(printer_id: int, body: PrinterPatch, user: dict = Depend
             settings["power_w"] = body.power_w
         else:
             settings.pop("power_w", None)
+    if body.auto_start is not None and body.auto_start != bool(settings.get("auto_start")):
+        if user["role"] != "admin":
+            raise HTTPException(403, {"code": "admin_only"})
+        if body.auto_start:
+            settings["auto_start"] = True
+        else:
+            settings.pop("auto_start", None)
     if body.plate is not None:
         if body.plate not in catalog.model(model_id)["plates"]:
             raise HTTPException(400, {"code": "plate_unknown"})
@@ -229,6 +237,9 @@ async def patch_printer(printer_id: int, body: PrinterPatch, user: dict = Depend
         if body.name is not None:
             manager.rows[printer_id]["name"] = body.name
         await manager._send(printer_id)
+    if body.auto_start:
+        from .. import dispatch
+        dispatch.kick()
     return manager.public(printer_id)
 
 
@@ -414,6 +425,8 @@ async def plate_cleared(printer_id: int, user: dict = Depends(current_user), con
         conn.execute("UPDATE printers SET settings = ? WHERE id = ?", (json.dumps(settings), printer_id))
     manager.update_settings(printer_id, settings)
     await manager._send(printer_id)
+    from .. import dispatch
+    dispatch.kick()   # an order may wait for this plate (queue across printers)
     return manager.public(printer_id)
 
 

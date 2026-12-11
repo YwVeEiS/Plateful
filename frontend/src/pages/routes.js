@@ -28,6 +28,7 @@ import About from './more/About.svelte';
 import Onboarding from '../components/onboarding/Onboarding.svelte';
 import Gallery from './Gallery.svelte';
 import Wishes from './Wishes.svelte';
+import Queue from './Queue.svelte';
 
 /** Groups on the More page, in this order (header: locale key, none = without header). */
 export const moreGroups = [
@@ -44,6 +45,7 @@ export const routes = [
   { path: '/search', component: Search, key: (p, q) => `${q.q}|${q.order}`, requester: true },
   { path: '/library', component: Library, requester: true },
   { path: '/wishes', component: Wishes, requester: true },
+  { path: '/queue', component: Queue, key: (p, q) => q.start || '', more: { group: 'workshop', order: 15, icon: 'layers', tint: '#5856d6', label: 'more.queue' } },
   { path: '/more', component: More, requester: true },
   { path: '/setup', component: Onboarding, role: 'admin', more: { group: 'admin', order: 5, icon: 'sparkles', tint: '#ff2d55', label: 'more.onboarding' } },
   { path: '/more/account', component: Account, requester: true },

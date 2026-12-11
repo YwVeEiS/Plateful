@@ -40,6 +40,8 @@
     upsertJob,
   } from '../lib/printers.svelte.js';
   import SlotFilament from '../components/SlotFilament.svelte';
+  import PoolTarget from '../components/PoolTarget.svelte';
+  import NextHint from '../components/troubleshoot/NextHint.svelte';
   import { deviceSlicer } from '../lib/nativeapp.js';
   import { sliceOnDevice } from '../lib/device.js';
 
@@ -320,6 +322,51 @@
   // approved wish (family mode, #/print/<id>?wish=<wish>): the job created here is linked to the wish
   const wishId = Number(route.query.wish) || null;
 
+  // "Next free printer" (queue across printers, #/print/<id>?pool=1): the preview stays on the chosen printer,
+  // "Queue" hands the print to the next free printer that fits (PoolTarget: wished colours, colour mode)
+  let pool = $state(route.query.pool === '1');
+  let poolTarget = $state();
+  let enqueuing = $state(false);
+  async function enqueue() {
+    if (!canSlice || enqueuing) return;
+    enqueuing = true;
+    try {
+      const paintData = await packPaint();
+      const partsData = partsKey ? await viewer?.act('partsPayload') : null;
+      const base = baseFil && Number(baseFil.slice(1)) <= validMixes.length ? baseFil : null;
+      const b = viewer?.act('bounds');
+      const r = await post('/orders', {
+        file_id: fileId,
+        plate,
+        plates: edit || paintData || partsData || base ? [] : morePlates,
+        use_creator: creatorPossible && useCreator,
+        basic,
+        advanced: advancedOn ? advanced : {},
+        process_profile: processProfileId,
+        filament_profiles: filProfileIds,
+        thumbnail: snapshotWanted() ? viewer?.snapshot(300) : null,
+        edit: edit ?? (paintData || partsData || base || file.ext !== '.3mf' ? viewer?.currentEdit() : null),
+        extra_edits: edit ? extraEdits : [],
+        paint: paintData,
+        parts: partsData,
+        mixes: validMixes,
+        base_filament: base,
+        options: sendOpts(),
+        bounds: b && !b.isEmpty?.() ? [b.min.x, b.min.y, b.max.x, b.max.y, b.max.z - b.min.z] : null,
+        bed: [bed, bed],
+        wish_id: wishId,
+        ...poolTarget.payload(),
+      });
+      const n = r.orders.length;
+      toast(n > 1 ? t('pool.enqueued_n', { n }) : t('pool.enqueued'));
+      go('/queue');
+    } catch (e) {
+      toast(errorText(e), { kind: 'error', ms: 4500 });
+    } finally {
+      enqueuing = false;
+    }
+  }
+
   // "Print again" from the library (#/print/<id>?from=<slice>): take the settings of that slice
   const fromSlice = Number(route.query.from) || null;
   let prefill = $state(fromSlice ? 'pending' : null); // pending | ready | null
@@ -374,6 +421,23 @@
     }
     toast(t(p.edit || p.painted ? 'library.again_lost' : 'library.again_hint'), { ms: 3500 });
   });
+
+  // "Something went wrong" help: its suggestion for the next print of this model, can be undone
+  let beforeNext = null;
+  function takeNext(n) {
+    beforeNext = { basic: { ...basic }, advanced: { ...advanced }, advancedOn, manual: { ...manual } };
+    basic = { ...basic, ...n.basic };
+    for (const k of Object.keys(n.basic || {})) if (k in manual) manual[k] = true;
+    if (Object.keys(n.advanced || {}).length) {
+      advanced = { ...advanced, ...n.advanced };
+      advancedOn = true;
+    }
+  }
+  function undoNext() {
+    if (!beforeNext) return;
+    ({ basic, advanced, advancedOn, manual } = beforeNext);
+    beforeNext = null;
+  }
 
   // preselect a printer: the last used one, otherwise a free one, otherwise the first
   $effect(() => {
@@ -1066,12 +1130,16 @@
             <Row onclick={() => (printerPick = true)} chevron>
               <span class="jrow">
                 <span class="jk">{t('print.printer')}</span>
+                {#if pool}
+                  <span class="jv pool"><span>{t('pool.next_free')}</span><small>{printer ? t('pool.preview_on', { name: printer.name }) : ''}</small></span>
+                {:else}
                 <span class="jv">{printer?.name ?? '–'}<small class:bad={printerOffline}>{printer ? t(`printers.status.${printer.state?.status ?? 'offline'}`) : ''}</small></span>
+                {/if}
               </span>
             </Row>
           {/if}
           {#if printer}
-            {#each shownIdx as i (i)}
+            {#each pool ? [] : shownIdx as i (i)}
               {@const f = filaments[i]}
               {@const tl = toolFor(i)}
               <Row onclick={() => (picking = i)} disabled={!tools.length && !unknownTools.length && !ownFilaments.length && !sysProfiles.filaments.length} chevron>
@@ -1106,9 +1174,14 @@
           {/if}
         </List>
 
+        {#if pool && printer}
+          <PoolTarget bind:this={poolTarget} printers={store.printers} {filaments} shown={shownIdx} {mapping} {tools} />
+        {/if}
+
         {#if printer}
           <List header={t('print.settings')} footer={creatorPossible && useCreator ? t(creatorForeign ? 'print.creator_foreign' : 'print.creator_text', { name: analysis.process_name || analysis.creator_printer || '3MF', printer: analysis.creator_printer || '' }) : ''}>
             <div class="pad stack">
+              <NextHint {fileId} ready={!!file && !prefill} onapply={takeNext} onundo={undoNext} />
               {#if creatorPossible}
                 <label>{t('print.creator_title')}<Segmented options={creatorOpts} bind:value={useCreator} label={t('print.creator_title')} /></label>
               {/if}
@@ -1202,6 +1275,8 @@
           <span class="bad"><Icon name="warning" size={16} stroke={2} />{sliceErrorText()}</span>
         {:else if held}
           <span class="warn"><Icon name="warning" size={16} stroke={2} />{t('print.held', { reason: heldText(held) })}</span>
+        {:else if pool && !(result && !stale)}
+          <span>{t('pool.ready_text')}</span>
         {:else if printerOffline}
           <span>{t('print.offline')}</span>
         {:else if result && !stale}
@@ -1212,10 +1287,17 @@
           <span>{t(primary === 'queue' ? 'print.ready_queue' : 'print.ready')}</span>
         {/if}
       </p>
-      <div class="go-row" class:two={chaining}>
+      <div class="go-row" class:two={chaining || pool}>
         {#if chaining}
           <Button kind="secondary" onclick={cancelChain}>{t('common.cancel')}</Button>
           <Button full disabled>{t(`print.chain_btn_${chain.action}`)}</Button>
+        {:else if pool}
+          <Button kind="secondary" disabled={!(result && !stale) && (!canSlice || slicing)} busy={slicing && afterSlice === 'preview'} onclick={preview}>
+            <Icon name="eye" size={18} stroke={2} />{t('print.preview')}
+          </Button>
+          <Button full disabled={!canSlice || enqueuing} busy={enqueuing} onclick={enqueue}>
+            <Icon name="layers" size={18} stroke={2.2} />{t('pool.enqueue')}
+          </Button>
         {:else}
           <Button kind="secondary" disabled={!(result && !stale) && (!canSlice || slicing)} busy={slicing && afterSlice === 'preview'} onclick={preview}>
             <Icon name="eye" size={18} stroke={2} />{t('print.preview')}
@@ -1233,15 +1315,28 @@
 </Page>
 
 <Sheet open={printerPick} title={t('print.printer')} onclose={() => (printerPick = false)}>
+  {#if store.printers.length > 1}
+    <List>
+      <Row onclick={() => { pool = true; printerPick = false; }}>
+        <span class="prow">
+          <span class="pname">{t('pool.next_free')}</span>
+          <span class="psub">{t('pool.next_free_sub')}</span>
+        </span>
+        {#snippet trailing()}
+          {#if pool}<Icon name="check" size={20} stroke={2.4} class="tick" />{/if}
+        {/snippet}
+      </Row>
+    </List>
+  {/if}
   <List>
     {#each store.printers as p (p.id)}
-      <Row onclick={() => { choosePrinter(p.id); printerPick = false; }}>
+      <Row onclick={() => { choosePrinter(p.id); pool = false; printerPick = false; }}>
         <span class="prow">
           <span class="pname">{p.name}</span>
           <span class="psub">{modelLabel(p.model)} · {t(`printers.status.${p.state?.status ?? 'offline'}`)}</span>
         </span>
         {#snippet trailing()}
-          {#if p.id === printerId}<Icon name="check" size={20} stroke={2.4} class="tick" />{/if}
+          {#if p.id === printerId && !pool}<Icon name="check" size={20} stroke={2.4} class="tick" />{/if}
         {/snippet}
       </Row>
     {/each}
@@ -1800,6 +1895,17 @@
   .jv small {
     font-size: 13px;
     color: var(--text-2);
+  }
+  .jv.pool {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0;
+  }
+  .jv.pool > * {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .jv small.bad {
     color: var(--danger);

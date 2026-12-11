@@ -74,7 +74,7 @@ const historyItem = (id, status) => ({
   id, name: LONG, status, printer_id: 1, printer: SHORT_LONG, user: SHORT_LONG, started_at: now, finished_at: now,
   seconds: 3600, planned_seconds: 3600, file_id: 1, slice_id: id, grams: 12.3, cost: 0.25, energy_kwh: 0.12, energy_cost: 0.04, cost_total: 0.29, power_w: 120, estimated: false,
   filaments: [{ material: 'PLA', color: '#FF3B30', grams: 12.3, cost: 0.25, spool_id: 1 }],
-  error: status === 'failed' ? { code: LONG } : null, thumbnail: null,
+  error: status === 'failed' ? { code: LONG } : null, thumbnail: null, rating: status === 'done' ? 'bad' : null,
 });
 
 const spool = (id) => ({
@@ -128,7 +128,25 @@ const wish = (id, status) => ({
   progress: status === 'printing' ? 0.42 : null, job_id: null, order_id: null,
 });
 
+// queue across printers: one order per status, long names, many colours
+const order = (id, status, extra = {}) => ({
+  id, user_id: 1, file_id: 1, name: LONG, status, printer_id: ['waiting'].includes(status) ? null : 1, slice_id: null,
+  job_id: null, position: id, reason: null, color_mode: 'similar', allowed: [], skipped: [], plate: 1,
+  wants: Array.from({ length: 6 }, (_, i) => ({ type: `${LONG.slice(0, 16)}${i}`, color: ['#FF3B30', '#34C759', '#007AFF'][i % 3] })),
+  created_at: now, updated_at: now, ...extra,
+});
+
 const answers = {
+  '/orders': {
+    orders: [
+      order(1, 'waiting', { fits: [1, 2, 3], missing: null }),
+      order(2, 'waiting', { fits: [], missing: { type: LONG.slice(0, 20), color: '#FF3B30' }, why: ['filament_missing'] }),
+      order(3, 'waiting', { fits: [], missing: null, why: ['bed_small', 'nozzle_soft', 'skipped'] }),
+      order(4, 'slicing'), order(5, 'ready'), order(6, 'ready', { reason: 'nozzle_too_soft' }), order(7, 'printing'),
+      order(8, 'failed', { reason: LONG }), order(9, 'done'), order(10, 'cancelled'),
+    ],
+  },
+  '/orders/summary': { waiting: 3, ready: 2 },
   '/auth/state': { setup_needed: false, user, app, version: 'test', local: false },
   '/wishes': { wishes: [wish(1, 'open'), wish(2, 'printing'), wish(3, 'approved'), wish(4, 'declined'), wish(5, 'done')] },
   '/wishes/summary': { open: 12, requesters: 1, total: 5 },
@@ -246,8 +264,35 @@ export function onboardingPost(path) {
 }
 
 /** Answer for a path (unknown paths get an empty object and are noted in `missing`). */
+// "print failed" help: suggestions for every problem (long names), the hint on the print page
+const sug = (problem, field, before, after, unit, scope = 'model') => ({
+  id: `${problem}.x`, problem, scope, field, before, after, unit, text_key: 'why_brim', params: {},
+  change: { advanced: { [field]: after } },
+});
+export const troubleFeedback = {
+  id: 1, job_id: 1, rating: 'bad', applied: [], profile_id: null, created_at: now,
+  problems: [{ id: 'stringing', detail: 'between' }, { id: 'warping', detail: null }, { id: 'layer_shift', detail: null }],
+  suggestions: [
+    sug('stringing', 'filament_retraction_length', 0.8, 1.2, 'mm', 'material'),
+    { id: 'stringing.tip.dry', problem: 'stringing', scope: 'tip', text_key: 'tip_dry' },
+    { ...sug('warping', 'adhesion', 'auto', 'on', null), change: { basic: { adhesion: 'on' } } },
+    { id: 'warping.tip.enclosure', problem: 'warping', scope: 'tip', text_key: 'tip_enclosure' },
+    { id: 'warping.tip.clean_plate', problem: 'warping', scope: 'tip', text_key: 'tip_clean_plate' },
+    { id: 'layer_shift.tip.belts', problem: 'layer_shift', scope: 'tip', text_key: 'tip_belts' },
+    { id: 'layer_shift.tip.collision', problem: 'layer_shift', scope: 'tip', text_key: 'tip_collision' },
+  ],
+  context: { material: 'ABS', enclosed: false, extruder: 'direct', printer_id: 1, tool: 0, file_id: 1 },
+  profile_offer: { printer_id: 1, tool: 0, slot: 'T1', profile: LONG, own: false },
+};
+
 export function answer(path, missing) {
   if (path in answers) return answers[path];
+  if (/^\/jobs\/\d+\/feedback$/.test(path)) return { feedback: null };
+  if (/^\/files\/\d+\/prefs$/.test(path)) {
+    return { next: { basic: { adhesion: 'on' }, advanced: { filament_retraction_length: 1.2 }, source: 'feedback:1', at: now, job_id: 1,
+      items: [{ id: 'a', problem: 'warping', field: 'adhesion', before: 'auto', after: 'on', unit: null },
+        { id: 'b', problem: 'stringing', field: 'filament_retraction_length', before: 0.8, after: 1.2, unit: 'mm' }] } };
+  }
   if (/^\/slices\/\d+\/cost$/.test(path)) return { cost: 0.25, currency: 'EUR', energy_kwh: 0.12, energy_cost: 0.04, cost_total: 0.29, power_w: 120, short: [] };
   if (/^\/printers\/\d+\/system-profiles$/.test(path)) return { processes: [], filaments: [{ name: LONG, material: 'PLA' }] };
   if (/^\/files\/\d+\/prints$/.test(path)) {
