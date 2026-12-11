@@ -17,6 +17,7 @@
   import DetectSettings from '../components/DetectSettings.svelte';
   import DetectAlert from '../components/DetectAlert.svelte';
   import RepeatPrint from '../components/RepeatPrint.svelte';
+  import RateCard from '../components/troubleshoot/RateCard.svelte';
   import { t, errorText, formatDate } from '../lib/i18n.svelte.js';
   import { get, post, put } from '../lib/api.js';
   import { spoolStore, loadSpools, spoolById, spoolTitle, grams } from '../lib/spools.svelte.js';
@@ -40,6 +41,13 @@
   const history = $derived(
     store.jobs.filter((j) => j.printer_id === printerId && ['done', 'failed', 'cancelled'].includes(j.status)).slice(0, 10),
   );
+
+  // last print, if it ran and ended in the last 7 days: "How did it turn out?" / "Something went wrong?"
+  const rateJob = $derived.by(() => {
+    const j = history[0];
+    const end = Date.parse((j?.finished_at || '').replace(' ', 'T') + (j?.finished_at?.includes('T') ? '' : 'Z'));
+    return j?.started_at && Date.now() - end < 7 * 864e5 ? j : null;
+  });
 
   let cam = $state(null);
   let showLapses = $state(false);
@@ -386,6 +394,8 @@
         {#if printer.cameras?.length}
           <DetectSettings {printerId} />
         {/if}
+
+        <RateCard job={busy ? null : rateJob} />
 
         {#if history.length}
           <List header={t('detail.history')}>

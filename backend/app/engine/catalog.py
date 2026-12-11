@@ -302,6 +302,10 @@ ADVANCED: list[dict] = [
      "scope": "filament"},
     {"key": "fan_max_speed", "group": "filament", "type": "int", "min": 0, "max": 100, "step": 5, "unit": "%",
      "scope": "filament"},
+    {"key": "filament_flow_ratio", "group": "filament", "type": "float", "min": 0.5, "max": 1.5, "step": 0.01,
+     "scope": "filament"},
+    {"key": "filament_retraction_length", "group": "filament", "type": "float", "min": 0, "max": 10, "step": 0.1,
+     "unit": "mm", "scope": "filament"},
     # Sonstiges
     {"key": "enable_prime_tower", "group": "other", "type": "bool"},
     {"key": "enable_arc_fitting", "group": "other", "type": "bool"},

@@ -2,7 +2,7 @@
 // no spaces) every page and the main sheets must fit, document.scrollWidth <= clientWidth.
 // Bars that scroll on purpose (plate bar) scroll inside themselves, not the page.
 import { test, expect } from '@playwright/test';
-import { answer, cubeStl, onboarding, onboardingPost, requesterState } from './fixtures/api.js';
+import { answer, cubeStl, onboarding, onboardingPost, requesterState, troubleFeedback } from './fixtures/api.js';
 
 const WIDTHS = [
   { width: 320, height: 640 },
@@ -245,6 +245,34 @@ for (const size of WIDTHS) {
       await page.locator('dialog[open] .item').first().waitFor();
       await page.waitForTimeout(400);
       await expectFits(page, 'model history');
+      expect(errors, 'JS errors').toEqual([]);
+    });
+
+    test('print failed help: pictures, question, suggestion, hint on the print page', async ({ page }) => {
+      const errors = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      await mockApi(page);
+      await page.route(/\/api\/jobs\/\d+\/feedback$/, (route) =>
+        route.request().method() === 'POST' ? route.fulfill({ json: { feedback: troubleFeedback } }) : route.fulfill({ json: { feedback: null } }));
+      await page.goto('/#/more/stats');
+      await expect(page.locator('.badge.bad').first()).toBeAttached();
+      await page.locator('button.trouble').first().click();
+      await page.locator('dialog[open] .grid img').first().waitFor();
+      await page.waitForTimeout(400);
+      await expectFits(page, 'trouble pictures');
+      for (const n of ['Fäden', 'Ecken heben sich', 'Schichten verschoben']) await page.locator(`dialog[open] .card:has-text("${n}")`).click();
+      await page.locator('dialog[open] button:has-text("Weiter")').click();
+      await page.locator('dialog[open] .answer').first().click();
+      await expectFits(page, 'trouble question');
+      await page.locator('dialog[open] button:has-text("Weiter")').click();
+      await page.locator('dialog[open] .sug').nth(2).waitFor();
+      await page.waitForTimeout(300);
+      await expect(page.locator('dialog[open] .change strong').first()).toContainText('0,8 mm → 1,2 mm');
+      await expectFits(page, 'trouble suggestion');
+      await page.goto('/#/print/1');
+      await page.locator('.next').waitFor();
+      await expect(page.locator('.next')).toContainText('Rand (Brim): Automatisch → An');
+      await expectFits(page, 'trouble hint');
       expect(errors, 'JS errors').toEqual([]);
     });
 

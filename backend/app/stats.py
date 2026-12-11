@@ -2,7 +2,8 @@
 
 Based on the jobs (`jobs`) and the usage per tool (`spool_usage`, see spools.py).
 For older jobs without usage rows the statistics use the grams from the slicer and the
-default price. Only what was really printed counts (`started_at` set).
+default price. Only what was really printed counts (`started_at` set). Success rate = finished prints that were
+not rated "went wrong" (troubleshoot.py) / finished and failed prints.
 
 Electricity is estimated for display and not stored: kWh = power of the printer (`settings.power_w`, otherwise
 the default of its model, see catalog.POWER_W) × print time. Changing price or watts changes old values too.
@@ -106,7 +107,7 @@ def energy(watts: float, seconds: float | None, per_kwh: float) -> tuple[float, 
     return kwh, kwh * (per_kwh or 0)
 
 
-def _public(j: dict, usage: list[dict], watts: float = 0, per_kwh: float = 0) -> dict:
+def _public(j: dict, usage: list[dict], watts: float = 0, per_kwh: float = 0, rating: str | None = None) -> dict:
     thumb = None
     if (thumbs_dir() / f"{j['id']}.png").exists():
         thumb = f"/api/history/{j['id']}/thumb.png"
@@ -133,22 +134,27 @@ def _public(j: dict, usage: list[dict], watts: float = 0, per_kwh: float = 0) ->
                        "spool_id": u["spool_id"]} for u in usage],
         "error": json.loads(j["error"]) if j["error"] else None,
         "thumbnail": thumb,
+        "rating": rating,   # 'good' / 'bad' from the "print failed" help, None = not rated
     }
 
 
 def _collect(conn, where: str, args: list, limit: int | None = None) -> list[dict]:
+    from .troubleshoot import ratings
+
     settings = get_app_settings(conn)
     per_kg = settings.get("price_per_kg") or 0
     per_kwh = settings.get("price_per_kwh") or 0
     jobs = _job_rows(conn, where, args, limit)
     usage = _usage(conn, [j["id"] for j in jobs])
+    rated = ratings(conn, [j["id"] for j in jobs])
     watts: dict = {}
     out = []
     for j in jobs:
         key = (j["printer_model"], j["printer_settings"])
         if key not in watts:
             watts[key] = power_w(*key)
-        out.append(_public(j, usage.get(j["id"]) or _fallback_usage(j, per_kg), watts[key], per_kwh))
+        out.append(_public(j, usage.get(j["id"]) or _fallback_usage(j, per_kg), watts[key], per_kwh,
+                           rated.get(j["id"])))
     return out
 
 
@@ -188,7 +194,7 @@ def stats(days: int = 30, printer_id: int | None = None, user: dict = Depends(cu
         where += " AND j.printer_id = ?"
         args.append(printer_id)
     items = _collect(conn, where, args)
-    totals = {"prints": len(items), "done": 0, "failed": 0, "cancelled": 0, "seconds": 0, "grams": 0.0,
+    totals = {"prints": len(items), "done": 0, "failed": 0, "cancelled": 0, "bad": 0, "seconds": 0, "grams": 0.0,
               "cost": 0.0, "energy_kwh": 0.0, "energy_cost": 0.0, "cost_total": 0.0}
     printers: dict[int, dict] = {}
     materials: dict[str, dict] = {}
@@ -196,17 +202,20 @@ def stats(days: int = 30, printer_id: int | None = None, user: dict = Depends(cu
     top: dict[str, dict] = {}
     for it in items:
         totals[it["status"]] += 1
+        bad = it["status"] == "done" and it["rating"] == "bad"   # finished, but rated "went wrong"
+        totals["bad"] += bad
         totals["seconds"] += it["seconds"] or 0
         totals["grams"] += it["grams"]
         totals["cost"] += it["cost"]
         p = printers.setdefault(it["printer_id"], {"printer_id": it["printer_id"], "name": it["printer"],
-                                                   "prints": 0, "done": 0, "failed": 0, "seconds": 0,
+                                                   "prints": 0, "done": 0, "failed": 0, "bad": 0, "seconds": 0,
                                                    "grams": 0.0, "cost": 0.0, "energy_kwh": 0.0,
                                                    "energy_cost": 0.0, "cost_total": 0.0,
                                                    "power_w": it["power_w"]})
         p["prints"] += 1
         p["done"] += it["status"] == "done"
         p["failed"] += it["status"] == "failed"
+        p["bad"] += bad
         p["seconds"] += it["seconds"] or 0
         p["grams"] += it["grams"]
         p["cost"] += it["cost"]
@@ -241,7 +250,7 @@ def stats(days: int = 30, printer_id: int | None = None, user: dict = Depends(cu
         d["cost_total"] = d["cost"] + d["energy_cost"]
     for p in printers.values():
         p_ended = p["done"] + p["failed"]
-        p["success_rate"] = round(p["done"] / p_ended, 3) if p_ended else None
+        p["success_rate"] = round((p["done"] - p["bad"]) / p_ended, 3) if p_ended else None
         p["cost_avg"] = p["cost_total"] / p["prints"] if p["prints"] else None
 
     ended = totals["done"] + totals["failed"]
@@ -252,7 +261,7 @@ def stats(days: int = 30, printer_id: int | None = None, user: dict = Depends(cu
     return {
         "days": days, "currency": get_app_settings(conn).get("currency") or "EUR",
         "price_per_kwh": per_kwh,
-        "totals": rnd(totals) | {"success_rate": round(totals["done"] / ended, 3) if ended else None},
+        "totals": rnd(totals) | {"success_rate": round((totals["done"] - totals["bad"]) / ended, 3) if ended else None},
         "printers": [rnd(p) for p in sorted(printers.values(), key=lambda p: -p["prints"])],
         "materials": [rnd(m) for m in mats],
         "months": [rnd(m) for m in sorted(months.values(), key=lambda m: m["month"])],
