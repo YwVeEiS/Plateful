@@ -19,7 +19,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from .. import config
-from . import catalog, files3d, gcode, nozzle, scene, sinking
+from . import calib, catalog, files3d, gcode, nozzle, scene, sinking
 from .profiles import Library, ProfileError
 
 log = logging.getLogger("plateful.slicer")
@@ -79,6 +79,7 @@ class SliceJob:
     base_extruder: int | None = None  # whole model in this filament (also a mix), only with edit
     process_name: str | None = None  # Orca process profile picked by the user instead of the quality
     nozzle_type: str | None = None  # brass / stainless_steel / hardened_steel (engine/nozzle.py), None = profile
+    calib: dict | None = None       # calibration test (engine/calib.py apply): {"kind", "params"}
 
 
 _HEX = re.compile(r"#[0-9A-Fa-f]{6}")
@@ -299,6 +300,8 @@ def build_command(job: SliceJob) -> list[str]:
             cols = [c if _HEX.fullmatch(c or "") else (fd.get("filament_colour") or ["#FFFFFF"])[0]
                     for c, fd in zip(job.colors + [""] * len(fils), fils)]
             process["filament_colour"] = cols
+        if job.calib:
+            calib.apply(job.calib, inp, process, fils, machine)
         if m.get("generic"):
             _pin_compatible(machine, [process, *fils])
         process_p = _write_json(w / "process.json", process)

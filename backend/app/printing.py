@@ -154,7 +154,7 @@ SELECT f.*,
     (SELECT s.id FROM slices s WHERE s.file_id = f.id AND s.status = 'done' ORDER BY s.id DESC LIMIT 1)
   ) AS again_slice
 FROM files f
-WHERE f.user_id = ? AND f.deleted_at IS NULL
+WHERE f.user_id = ? AND f.deleted_at IS NULL AND f.kind = 'model'
 """
 _LIBRARY_SORT = {
     "recent": "MAX(COALESCE(last_printed, ''), f.created_at) DESC, f.id DESC",
@@ -479,6 +479,14 @@ async def create_slice(body: SliceIn, user: dict = Depends(current_user), conn: 
     prow = load_row(conn, body.printer_id)
     if not prow:
         raise HTTPException(404, {"code": "printer_not_found"})
+    test = None
+    if f.get("kind") == "calibration":
+        # calibration plate (calibration.py): its slot, its settings, nothing else
+        from . import calibration
+        test = calibration.for_slice(conn, f, prow["id"])
+        body = body.model_copy(update={"mapping": [test["tool"]], "edit": None, "extra_edits": [], "paint": None,
+                                       "parts": None, "mixes": [], "base_filament": None, "extra_plates": [],
+                                       "use_creator": False, "filament_profiles": [], "filament_names": []})
     model_id = prow["model"]
     m = catalog.model(model_id)
     analysis = json.loads(f["analysis"] or "{}")
@@ -583,6 +591,8 @@ async def create_slice(body: SliceIn, user: dict = Depends(current_user), conn: 
         params["mixes"] = body.mixes
     if base_ext:
         params["base_filament"] = str(body.base_filament)
+    if test:
+        params["calibration"] = test["id"]
     if parts:
         params["parts"] = {str(k): {"parts": [{"kind": p["kind"], "name": p["name"]} for p in v["parts"]],
                                     "ranges": len(v["ranges"])} for k, v in parts.items()}
@@ -601,6 +611,8 @@ async def create_slice(body: SliceIn, user: dict = Depends(current_user), conn: 
         cur = conn.execute("INSERT INTO slices(file_id, user_id, printer_id, model, params) VALUES (?,?,?,?,?)",
                            (f["id"], user["id"], prow["id"], model_id, json.dumps(params)))
         sid = cur.lastrowid
+        if test:
+            calibration.slice_started(conn, test["id"], sid)
         # further plates: entries of their own, sliced in the same Orca run
         extras: list[tuple[int, int]] = []
         if f["ext"] == ".3mf" and not edit:
@@ -635,7 +647,8 @@ async def create_slice(body: SliceIn, user: dict = Depends(current_user), conn: 
                           thumbnail=_decode_png(body.thumbnail), edit=edit, paint=paint, parts=parts, mixes=mix_defs, base_extruder=base_ext,
                           colors=filament_colors(tools, mapping, wanted),
                           process_profile=own_process, filament_data=own_fils, process_name=process_name,
-                          nozzle_type=nozzle.effective_type(prow["settings"], a.state if a else None))
+                          nozzle_type=nozzle.effective_type(prow["settings"], a.state if a else None),
+                          calib=test["calib"] if test else None)
     if edit:
         job.plate = 1  # edited projects only have one plate left
     more_jobs = [(i, dataclasses.replace(job, workdir=config.SLICES_DIR / str(i), edit=e)) for i, e in more]
@@ -680,6 +693,9 @@ async def _run_slice(sid: int, job: slicer.SliceJob, extras: list[tuple[int, int
             for i in [sid, *(e for e, _ in extras)]:
                 await _set_slice(i, status=s)
         res = await slicer.run(job, on_state, runner)
+        if job.calib:  # calibration test: its commands per layer into the G-code
+            from . import calibration
+            await asyncio.to_thread(calibration.postprocess, job, res)
         await _set_slice(sid, status="done", result=json.dumps(res), finished_at=_now())
         for eid, plate in extras:
             try:
