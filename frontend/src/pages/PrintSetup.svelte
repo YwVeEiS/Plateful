@@ -41,6 +41,7 @@
   } from '../lib/printers.svelte.js';
   import SlotFilament from '../components/SlotFilament.svelte';
   import PoolTarget from '../components/PoolTarget.svelte';
+  import NextHint from '../components/troubleshoot/NextHint.svelte';
   import { deviceSlicer } from '../lib/nativeapp.js';
   import { sliceOnDevice } from '../lib/device.js';
 
@@ -420,6 +421,23 @@
     }
     toast(t(p.edit || p.painted ? 'library.again_lost' : 'library.again_hint'), { ms: 3500 });
   });
+
+  // "Something went wrong" help: its suggestion for the next print of this model, can be undone
+  let beforeNext = null;
+  function takeNext(n) {
+    beforeNext = { basic: { ...basic }, advanced: { ...advanced }, advancedOn, manual: { ...manual } };
+    basic = { ...basic, ...n.basic };
+    for (const k of Object.keys(n.basic || {})) if (k in manual) manual[k] = true;
+    if (Object.keys(n.advanced || {}).length) {
+      advanced = { ...advanced, ...n.advanced };
+      advancedOn = true;
+    }
+  }
+  function undoNext() {
+    if (!beforeNext) return;
+    ({ basic, advanced, advancedOn, manual } = beforeNext);
+    beforeNext = null;
+  }
 
   // preselect a printer: the last used one, otherwise a free one, otherwise the first
   $effect(() => {
@@ -1163,6 +1181,7 @@
         {#if printer}
           <List header={t('print.settings')} footer={creatorPossible && useCreator ? t(creatorForeign ? 'print.creator_foreign' : 'print.creator_text', { name: analysis.process_name || analysis.creator_printer || '3MF', printer: analysis.creator_printer || '' }) : ''}>
             <div class="pad stack">
+              <NextHint {fileId} ready={!!file && !prefill} onapply={takeNext} onundo={undoNext} />
               {#if creatorPossible}
                 <label>{t('print.creator_title')}<Segmented options={creatorOpts} bind:value={useCreator} label={t('print.creator_title')} /></label>
               {/if}

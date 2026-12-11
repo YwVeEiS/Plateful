@@ -78,7 +78,9 @@ def values_of(flat: dict, keys) -> dict:
 
 
 def _calibrated_ids(conn) -> set[int]:
-    return {r[0] for r in conn.execute("SELECT DISTINCT profile_id FROM calibrations WHERE profile_id IS NOT NULL")}
+    """Own profiles made here (calibration or "print failed" help): these are updated instead of copied."""
+    return {r[0] for r in conn.execute("SELECT profile_id FROM calibrations WHERE profile_id IS NOT NULL "
+                                       "UNION SELECT profile_id FROM print_feedback WHERE profile_id IS NOT NULL")}
 
 
 def _unique_name(conn, name: str, user_id: int) -> str:
