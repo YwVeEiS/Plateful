@@ -2,9 +2,10 @@
   // 3D preview of a model on the build plate (Three.js, loaded only when needed).
   // Rotate with finger/mouse, zoom with two fingers/wheel. snapshot() returns a preview image for the printer.
   import { onMount } from 'svelte';
-  import { t } from '../lib/i18n.svelte.js';
+  import { t, i18n } from '../lib/i18n.svelte.js';
   import { bedFront } from '../lib/bedFront.js';
   import QuickEdit from './QuickEdit.svelte';
+  import { toast } from '../lib/ui.svelte.js';
 
   // sceneUrl: objects of the plate (GET /api/files/{id}/scene); editing: edit in 3D (lib/editor.js),
   // edit: edit restored when loading; onedit({edit, outside, info}) reports changes.
@@ -126,42 +127,50 @@
     return { supports, adhesion, overhang, footprint, height, regions };
   }
 
-  /** Best orientation (STL/OBJ with one object): turn it onto the face with the fewest overhangs.
-   *  Returns {overhang, before} when it turned, otherwise null. */
-  export async function orientBest() {
-    const objs = api?.editor?.objects() ?? [];
-    if (objs.length !== 1) return null;
+  /** Automatic orientation (Feature 7, lib/orient.js in a worker): lay each object on its own so it needs as
+   *  little support as possible and stands safely. all: every object (opening a file), otherwise the chosen
+   *  one or all. strict: only when clearly better (opening a file). One undo step.
+   *  Returns {turned, overhang, before, steadier} (overhang in mm² of the objects worked on), null without objects. */
+  export async function orientBest({ all = true, strict = true } = {}) {
+    const ed = api?.editor;
+    if (!ed) return null;
+    const idx = all ? ed.objects().map((_, i) => i) : ed.targetIndices();
+    if (!idx.length) return null;
     const THREE = await import('three');
     const { trianglesOf } = await import('../lib/cut.js');
-    const { bestOrientation } = await import('../lib/detect.js');
-    const { toM12 } = await import('../lib/editor.js');
+    const { orient } = await import('../lib/orient.js');
     if (!api) return null;
-    const obj = objs[0];
-    const pos = trianglesOf(THREE, obj, api.root);
-    const b = bestOrientation(pos);
-    if (!b || !api) return null;
-    const r = b.rotation;
-    let cx = 0, cy = 0, cz = 0;
-    let lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-    for (let i = 0; i < pos.length; i += 3) {
-      for (let k = 0; k < 3; k++) {
-        lo[k] = Math.min(lo[k], pos[i + k]);
-        hi[k] = Math.max(hi[k], pos[i + k]);
-      }
+    const objs = ed.objects();
+    const list = idx.map((i) => trianglesOf(THREE, objs[i], api.root));
+    const res = await orient(list, { strict });
+    if (!api || api.editor !== ed || ed.objects()[idx[0]] !== objs[idx[0]]) return null; // changed meanwhile
+    const turn = idx.map((index, k) => ({ index, r: res[k]?.rotation })).filter((x) => x.r);
+    if (turn.length) ed.turn(turn);
+    const sum = (f) => res.reduce((a, x) => a + (x ? f(x) : 0), 0);
+    return { turned: turn.length, overhang: sum((x) => x.overhang), before: sum((x) => x.before),
+      steadier: res.some((x) => x?.steadier) };
+  }
+
+  // the button ("Automatisch ausrichten"): turns and says what it did
+  let orienting = $state(false);
+  export async function autoOrient() {
+    if (orienting) return null;
+    orienting = true;
+    try {
+      const r = await orientBest({ all: false, strict: false });
+      if (!r) return null;
+      const cm = (mm2) => (Math.round(mm2 / 10) / 10).toLocaleString(i18n.lang);
+      if (!r.turned) toast(t('orient.already'));
+      else if (r.before > r.overhang) toast(t('orient.done', { before: cm(r.before), after: cm(r.overhang) }), { ms: 4000 });
+      else toast(t('orient.steadier'), { ms: 4000 });
+      return r;
+    } catch (e) {
+      console.warn('orient', e);
+      toast(t('orient.failed'), { kind: 'error' });
+      return null;
+    } finally {
+      orienting = false;
     }
-    [cx, cy, cz] = [0, 1, 2].map((k) => (lo[k] + hi[k]) / 2);
-    let minZ = Infinity;
-    for (let i = 0; i < pos.length; i += 3) {
-      const z = r[6] * (pos[i] - cx) + r[7] * (pos[i + 1] - cy) + r[8] * (pos[i + 2] - cz);
-      if (z < minZ) minZ = z;
-    }
-    const R = new THREE.Matrix4().set(r[0], r[1], r[2], 0, r[3], r[4], r[5], 0, r[6], r[7], r[8], 0, 0, 0, 0, 1);
-    const m = new THREE.Matrix4().makeTranslation(cx, cy, -minZ)
-      .multiply(R)
-      .multiply(new THREE.Matrix4().makeTranslation(-cx, -cy, -cz))
-      .multiply(obj.matrix);
-    api.editor.restore([{ src: obj.userData.src, m: toM12(m) }]);
-    return { overhang: b.overhang, before: b.before };
   }
 
   /** Show or hide the red overhang marks. */
@@ -558,7 +567,7 @@
 {#if showQuick}
   <QuickEdit bind:this={quickBar} act={(name, ...args) => api?.editor?.[name]?.(...args)} mode={() => api?.editor?.mode ?? 'move'}
              info={quickInfo} outside={quickOutside} size={quickSize} changed={quickChanged} {bed} {multiPlate}
-             bind:editing bind:full={editFull} bind:tool={quickTool} />
+             bind:editing bind:full={editFull} bind:tool={quickTool} onorient={autoOrient} {orienting} />
 {/if}
 
 <div class="view" bind:this={box}>

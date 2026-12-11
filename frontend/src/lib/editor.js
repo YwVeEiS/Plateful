@@ -443,6 +443,33 @@ export function createEditor(THREE, { root, bed, camera, dom, controls, sources,
       }
       return one ? fs[0] : Math.min(...fs);
     },
+    // automatic orientation (Feature 7): turn objects by 3×3 rotations (rows, bed coordinates), each keeps its
+    // centre on the bed, one undo step. Objects that overlap after turning are arranged anew. list: [{index, r}]
+    turn(list) {
+      const todo = list.filter((x) => items[x.index] && x.r);
+      if (!todo.length) return false;
+      remember();
+      for (const { index, r } of todo) {
+        const it = items[index];
+        const c = box(it).getCenter(new THREE.Vector3());
+        around(it, new THREE.Matrix4().set(r[0], r[1], r[2], 0, r[3], r[4], r[5], 0, r[6], r[7], r[8], 0, 0, 0, 0, 1));
+        const b = box(it); // keep its place on the bed
+        premul(it, new THREE.Matrix4().makeTranslation(c.x - (b.min.x + b.max.x) / 2, c.y - (b.min.y + b.max.y) / 2, 0));
+      }
+      const turned = new Set(todo.map((x) => items[x.index]));
+      const rects = items.map((it) => rect(box(it)));
+      const clash = items.some((a, i) => turned.has(a) && rects.some((r, j) => j !== i
+        && rects[i].x0 < r.x1 && rects[i].x1 > r.x0 && rects[i].y0 < r.y1 && rects[i].y1 > r.y0));
+      if (clash) {
+        api.arrange();
+        past.pop(); // arrange() remembered again: one undo step for the whole action
+      } else emit();
+      return true;
+    },
+    // objects the automatic orientation works on: the chosen one, otherwise all
+    targetIndices() {
+      return selected >= 0 ? [selected] : items.map((_, i) => i);
+    },
     outside() {
       return isOutside();
     },

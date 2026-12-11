@@ -84,3 +84,40 @@ test('fitToBed: mehrere Objekte ohne Auswahl', () => {
   ed.undo();
   assert.equal(ed.outside(), true, 'ein Rückgängig-Schritt für alles');
 });
+
+// half turn about x (upside down)
+const FLIP = [1, 0, 0, 0, -1, 0, 0, 0, -1];
+// quarter turn about y: the model's z axis points along x
+const SIDE = [0, 0, 1, 0, 1, 0, -1, 0, 0];
+
+test('turn: dreht ums untere Zentrum, liegt danach auf dem Bett, ein Schritt rückgängig', () => {
+  const { ed } = editorWith([[10, 20, 40]]);
+  assert.equal(ed.turn([{ index: 0, r: SIDE }]), true);
+  const b = ed.bounds();
+  assert.ok(Math.abs(b.max.x - b.min.x - 40) < 1e-6);
+  assert.ok(Math.abs(b.max.z - b.min.z - 10) < 1e-6);
+  assert.ok(Math.abs(b.min.z) < 1e-6, 'liegt auf dem Bett');
+  assert.ok(Math.abs((b.min.x + b.max.x) / 2 - 128) < 1e-6, 'bleibt an seinem Platz');
+  ed.undo();
+  const u = ed.bounds();
+  assert.ok(Math.abs(u.max.z - u.min.z - 40) < 1e-6);
+  assert.equal(ed.state().info.canUndo, false);
+});
+
+test('turn: nichts zu tun → kein Rückgängig-Schritt', () => {
+  const { ed } = editorWith([[10, 10, 10]]);
+  assert.equal(ed.turn([{ index: 0, r: null }]), false);
+  assert.equal(ed.state().info.canUndo, false);
+});
+
+test('turn: überlappen sich Objekte danach, wird neu angeordnet', () => {
+  const { ed } = editorWith([[10, 10, 60], [10, 10, 10]]); // 20 mm apart
+  assert.deepEqual(ed.targetIndices(), [0, 1]);
+  ed.turn([{ index: 0, r: SIDE }, { index: 1, r: FLIP }]);
+  const [a, c] = ed.objects().map((o) => new THREE.Box3().setFromObject(o));
+  // compare in the bed frame: both objects share the root, so x/y overlap in world space means overlap on the bed
+  const overlap = a.min.x < c.max.x && a.max.x > c.min.x && a.min.z < c.max.z && a.max.z > c.min.z;
+  assert.equal(overlap, false);
+  ed.undo();
+  assert.equal(ed.state().info.canUndo, false);
+});

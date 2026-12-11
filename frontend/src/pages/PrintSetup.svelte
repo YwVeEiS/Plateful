@@ -276,12 +276,14 @@
   $effect(() => {
     viewer?.showOverhangs(!painting && !smartOff);
   });
-  // STL/OBJ: lie it on the face with the fewest overhangs (only when clearly better), sliced exactly as shown
-  let oriented = $state(null); // {overhang, before} after turning it
+  // STL/OBJ: lay each object on the face with the fewest overhangs that stands safely (only when clearly better),
+  // sliced exactly as shown. 3MF only by the button (makers have mostly oriented it already).
+  let oriented = $state(null); // {turned, overhang, before} after turning
   async function autoOrient() {
     if (file?.ext === '.3mf' || edit || fromSlice) return;
     try {
-      oriented = await viewer?.orientBest();
+      const r = await viewer?.orientBest({ all: true, strict: true });
+      oriented = r?.turned ? r : null;
     } catch (e) {
       console.warn('orient', e);
     }
