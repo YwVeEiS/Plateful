@@ -6,6 +6,7 @@
   import { bedFront } from '../lib/bedFront.js';
   import { api } from '../lib/api.js';
   import Segmented from './Segmented.svelte';
+  import { renderOnDemand } from '../lib/renderOnDemand.js';
 
   // spoolColors: colour per filament of the spool it was mapped to. The G-code only knows Orca's default colour
   // (single-colour STL) or the colours saved in the 3MF, not what is loaded in the printer.
@@ -38,11 +39,15 @@
     let cleanup = () => {};
     (async () => {
       try {
-        const THREE = await import('three');
-        const { OrbitControls } = await import('three/examples/jsm/controls/OrbitControls.js');
-        const res = await api(`/slices/${sliceId}/layers.bin`, { raw: true });
-        if (!res.ok) throw new Error(`http ${res.status}`);
-        const buf = await res.arrayBuffer();
+        // code and layers at the same time (no waterfall: import, then controls, then download)
+        const [THREE, { OrbitControls }, buf] = await Promise.all([
+          import('three'),
+          import('three/examples/jsm/controls/OrbitControls.js'),
+          api(`/slices/${sliceId}/layers.bin`, { raw: true }).then((res) => {
+            if (!res.ok) throw new Error(`http ${res.status}`);
+            return res.arrayBuffer();
+          }),
+        ]);
         if (disposed) return;
         const data = decode(buf);
         cleanup = mount(THREE, OrbitControls, data);
@@ -87,6 +92,7 @@
 
   function mount(THREE, OrbitControls, d) {
     const { L, N, lz, start, co, kinds, tools, colors } = d;
+    let frames = null;
     total = L;
     layer = L - 1;
     zs = Array.from(lz);
@@ -135,6 +141,7 @@
         col[p + 2] = col[p + 5] = c.b * f;
       }
       geo.attributes.color.needsUpdate = true;
+      frames?.invalidate();
     }
     paint();
 
@@ -187,16 +194,12 @@
       geo.setDrawRange(0, start[l + 1] * 2);
       topGeo.setDrawRange(start[l] * 2, (start[l + 1] - start[l]) * 2);
       top.visible = l < L - 1;
+      frames.invalidate();
     }
 
-    let frame = 0;
-    let running = true;
-    const loop = () => {
-      if (!running) return;
-      controls.update();
-      renderer.render(scene, camera);
-      frame = requestAnimationFrame(loop);
-    };
+    // render on demand: camera moves (controls 'change', also while the damping runs out), resize, layer, colours
+    frames = renderOnDemand({ renderer, scene, camera, controls });
+    if (import.meta.env.DEV) renderer.domElement.__frames = frames.frames;
     const resize = () => {
       const w = box.clientWidth;
       const hh = box.clientHeight;
@@ -204,11 +207,11 @@
       renderer.setSize(w, hh, false);
       camera.aspect = w / hh;
       camera.updateProjectionMatrix();
+      frames.render(); // setSize clears the canvas: draw at once, not a frame later
     };
     const ro = new ResizeObserver(resize);
     ro.observe(box);
     resize();
-    loop();
 
     ctl = {
       layer: show,
@@ -218,8 +221,7 @@
     ready = true;
 
     return () => {
-      running = false;
-      cancelAnimationFrame(frame);
+      frames.stop();
       ro.disconnect();
       controls.dispose();
       front.dispose();

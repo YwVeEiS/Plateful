@@ -6,6 +6,7 @@
   import { bedFront } from '../lib/bedFront.js';
   import QuickEdit from './QuickEdit.svelte';
   import { toast } from '../lib/ui.svelte.js';
+  import { renderOnDemand } from '../lib/renderOnDemand.js';
 
   // sceneUrl: objects of the plate (GET /api/files/{id}/scene); editing: edit in 3D (lib/editor.js),
   // edit: edit restored when loading; onedit({edit, outside, info}) reports changes.
@@ -70,6 +71,8 @@
   // shown while the 3D view loads (plate image of the 3MF, otherwise e.g. the image of the last slice)
   const waitImage = $derived(placeholder && !noPlaceholder ? placeholder : fallback);
   let api = null;
+  // draws the next frame (render on demand); every change of the scene must call it
+  let invalidate = () => {};
   const DEFAULT_COLOR = '#c9ccd1';
 
   export function snapshot(size = 300) {
@@ -205,6 +208,7 @@
     if (!ready) return;
     paintMaterials(list);
     api?.painter?.setPalette(list);
+    invalidate();
   });
 
   onMount(() => {
@@ -212,21 +216,22 @@
     let cleanup = () => {};
     (async () => {
       try {
-        const THREE = await import('three');
-        const { OrbitControls } = await import('three/examples/jsm/controls/OrbitControls.js');
-        const res = await fetch(url, { headers: { 'X-Plateful': '1' }, credentials: 'same-origin' });
-        if (!res.ok) throw new Error(`http ${res.status}`);
-        const buf = await res.arrayBuffer();
-        let sceneInfo = null;
-        if (sceneUrl) {
-          const r2 = await fetch(sceneUrl, { headers: { 'X-Plateful': '1' }, credentials: 'same-origin' });
-          if (r2.ok) sceneInfo = await r2.json();
-        }
+        // code and model at the same time (no waterfall: import, then controls, then download)
+        const get = (u) => fetch(u, { headers: { 'X-Plateful': '1' }, credentials: 'same-origin' });
+        const [THREE, { OrbitControls }, buf, sceneInfo, { createEditor, fromM12 }, { createPainter }] = await Promise.all([
+          import('three'),
+          import('three/examples/jsm/controls/OrbitControls.js'),
+          get(url).then((res) => {
+            if (!res.ok) throw new Error(`http ${res.status}`);
+            return res.arrayBuffer();
+          }),
+          sceneUrl ? get(sceneUrl).then((r2) => (r2.ok ? r2.json() : null)) : null,
+          import('../lib/editor.js'),
+          import('../lib/painter.js'),
+        ]);
         if (disposed) return;
         const object = await parse(THREE, buf, ext, colors, sceneInfo);
         if (disposed) return;
-        const { createEditor, fromM12 } = await import('../lib/editor.js');
-        const { createPainter } = await import('../lib/painter.js');
         cleanup = mount(THREE, OrbitControls, object, sceneInfo, createEditor, fromM12, createPainter);
         ready = true;
         loading = false;
@@ -326,7 +331,8 @@
   }
 
   function mount(THREE, OrbitControls, object, sceneInfo, createEditor, fromM12, createPainter) {
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+    // no preserveDrawingBuffer: snapshot() reads the canvas right after render(), in the same task
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     box.appendChild(renderer.domElement);
@@ -349,7 +355,11 @@
       editor = createEditor(THREE, {
         root, bed, camera, dom: renderer.domElement, controls, ...placed,
         accent: css0.getPropertyValue('--accent').trim(),
-        onchange: editorEvent,
+        onchange: (e) => {
+          invalidate();
+          editorEvent(e);
+        },
+        onredraw: () => invalidate(),
       });
       if (edit?.length) editor.restore(edit);
       // a single object (e.g. a 3MF placed off-centre) starts in the middle of the bed; not over a restored edit
@@ -369,7 +379,10 @@
         painter = createPainter(THREE, {
           sources: placed.sources, objects: () => editor.objects(), camera, dom: renderer.domElement, controls, root,
           palette: colors, accent: css0.getPropertyValue('--accent').trim(),
-          onchange: (e) => onpaint?.(e),
+          onchange: (e) => {
+            invalidate();
+            onpaint?.(e);
+          },
         });
         if (!painter.available) {
           painter.dispose();
@@ -447,15 +460,16 @@
     controls.maxDistance = Math.max(bed * 2.2, radius * 6);
     controls.maxPolarAngle = Math.PI * 0.49;
 
-    let frame = 0;
-    let running = true;
-    const render = () => renderer.render(scene, camera);
-    const loop = () => {
-      if (!running) return;
-      controls.update();
-      render();
-      frame = requestAnimationFrame(loop);
-    };
+    // render on demand: camera moves (controls 'change', also while the damping runs out), pointer on the canvas
+    // (hover marks and brush of editor/painter), resize and every command to editor/painter (proxies below)
+    const frames = renderOnDemand({ renderer, scene, camera, controls });
+    invalidate = frames.invalidate;
+    const render = frames.render;
+    const dom = renderer.domElement;
+    const POINTER = ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'pointerleave', 'wheel'];
+    const onPointer = frames.invalidate;
+    for (const ev of POINTER) dom.addEventListener(ev, onPointer, { passive: true });
+    if (import.meta.env.DEV) dom.__frames = frames.frames;
     const resize = () => {
       const w = box.clientWidth;
       const h = box.clientHeight;
@@ -463,11 +477,26 @@
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
+      render(); // setSize clears the canvas: draw at once, not a frame later
     };
     const ro = new ResizeObserver(resize);
     ro.observe(box);
     resize();
-    loop();
+    // every command to editor/painter may change the scene (page, quick bar, keyboard, panels): redraw after it,
+    // and once more when an async command has finished
+    const redrawAfter = (target) =>
+      new Proxy(target, {
+        get(obj, key) {
+          const v = obj[key];
+          if (typeof v !== 'function') return v;
+          return (...args) => {
+            const out = v.apply(obj, args);
+            invalidate();
+            if (out && typeof out.then === 'function') out.then(invalidate, invalidate);
+            return out;
+          };
+        },
+      });
 
     // overhangs: red marks, drawn through the model so they show from above too
     const overhangMat = new THREE.MeshBasicMaterial({
@@ -484,6 +513,7 @@
           root.remove(overhangs);
           overhangs.geometry.dispose();
           overhangs = null;
+          invalidate();
         }
         if (!tris.length) return;
         const arr = new Float32Array(tris.length * 9);
@@ -494,18 +524,21 @@
         overhangs.renderOrder = 10;
         overhangs.visible = overhangOn;
         root.add(overhangs);
+        invalidate();
       },
       overhangVisible(on) {
         overhangOn = on;
         if (overhangs) overhangs.visible = on;
+        invalidate();
       },
-      editor,
-      painter,
+      editor: editor && redrawAfter(editor),
+      painter: painter && redrawAfter(painter),
       root,
       setPainting(on) {
         if (!painter || on === wasPainting) return;
         wasPainting = on;
         painter.setEnabled(on);
+        invalidate();
       },
       setEditing(on) {
         if (!editor || on === wasEditing) return;
@@ -513,6 +546,7 @@
         editor.setEnabled(on);
         controls.enablePan = on;
         frameAll(on);
+        invalidate();
       },
       snapshot(px) {
         // fixed view without a plate, transparent background
@@ -548,8 +582,9 @@
     };
 
     return () => {
-      running = false;
-      cancelAnimationFrame(frame);
+      frames.stop();
+      invalidate = () => {};
+      for (const ev of POINTER) dom.removeEventListener(ev, onPointer);
       ro.disconnect();
       painter?.dispose();
       editor?.dispose();
