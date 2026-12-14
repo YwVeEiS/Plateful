@@ -15,8 +15,10 @@ import hashlib
 import json
 import re
 import logging
+import os
 import shutil
 import sqlite3
+import threading
 import zipfile
 from pathlib import Path
 from typing import Literal
@@ -68,18 +70,22 @@ def model_path(r: dict) -> Path:
     return file_dir(r["id"]) / f"model{r['ext']}"
 
 
+def _sha256(path: Path) -> tuple[str, int]:
+    h = hashlib.sha256()
+    size = 0
+    with open(path, "rb") as f:
+        while chunk := f.read(1024 * 1024):
+            h.update(chunk)
+            size += len(chunk)
+    return h.hexdigest(), size
+
+
 async def store_model(conn, user: dict, tmp: Path, name: str) -> dict:
     """Take a fully downloaded file as a model (upload and open from link). Moves or deletes tmp."""
     ext = Path(name).suffix.lower()
     if ext not in files3d.EXTENSIONS:
         raise HTTPException(400, {"code": "file_type"})
-    h = hashlib.sha256()
-    size = 0
-    with open(tmp, "rb") as f:
-        while chunk := f.read(1024 * 1024):
-            h.update(chunk)
-            size += len(chunk)
-    digest = h.hexdigest()
+    digest, size = await asyncio.to_thread(_sha256, tmp)   # large uploads must not block the event loop
     same = row(conn.execute("SELECT * FROM files WHERE user_id = ? AND sha256 = ? AND name = ? "
                             "AND deleted_at IS NULL", (user["id"], digest, name)))
     if same and model_path(same).exists():
@@ -856,13 +862,32 @@ async def slice_layers(sid: int, request: Request, user: dict = Depends(current_
     gcode = w / f"plate_{plate}.gcode"
     if not gcode.exists() and not await asyncio.to_thread(_gcode_from_3mf, w / "result.gcode.3mf", plate, gcode):
         raise HTTPException(404, {"code": "no_layers"})
-    data = await asyncio.to_thread(layers.cached, gcode, w / "layers.bin")
     headers = {"Cache-Control": "private, max-age=3600"}
     if "gzip" in request.headers.get("accept-encoding", ""):
-        packed = await asyncio.to_thread(gzip.compress, data, 5)
+        gz = await asyncio.to_thread(_layers_gz, gcode, w)
         headers["Content-Encoding"] = "gzip"
-        return Response(packed, media_type="application/octet-stream", headers=headers)
+        return FileResponse(gz, media_type="application/octet-stream", headers=headers)
+    data = await asyncio.to_thread(layers.cached, gcode, w / "layers.bin")
     return Response(data, media_type="application/octet-stream", headers=headers)
+
+
+def _layers_gz(gcode: Path, w: Path) -> Path:
+    """layers.bin packed once and kept next to it (older slices get it on the first request), so a request
+    only reads a file instead of packing several MB again."""
+    gz = w / "layers.bin.gz"
+    try:
+        if gz.stat().st_mtime >= gcode.stat().st_mtime:
+            with gzip.open(gz, "rb") as f:
+                if f.read(4) == layers.MAGIC:   # older format: pack again
+                    return gz
+    except (OSError, EOFError):
+        pass
+    data = layers.cached(gcode, w / "layers.bin")
+    # own temporary name per call: two requests at once must not write into the same file
+    tmp = w / f"layers.bin.gz.{os.getpid()}.{threading.get_ident()}.tmp"
+    tmp.write_bytes(gzip.compress(data, 5))
+    tmp.replace(gz)
+    return gz
 
 
 # --- Print jobs ----------------------------------------------------------------------
