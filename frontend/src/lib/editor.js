@@ -28,7 +28,7 @@ export function fitFactor({ w, d, h }, bed, margin = MARGIN, height = bed) {
 
 import { payload, partGeometry, partMaterial, partsKey, maxExtruder, MAX_PARTS, MAX_RANGES } from './parts.js';
 
-export function createEditor(THREE, { root, bed, camera, dom, controls, sources, initial, accent, onchange }) {
+export function createEditor(THREE, { root, bed, camera, dom, controls, sources, initial, accent, onchange, onredraw }) {
   // sources: [{src, object}] templates without own placement; initial: [{src, m: Matrix4}]
   const tmpl = new Map(sources.map((s) => [s.src, s.object]));
   const names = new Map(sources.map((s) => [s.src, s.name || '']));
@@ -97,6 +97,7 @@ export function createEditor(THREE, { root, bed, camera, dom, controls, sources,
     for (const g of ghostGeo.get(src) || []) g.dispose();
     ghostGeo.set(src, geos);
     for (const it of items) if (it.src === src) fillGhost(it);
+    onredraw?.(); // the part shapes arrive later than the command (render on demand in ModelView)
   }
 
   function add(src, m) {
