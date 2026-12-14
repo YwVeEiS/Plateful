@@ -2,6 +2,7 @@
 import pytest
 
 from app import db, detect, push
+from app.live import hub
 from app.printers.manager import manager
 
 
@@ -315,3 +316,20 @@ def test_push_test_with_picture(client, admin, monkeypatch):
     assert client.post(n["actions"][0]["post"], json=n["actions"][0]["body"]).status_code == 200
     n = client.get(f"/api/push/notices?after={last}").json()["notices"][-1]
     assert "resume" in n["body"]
+
+
+def test_live_event_on_hit_and_answer(client, printer, monkeypatch):
+    """A hit and its answer each send a small "detection" live event: the banner reloads instead of polling."""
+    pid, a, sent = printer
+    events = []
+
+    async def fake_broadcast(msg):
+        events.append(msg)
+
+    monkeypatch.setattr(hub, "broadcast", fake_broadcast)
+    manager.rows[pid]["settings"]["detect"] = {"on": True, "action": "pause", "sensitivity": "normal"}
+    _run(pid, [0.9, 0.95, 0.9, 0.95])
+    assert events == [{"type": "detection", "printer_id": pid}]
+    hid = _hits()[0]["id"]
+    client.post(f"/api/detections/{hid}/feedback", json={"feedback": "false"})
+    assert len(events) == 2

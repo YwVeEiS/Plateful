@@ -22,9 +22,12 @@
     else disconnectLive();
   });
 
-  // banner only after a few seconds without a connection (short reload pauses go unnoticed)
+  // banner only after a few seconds without a connection (short reload pauses go unnoticed);
+  // the clock only ticks while the connection is down
   let now = $state(Date.now());
   $effect(() => {
+    if (live.connected) return;
+    now = Date.now();
     const id = setInterval(() => (now = Date.now()), 1000);
     return () => clearInterval(id);
   });
