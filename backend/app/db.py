@@ -254,7 +254,17 @@ def connect() -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA busy_timeout = 15000")
+    _tune(conn)
     return conn
+
+
+def _tune(conn: sqlite3.Connection) -> None:
+    """Per connection: fewer fsyncs (safe with WAL: a crash only loses the last commits, never corrupts),
+    temporary tables in memory, 8 MB page cache."""
+    if conn.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal":
+        conn.execute("PRAGMA synchronous = NORMAL")
+    conn.execute("PRAGMA temp_store = MEMORY")
+    conn.execute("PRAGMA cache_size = -8000")
 
 
 def migrate() -> None:
@@ -262,6 +272,7 @@ def migrate() -> None:
     conn = connect()
     try:
         conn.execute("PRAGMA journal_mode = WAL")
+        _tune(conn)   # a new database only becomes WAL here
         version = conn.execute("PRAGMA user_version").fetchone()[0]
         # tables are rebuilt to change CHECK constraints; foreign keys off so ON DELETE doesn't fire
         # (can only be switched outside a transaction)
@@ -273,6 +284,10 @@ def migrate() -> None:
         if bad:
             logging.getLogger("plateful.db").warning("foreign key check after migration: %s", bad[:5])
         conn.execute("PRAGMA foreign_keys = ON")
+        # once per start: refresh the planner statistics where they are missing or outdated
+        # (0x10000 = look at all tables, not only those this connection used; analysis_limit keeps it quick)
+        conn.execute("PRAGMA analysis_limit = 400")
+        conn.execute("PRAGMA optimize = 0x10002")
     finally:
         conn.close()
 
