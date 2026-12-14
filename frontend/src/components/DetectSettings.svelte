@@ -12,6 +12,7 @@
   import { t, errorText, formatDate, i18n } from '../lib/i18n.svelte.js';
   import { toast } from '../lib/ui.svelte.js';
   import { session } from '../lib/session.svelte.js';
+  import { every } from '../lib/every.js';
 
   let { printerId } = $props();
   let d = $state(null);
@@ -25,11 +26,8 @@
     }
   }
 
-  $effect(() => {
-    load();
-    const iv = setInterval(load, 20000);
-    return () => clearInterval(iv);
-  });
+  // level and score change with every check of the backend: poll, but not while the page is hidden
+  $effect(() => every(load, 20000));
 
   async function save(patch) {
     busy = true;

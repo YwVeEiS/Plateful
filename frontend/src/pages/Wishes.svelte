@@ -12,6 +12,7 @@
   import { toast } from '../lib/ui.svelte.js';
   import { session } from '../lib/session.svelte.js';
   import { wishStore, ACTIVE } from '../lib/wishes.svelte.js';
+  import { every } from '../lib/every.js';
 
   const admin = $derived(!!session.user?.is_admin);
   let wishes = $state(null);
@@ -39,8 +40,7 @@
   // while something prints: refresh now and then for the percentage (wish accounts get no printer events)
   $effect(() => {
     if (!wishes?.some((w) => w.status === 'printing')) return;
-    const id = setInterval(load, 20000);
-    return () => clearInterval(id);
+    return every(load, 20000, { immediate: false });
   });
 
   const open = $derived((wishes ?? []).filter((w) => w.status === 'open'));

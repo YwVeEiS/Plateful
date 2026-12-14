@@ -7,6 +7,8 @@
   import { get, post } from '../lib/api.js';
   import { t, errorText, formatDate, i18n } from '../lib/i18n.svelte.js';
   import { toast } from '../lib/ui.svelte.js';
+  import { every } from '../lib/every.js';
+  import { live, onLive } from '../lib/live.svelte.js';
 
   let { printerId, status = '' } = $props();
   let hit = $state(null);
@@ -23,10 +25,18 @@
     }
   }
 
+  // a hit comes and goes with a "detection" live event (and the print's status); polling only without the live channel
   $effect(() => {
+    status;
     load();
-    const iv = setInterval(load, 10000);
-    return () => clearInterval(iv);
+  });
+  $effect(() =>
+    onLive((msg) => {
+      if ((msg.type === 'detection' && msg.printer_id === printerId) || msg.type === 'hello') load();
+    }),
+  );
+  $effect(() => {
+    if (!live.connected) return every(load, 10000, { immediate: false });
   });
 
   const paused = $derived(status === 'paused');

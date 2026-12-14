@@ -35,6 +35,7 @@ from . import config as appconfig
 from . import db, push
 from .auth import admin_user, current_user
 from .cameras import CameraError, relay
+from .live import hub
 from .printers.base import PrinterError
 from .printers.manager import manager
 
@@ -293,6 +294,11 @@ async def snapshot(printer_id: int) -> bytes | None:
     return None
 
 
+async def announce(printer_id: int) -> None:
+    """Live event: a hit of this printer came or was answered (the web app reloads its banner instead of polling)."""
+    await hub.broadcast({"type": "detection", "printer_id": printer_id})
+
+
 async def check(printer_id: int, cfg: dict, ask=ask_ml, now: float | None = None) -> Watch | None:
     """One pass for one printer. Returns the state (None = not monitored)."""
     now = now or time.time()
@@ -340,6 +346,7 @@ async def check(printer_id: int, cfg: dict, ask=ask_ml, now: float | None = None
         except PrinterError as e:
             failed = e
         hid = w.hit = save_hit(printer_id, w, "warn" if failed else "pause", jpg)
+        await announce(printer_id)
         extra = {"image": image_url(hid), "actions": actions(hid, paused=not failed)} if hid else {}
         if not failed:
             await push.notify("problem", f"{name}: pausiert – sieht nach Spaghetti aus",
@@ -351,6 +358,7 @@ async def check(printer_id: int, cfg: dict, ask=ask_ml, now: float | None = None
     elif w.ewm >= warn and not w.warned:
         w.warned = True
         hid = w.hit = save_hit(printer_id, w, "warn", jpg)
+        await announce(printer_id)
         extra = {"image": image_url(hid), "actions": actions(hid, paused=False)} if hid else {}
         await push.notify("problem", f"{name}: Druck sieht schief aus",
                           "Die Fehlererkennung sieht etwas, das nach Spaghetti aussieht. Bitte nachsehen.",
@@ -480,6 +488,8 @@ async def feedback(hit: int, body: FeedbackIn, user: dict = Depends(current_user
             w.ewm = 0.0
             w.frames = 0
             w.warned = w.paused = False
+    if body.feedback:
+        await announce(pid)
     if body.then:
         a = manager.adapters.get(pid)
         if not a:
