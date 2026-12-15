@@ -55,3 +55,18 @@ test('Einmischen: ergänzt Bereiche, überschreibt nichts', () => {
   assert.throws(() => mergeAreas(base, { './de/a.js': { a: { x: 'neu' } } }), /a\.js: locale key defined twice: a\.x/);
   assert.throws(() => mergeAreas(base, { './de/a.js': { a: 'kein Bereich' } }), /defined twice: a/);
 });
+
+// i18n.svelte.js loads one chunk per language (locales/messages-<lang>.js, built with import.meta.glob, so only as text here)
+test('jede Sprache hat ihr Paket und einen Lader', async () => {
+  const { readFileSync } = await import('node:fs');
+  const read = (f) => readFileSync(new URL(f, import.meta.url), 'utf8');
+  const i18n = read('./i18n.svelte.js');
+  const langs = JSON.parse(i18n.match(/LANGUAGES = (\[[^\]]*\])/)[1].replace(/'/g, '"'));
+  assert.deepEqual(langs, ['de', 'en']);
+  const bundle = (lang) => read(`./locales/messages-${lang}.js`).replace(/^\/\/.*\n/gm, '');
+  for (const lang of langs) {
+    assert.match(i18n, new RegExp(`${lang}: \\(\\) => import\\('\\./locales/messages-${lang}\\.js'\\)`), lang);
+    assert.equal(bundle(lang).replaceAll(`/${lang}`, '/LANG'), bundle('de').replaceAll('/de', '/LANG'), lang);
+    assert.match(bundle(lang), new RegExp(`import\\.meta\\.glob\\('\\./${lang}/\\*\\.js', \\{ eager: true`));
+  }
+});

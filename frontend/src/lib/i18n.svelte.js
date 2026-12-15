@@ -1,16 +1,36 @@
 // Translations: t('area.key', {placeholder}). If a text is missing in English, the German one applies.
-import de from './locales/de.js';
-import en from './locales/en.js';
-import { mergeAreas } from './locales/merge.js';
+// Only the active language is loaded (one chunk per language, locales/messages-<lang>.js); German as the
+// fallback only once a key is missing. main.js waits for the first language before the app starts.
+import { reloadOnce } from './lazy.svelte.js';
 
-// plus the texts per area in locales/de/*.js and locales/en/*.js (see merge.js)
-const messages = {
-  de: mergeAreas(de, import.meta.glob('./locales/de/*.js', { eager: true, import: 'default' })),
-  en: mergeAreas(en, import.meta.glob('./locales/en/*.js', { eager: true, import: 'default' })),
+const loaders = {
+  de: () => import('./locales/messages-de.js'),
+  en: () => import('./locales/messages-en.js'),
 };
 export const LANGUAGES = ['de', 'en'];
+const FALLBACK = 'de';
+const STORE_KEY = 'plateful-lang';
 
-export const i18n = $state({ lang: detect('auto') });
+const messages = {}; // language → dictionary, once loaded
+const pending = {};
+
+// lang only ever names a loaded language; rev counts loaded languages (t() reads it, so texts follow a late fallback)
+export const i18n = $state({ lang: FALLBACK, rev: 0 });
+
+function load(lang) {
+  if (messages[lang]) return Promise.resolve(messages[lang]);
+  return (pending[lang] ??= loaders[lang]().then(
+    (m) => {
+      messages[lang] = m.default;
+      i18n.rev += 1;
+      return m.default;
+    },
+    (e) => {
+      delete pending[lang];
+      throw e;
+    },
+  ));
+}
 
 /** 'auto' → language of the device (German, otherwise English). */
 export function detect(pref) {
@@ -19,9 +39,37 @@ export function detect(pref) {
   return nav.startsWith('de') ? 'de' : 'en';
 }
 
-export function setLanguage(pref) {
-  i18n.lang = detect(pref);
-  document.documentElement.lang = i18n.lang;
+let wanted = null;
+
+/** Switch the language ('auto', 'de', 'en'); the texts change once its chunk is there. */
+export async function setLanguage(pref) {
+  const lang = detect(pref);
+  wanted = lang;
+  try {
+    localStorage.setItem(STORE_KEY, lang);
+  } catch {
+    // private mode: start with the device language next time
+  }
+  try {
+    await load(lang);
+  } catch (e) {
+    reloadOnce(e); // chunk from an older deploy
+    return;
+  }
+  if (wanted !== lang) return; // a later choice won
+  i18n.lang = lang;
+  document.documentElement.lang = lang;
+}
+
+/** First language at start: the last one used on this device, otherwise the device language. */
+export function initLanguage() {
+  let last = null;
+  try {
+    last = localStorage.getItem(STORE_KEY);
+  } catch {
+    // no storage
+  }
+  return setLanguage(last || 'auto');
 }
 
 function lookup(obj, key) {
@@ -29,7 +77,13 @@ function lookup(obj, key) {
 }
 
 export function t(key, vars) {
-  let s = lookup(messages[i18n.lang], key) ?? lookup(messages.de, key) ?? key;
+  void i18n.rev;
+  let s = lookup(messages[i18n.lang], key);
+  if (s === undefined && i18n.lang !== FALLBACK) {
+    s = lookup(messages[FALLBACK], key);
+    if (!messages[FALLBACK]) load(FALLBACK).catch(() => {});
+  }
+  s ??= key;
   if (vars) s = s.replace(/\{(\w+)\}/g, (m, k) => (vars[k] ?? m));
   return s;
 }
@@ -37,7 +91,7 @@ export function t(key, vars) {
 /** Turn an error from api.js into a readable sentence. */
 export function errorText(e) {
   const code = e?.code || 'unknown';
-  const known = lookup(messages.de.errors, code) !== undefined;
+  const known = lookup(messages[i18n.lang]?.errors, code) !== undefined || lookup(messages[FALLBACK]?.errors, code) !== undefined;
   return known ? t(`errors.${code}`, e?.data || {}) : t('errors.unknown', { code });
 }
 

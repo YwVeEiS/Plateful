@@ -6,29 +6,34 @@
 //   role:  'admin' → admins only (others go one level up)
 //   requester: true → wish accounts (family mode) may open it too; they get no other page (allow list)
 //   more:  { group, order, icon, tint, label } → row on the More page (groups: moreGroups below)
-import Printers from './Printers.svelte';
-import Print from './Print.svelte';
-import PrinterDetail from './PrinterDetail.svelte';
-import Search from './Search.svelte';
-import Library from './Library.svelte';
-import More from './More.svelte';
-import Account from './more/Account.svelte';
-import Notifications from './more/Notifications.svelte';
-import Tokens from './more/Tokens.svelte';
-import Accounts from './more/Accounts.svelte';
-import Spools from './more/Spools.svelte';
-import Stats from './more/Stats.svelte';
-import Profiles from './more/Profiles.svelte';
-import ProfileEdit from './more/ProfileEdit.svelte';
-import Calibrate from './more/Calibrate.svelte';
-import Appearance from './more/Appearance.svelte';
-import Users from './more/Users.svelte';
-import Instance from './more/Instance.svelte';
-import About from './more/About.svelte';
-import Onboarding from '../components/onboarding/Onboarding.svelte';
-import Gallery from './Gallery.svelte';
-import Wishes from './Wishes.svelte';
-import Queue from './Queue.svelte';
+// Each page is its own chunk, loaded on first use (lib/lazy.svelte.js); this file only holds loaders and metadata,
+// so More.svelte can read it without pulling in every page.
+import { lazy } from '../lib/lazy.svelte.js';
+
+// the printer list is the start page: App.svelte loads it right after sign-in
+export const Printers = lazy(() => import('./Printers.svelte'));
+const Print = lazy(() => import('./Print.svelte'));
+const PrinterDetail = lazy(() => import('./PrinterDetail.svelte'));
+const Search = lazy(() => import('./Search.svelte'));
+const Library = lazy(() => import('./Library.svelte'));
+const More = lazy(() => import('./More.svelte'));
+const Account = lazy(() => import('./more/Account.svelte'));
+const Notifications = lazy(() => import('./more/Notifications.svelte'));
+const Tokens = lazy(() => import('./more/Tokens.svelte'));
+const Accounts = lazy(() => import('./more/Accounts.svelte'));
+const Spools = lazy(() => import('./more/Spools.svelte'));
+const Stats = lazy(() => import('./more/Stats.svelte'));
+const Profiles = lazy(() => import('./more/Profiles.svelte'));
+const ProfileEdit = lazy(() => import('./more/ProfileEdit.svelte'));
+const Calibrate = lazy(() => import('./more/Calibrate.svelte'));
+const Appearance = lazy(() => import('./more/Appearance.svelte'));
+const Users = lazy(() => import('./more/Users.svelte'));
+const Instance = lazy(() => import('./more/Instance.svelte'));
+const About = lazy(() => import('./more/About.svelte'));
+const Onboarding = lazy(() => import('../components/onboarding/Onboarding.svelte'));
+const Gallery = lazy(() => import('./Gallery.svelte'));
+const Wishes = lazy(() => import('./Wishes.svelte'));
+const Queue = lazy(() => import('./Queue.svelte'));
 
 /** Groups on the More page, in this order (header: locale key, none = without header). */
 export const moreGroups = [
@@ -64,3 +69,9 @@ export const routes = [
   { path: '/more/instance', component: Instance, role: 'admin', more: { group: 'admin', order: 20, icon: 'gear', tint: '#8e8e93', label: 'more.instance' } },
   { path: '/more/about', component: About, requester: true, more: { group: 'end', order: 10, icon: 'info', tint: '#8e8e93', label: 'more.about' } },
 ];
+
+// signed-out pages, outside the register (App.svelte picks them)
+export const Login = lazy(() => import('./Login.svelte'));
+export const Setup = lazy(() => import('./Setup.svelte'));
+export const Join = lazy(() => import('./Join.svelte'));
+export const Reset = lazy(() => import('./Reset.svelte'));
