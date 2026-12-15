@@ -2,12 +2,10 @@
   import Nav from './components/Nav.svelte';
   import Icon from './components/Icon.svelte';
   import Button from './components/Button.svelte';
-  import Setup from './pages/Setup.svelte';
-  import Login from './pages/Login.svelte';
-  import Join from './pages/Join.svelte';
-  import Reset from './pages/Reset.svelte';
-  import { routes } from './pages/routes.js';
-  import { matchRoute, allowed, fallbackPath } from './lib/routematch.js';
+  import LazyPage from './components/LazyPage.svelte';
+  import { routes, Printers, Setup, Login, Join, Reset } from './pages/routes.js';
+  import { matchRoute, allowed, fallbackPath, segments } from './lib/routematch.js';
+  import { warm } from './lib/lazy.svelte.js';
   import { route, go } from './lib/router.svelte.js';
   import { session, loadSession } from './lib/session.svelte.js';
   import { live, connectLive, disconnectLive } from './lib/live.svelte.js';
@@ -15,6 +13,9 @@
   import { t, errorText } from './lib/i18n.svelte.js';
 
   loadSession();
+
+  // pages are separate chunks: the printer list (start page) loads alongside the session
+  if (!location.hash.replace(/^#\/?/, '')) Printers.load().catch(() => {});
 
   // live channel only for signed-in accounts
   $effect(() => {
@@ -46,6 +47,24 @@
     }
   });
 
+  // after sign-in, warm the tab pages in idle moments
+  $effect(() => {
+    const user = session.user;
+    if (!user) return;
+    for (const path of ['/', '/print', '/library', '/more']) {
+      const r = matchRoute(routes, segments(path))?.route;
+      if (r && allowed(r, user)) warm(r.component);
+    }
+  });
+
+  // a finger or pointer on an in-app link: start loading its page
+  function preloadLink(e) {
+    const a = e.target.closest?.('a[href^="#/"]');
+    if (!a) return;
+    const parts = a.getAttribute('href').slice(1).split('?')[0].split('/').filter(Boolean);
+    matchRoute(routes, parts)?.route.component.load().catch(() => {});
+  }
+
   // page change: scroll to the top
   $effect(() => {
     route.path;
@@ -62,24 +81,25 @@
     <Button kind="secondary" onclick={loadSession}>{t('common.retry')}</Button>
   </div>
 {:else if top === 'join' && route.parts[1]}
-  <Join code={route.parts[1]} />
+  <LazyPage page={Join} props={{ code: route.parts[1] }} />
 {:else if top === 'reset' && route.parts[1]}
-  <Reset token={route.parts[1]} />
+  <LazyPage page={Reset} props={{ token: route.parts[1] }} />
 {:else if session.setupNeeded && !session.user}
-  <Setup />
+  <LazyPage page={Setup} />
 {:else if !session.user}
-  <Login />
+  <LazyPage page={Login} />
 {:else}
   <Nav />
   <main class="main">
     {#if page && allowed(page.route, session.user)}
       {#key pageKey}
-        {@const Page = page.route.component}
-        <Page {...page.route.props?.(page.params, route.query)} />
+        <LazyPage page={page.route.component} props={page.route.props?.(page.params, route.query)} />
       {/key}
     {/if}
   </main>
 {/if}
+
+<svelte:document onpointerover={preloadLink} ontouchstart={preloadLink} />
 
 {#if offline || live.updating}
   <div class="banner" class:info={live.updating} role="status">
