@@ -1,0 +1,11 @@
+# Packages for the backend built into the apps (Android: apps/android/runtime, desktop: apps/tauri/local).
+# Same versions as requirements.txt (tests/test_requirements_device.py checks this), without what only the
+# server needs: pywebpush (Web Push, with cryptography, aiohttp, py-vapid …). An app's WebView can't
+# subscribe to Web Push, so push.public_key() returns None there and nothing is ever sent.
+fastapi==0.162.6
+uvicorn==0.54.0
+websockets==17.4
+argon2-cffi==25.1.0
+python-multipart==0.0.33
+httpx==0.28.1
+paho-mqtt==2.1.0

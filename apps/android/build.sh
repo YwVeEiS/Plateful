@@ -7,14 +7,16 @@
 #   DEBUG=1              WebView inspectable via chrome://inspect
 #   PLATEFUL_APP_ID      app id (applicationId). Set your own before building, e.g.
 #                        org.example.plateful; the default is the placeholder com.example.plateful
+#   PROFILE_VENDORS      only pack these vendors' Orca profiles, e.g. Snapmaker,BBL (default: all, see runtime/build.sh)
 #   PLATEFUL_VERSION_CODE   versionCode (default: 1000 + number of Git commits); must grow with every update
 #   ANDROID_HOME, JAVA_HOME   default: Homebrew (android-commandlinetools, openjdk@21)
 # Result: apps/android/build/Plateful.apk
 #
-# The runtime (Orca + Python, runtime/build.sh, needs Docker) is only built when it is missing or
-# backend/requirements.txt has changed (or it predates the test models). Signed with ~/.android/plateful.keystore (created the first time,
-# password next to it in plateful.keystore.pass). Keep it safe: an update must be signed with the same key,
-# otherwise it only installs after uninstalling, and then the local data is gone.
+# The runtime (Orca + Python, runtime/build.sh, needs Docker) is only built when it is missing or one of its
+# inputs has changed (backend/requirements-device.txt, the scripts in runtime/, PROFILE_VENDORS).
+# Signed with ~/.android/plateful.keystore (created the first time, password next to it in plateful.keystore.pass).
+# Keep it safe: an update must be signed with the same key, otherwise it only installs after uninstalling, and
+# then the local data is gone.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
@@ -33,9 +35,8 @@ for f in "$BT/aapt2" "$BT/d8" "$JAR" "$JAVA_HOME/bin/javac"; do
 done
 
 RT="$B/runtime"
-REQ=$(shasum -a 256 "$ROOT/backend/requirements.txt" | cut -d' ' -f1)
-# runtimes from before the test models (handy_models) are built again too
-if ! grep -qs "requirements_sha256=$REQ" "$RT/runtime.txt" || ! grep -qs "^handy_models=" "$RT/runtime.txt"; then
+INPUTS=$("$HERE/runtime/build.sh" --inputs-hash)
+if ! grep -qs "^inputs_sha256=$INPUTS\$" "$RT/runtime.txt"; then
   step "Build the runtime (Orca + Python, Docker)"
   "$HERE/runtime/build.sh"
 fi
