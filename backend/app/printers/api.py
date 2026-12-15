@@ -16,7 +16,7 @@ from ..cameras import CameraError, mjpeg_response_iter, relay
 from ..db import get_db, row, transaction
 from ..engine import catalog, machines, nozzle, slicer
 from ..engine.profiles import ProfileError, first_value
-from . import bambu, discovery, moonraker, prusalink, slots
+from . import bambu, discovery, errors, moonraker, prusalink, slots
 from .base import PrinterError
 from .manager import load_row, manager
 
@@ -101,6 +101,15 @@ def get_printer(printer_id: int, user: dict = Depends(current_user)):
     if not p:
         raise HTTPException(404, {"code": "printer_not_found"})
     return p
+
+
+@router.get("/printers/{printer_id}/explain")
+def explain_report(printer_id: int, lang: str = "de", user: dict = Depends(current_user)):
+    """What the printer reports while paused or on an error, explained (HMS codes, Klipper messages)."""
+    p = manager.public(printer_id)
+    if not p:
+        raise HTTPException(404, {"code": "printer_not_found"})
+    return errors.explain(p.get("state") or {}, p.get("protocol") or "", p.get("serial"), lang)
 
 
 @router.post("/printers/discover")

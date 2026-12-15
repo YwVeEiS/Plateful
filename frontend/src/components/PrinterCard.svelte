@@ -12,6 +12,7 @@
   import { get, post } from '../lib/api.js';
   import { toast } from '../lib/ui.svelte.js';
   import { session } from '../lib/session.svelte.js';
+  import { reportView } from '../lib/report.js';
   import { store, modelLabel, queueOf, failedOf, duration, endClock, onColor, upsertPrinter, upsertJob } from '../lib/printers.svelte.js';
 
   let { printer, onsettings, detail = false } = $props();
@@ -92,7 +93,27 @@
     if (hms) return t('printers.reports_code', { code: `${hms[1].slice(0, 4)}-${hms[1].slice(4)}-${hms[2].slice(0, 4)}-${hms[2].slice(4)}` });
     return s.message || '';
   }
-  const pauseReport = $derived(status === 'paused' ? reportText() : '');
+  // "What does this message mean?": the backend explains codes and known Klipper messages (B2)
+  let reportItems = $state(null);
+  let reportFor = '';
+  let whatOpen = $state(false);
+  $effect(() => {
+    const key = (status === 'paused' || status === 'error') && (s.error || s.message)
+      ? `${status}|${s.error ?? ''}|${s.message ?? ''}|${i18n.lang}` : '';
+    if (key === reportFor) return;
+    reportFor = key;
+    reportItems = null;
+    if (!key) { whatOpen = false; return; }
+    get(`/printers/${printer.id}/explain?lang=${i18n.lang}`)
+      .then((r) => { if (reportFor === key) reportItems = r.items; })
+      .catch(() => {});
+  });
+  const ownText = (code) => {
+    const key = `printers.bambu.${code}`;
+    return t(key) === key ? null : t(key);
+  };
+  const report = $derived(reportItems ? reportView(t, reportItems, ownText) : null);
+  const pauseReport = $derived(status === 'paused' ? (report?.text || reportText()) : '');
   // The printer refills by itself from another slot (U1, AMS backup): an info, nothing to do
   const refilling = $derived(s.stage === 'refilling');
   function refillText() {
@@ -104,7 +125,7 @@
   const refillsDone = $derived(active && !refilling ? (s.refills ?? []).filter((r) => r.from && r.to) : []);
 
   function stageText() {
-    if (status === 'error') return s.error ? reportText() : t('printers.status.error');
+    if (status === 'error') return s.error ? (report?.text || reportText()) : t('printers.status.error');
     if (pauseReport) return pauseReport;
     if (s.stage) return t(`printers.stage.${s.stage}`) === `printers.stage.${s.stage}` ? s.stage : t(`printers.stage.${s.stage}`);
     return '';
@@ -212,6 +233,27 @@
     <div class="job">
       {#if jobTitle}<p class="job-name"><Name name={jobTitle} /></p>{/if}
       {#if stageText()}<p class="stage" class:err={status === 'error' || !!pauseReport}>{stageText()}</p>{/if}
+      {#if report && (status === 'error' || pauseReport)}
+        {#each report.more as m}<p class="stage err more">{m}</p>{/each}
+        <div class="report">
+          <button type="button" class="what" aria-expanded={whatOpen} onclick={() => (whatOpen = !whatOpen)}>
+            <Icon name="bulb" size={16} stroke={2.2} /><span>{t('report.what_to_do')}</span>
+            <Icon name="chevron-down" size={14} stroke={2.4} class={whatOpen ? 'what-chev open' : 'what-chev'} />
+          </button>
+          {#if whatOpen}
+            <div class="what-body">
+              {#if report.steps.length}
+                <ol>{#each report.steps as step}<li>{step}</li>{/each}</ol>
+              {/if}
+              {#if report.wiki}
+                <a class="wiki" href={report.wiki} target="_blank" rel="noopener noreferrer"><Icon name="link" size={14} stroke={2.2} />{t('report.wiki')}</a>
+              {/if}
+              {#if report.code}<p class="report-code">{t('report.code', { code: report.code })}</p>{/if}
+              {#if report.raw}<p class="report-code">{t('report.original', { raw: report.raw })}</p>{/if}
+            </div>
+          {/if}
+        </div>
+      {/if}
       {#if refilling}
         <p class="refill" role="status"><Icon name="info" size={16} stroke={2.2} /><span>{refillText()}</span></p>
       {:else}
@@ -453,6 +495,64 @@
   }
   .stage.err {
     color: var(--danger);
+  }
+  .stage.more {
+    margin-top: 2px;
+  }
+  .report {
+    margin-top: 8px;
+  }
+  .what {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 6px 12px;
+    border: 0;
+    border-radius: 18px;
+    background: var(--fill);
+    color: var(--text);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .what :global(.what-chev) {
+    color: var(--text-2);
+    transition: transform 0.2s var(--ease);
+  }
+  .what :global(.what-chev.open) {
+    transform: rotate(180deg);
+  }
+  .what-body {
+    margin-top: 8px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: var(--fill);
+    font-size: 14px;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+  .what-body ol {
+    margin: 0;
+    padding-left: 20px;
+  }
+  .what-body li + li {
+    margin-top: 4px;
+  }
+  .wiki {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+    color: var(--accent);
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .report-code {
+    margin-top: 6px;
+    color: var(--text-3);
+    font-size: 12px;
   }
   .refill {
     display: flex;
