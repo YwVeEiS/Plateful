@@ -62,7 +62,8 @@ def test_synchronous_stays_full_without_wal(tmp_path, monkeypatch):
         conn.close()
 
 
-def test_hash_outside_event_loop(client, admin, monkeypatch):
+def test_hash_outside_event_loop(client, admin, monkeypatch, tmp_path):
+    """Without a hash from the upload (link import, samples) store_model hashes in a worker thread."""
     calls = []
     real = printing._sha256
 
@@ -74,13 +75,16 @@ def test_hash_outside_event_loop(client, admin, monkeypatch):
 
     monkeypatch.setattr(printing, "_sha256", spy)
     data = _stl(20.0)
-    f = _upload(client, "Hash.stl", 20.0)
-    assert len(calls) == 1
+    config.FILES_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = config.FILES_DIR / ".import-test"
+    tmp.write_bytes(data)
     conn = db.connect()
     try:
+        f = asyncio.run(printing.store_model(conn, {"id": admin["id"]}, tmp, "Hash.stl"))
         r = conn.execute("SELECT sha256, size FROM files WHERE id = ?", (f["id"],)).fetchone()
     finally:
         conn.close()
+    assert len(calls) == 1
     assert r["sha256"] == hashlib.sha256(data).hexdigest() and r["size"] == len(data)
 
 
