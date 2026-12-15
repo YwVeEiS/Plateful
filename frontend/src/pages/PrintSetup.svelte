@@ -21,7 +21,6 @@
   import { t, i18n, errorText } from '../lib/i18n.svelte.js';
   import { get, post, ApiError } from '../lib/api.js';
   import { uploadFile } from '../lib/upload.js';
-  import { money } from '../lib/spools.svelte.js';
   import { go, route } from '../lib/router.svelte.js';
   import WishNote from '../components/WishNote.svelte';
   import { linkWish } from '../lib/wishes.svelte.js';
@@ -46,6 +45,10 @@
   import { deviceSlicer } from '../lib/nativeapp.js';
   import { sliceOnDevice } from '../lib/device.js';
   import { sliceTimeText } from '../lib/slicetime.js';
+  import PreCheck from '../components/PreCheck.svelte';
+  import { precheck } from '../lib/precheck.js';
+  import { enclosed } from '../lib/materials.js';
+  import { money, spoolStore, loadSpools } from '../lib/spools.svelte.js';
 
   let { fileId } = $props();
 
@@ -954,6 +957,51 @@
   );
   const printerBusy = $derived(['printing', 'paused', 'preparing'].includes(printer?.state?.status));
   const printerOffline = $derived(printer?.state?.status === 'offline');
+  // pre-print check (lib/precheck.js): the filaments this print uses, with the slot each one comes from
+  const checkFilaments = $derived(
+    shownIdx
+      .filter((i) => !used || used.includes(i))
+      .map((i) => ({ i, type: (pool ? null : toolFor(i)?.type) || filaments[i]?.type || null, tool: pool ? null : toolFor(i) ?? null })),
+  );
+  // how long a spool has been open comes from Spoolman: only load it when a slot names its spool
+  let spoolsAsked = false;
+  $effect(() => {
+    if (spoolsAsked || spoolStore.loaded || !checkFilaments.some((f) => f.tool?.spool_id)) return;
+    spoolsAsked = true;
+    loadSpools();
+  });
+  const fresh = $derived(!!result && !stale);
+  const checks = $derived(
+    printer
+      ? precheck({
+          printer: pool ? null : { protocol: printer.protocol, enclosed: enclosed(printer.model, model), plates: model?.plates ?? [] },
+          plate: pool ? null : plateType,
+          filaments: checkFilaments,
+          tools: pool ? [] : tools,
+          smart,
+          smartOff,
+          basic,
+          warnings: fresh ? (result.warnings ?? []) : [],
+          short: fresh ? short.map((f) => ({ spool_id: f.spool_id, missing: grams(f.missing), slot: f.slot })) : [],
+          spools: spoolStore.spools,
+          now: Date.now(),
+        })
+      : [],
+  );
+  let checksShown = $state(0);
+  function fixCheck(fix) {
+    if (fix.plate) plateType = fix.plate;
+    else if (fix.tool != null) mapping[fix.filament] = fix.tool;
+    else if (fix.basic) {
+      for (const [k, v] of Object.entries(fix.basic)) {
+        basic[k] = v;
+        if (k in manual) manual[k] = true;
+      }
+    }
+  }
+  function toChecks() {
+    document.getElementById('precheck')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
   const finishedJob = $derived(
     (printer?.state?.job_name || printer?.state?.job_file || '').replace(/\.(gcode\.3mf|gcode|3mf)$/i, '').replace(/_\d+$/, ''),
   );
@@ -1070,12 +1118,6 @@
             {/if}
             {#if sliceTime}
               <p class="cost slicetime">{t(sliceTime.key, sliceTime.vars)}</p>
-            {/if}
-            {#each short as f (f.spool_id)}
-              <p class="err short"><Icon name="warning" size={18} stroke={2} />{shortText(f)}</p>
-            {/each}
-            {#if result.warnings?.some((w) => w.code === 'nozzle_too_soft')}
-              <p class="err short"><Icon name="warning" size={18} stroke={2} />{t('print.nozzle_too_soft')}</p>
             {/if}
             {#if (result.grams?.filter((g) => g > 0).length ?? 0) > 1}
               <div class="per-color">
@@ -1273,6 +1315,7 @@
             {/if}
           {/if}
         {/if}
+        <PreCheck items={checks} onfix={fixCheck} bind:count={checksShown} />
         </div>
       </div>
     </div>
@@ -1299,6 +1342,12 @@
           <span>{t('print.slice_stale')}</span>
         {:else}
           <span>{t(primary === 'queue' ? 'print.ready_queue' : 'print.ready')}</span>
+        {/if}
+        {#if checksShown && !chaining && !slicing}
+          <button type="button" class="checkchip" onclick={toChecks}
+                  aria-label={`${t('precheck.title')}: ${checksShown === 1 ? t('precheck.count_one') : t('precheck.count', { n: checksShown })}`}>
+            <Icon name="warning" size={14} stroke={2.2} />{checksShown}
+          </button>
         {/if}
       </p>
       <div class="go-row" class:two={chaining || pool}>
@@ -1947,6 +1996,26 @@
     color: var(--danger);
   }
   .status .warn {
+    color: var(--warning, #ff9500);
+  }
+  /* pre-print check: how many notes, tap scrolls to the card */
+  .checkchip {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border: 0;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--warning, #ff9500) 18%, transparent);
+    color: var(--text);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+  }
+  .checkchip :global(svg) {
     color: var(--warning, #ff9500);
   }
   .jrow {

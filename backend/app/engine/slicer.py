@@ -534,7 +534,7 @@ def collect(job: SliceJob, code: int | None = 0, logtext: str = "", secs: float 
         "output": out.name,
         "slice_seconds": secs,
         "has_thumbnail": bool(thumb),
-        **_warnings(job),
+        **_warnings(job, res3mf, plate_no, logtext),
     }
 
 
@@ -643,11 +643,45 @@ def _nozzle_info(text: str, cfg: dict) -> str:
                   text, count=1)
 
 
-def _warnings(job: SliceJob) -> dict:
+# Orca's own warnings in slice_info.config (`<warning msg=… level=… error_code=…/>` per plate) and the CLI's
+# "got warnings: …" log line (only when Orca logs at info level). The pre-print check (lib/precheck.js) explains them.
+_ORCA_WARNING = re.compile(r'<warning\b([^>]*)/?>')
+_ATTR = re.compile(r'(\w+)\s*=\s*"([^"]*)"')
+_PLATE_INFO_ANY = re.compile(r'<plate>.*?<metadata key="index" value="(\d+)"/>.*?</plate>', re.S)
+_LOG_WARNING = re.compile(r"got warnings:\s*(.+)")
+
+
+def orca_warnings(info: str, plate: int, logtext: str = "") -> list[dict]:
+    out = []
+    for m in _PLATE_INFO_ANY.finditer(info):
+        if int(m[1]) != plate:
+            continue
+        for w in _ORCA_WARNING.finditer(m[0]):
+            a = dict(_ATTR.findall(w[1]))
+            msg = a.get("msg", "").strip()
+            if msg:
+                out.append({"code": "orca", "msg": msg[:300], "error_code": a.get("error_code") or None,
+                            "level": int(a["level"]) if a.get("level", "").isdigit() else None})
+    for m in _LOG_WARNING.finditer(logtext or ""):
+        msg = m[1].strip()[:300]
+        if msg and all(w["msg"] != msg for w in out):
+            out.append({"code": "orca", "msg": msg, "error_code": None, "level": None})
+    return out
+
+
+def _warnings(job: SliceJob, res3mf: Path | None = None, plate: int | None = None, logtext: str = "") -> dict:
+    out = []
     p = job.workdir / "nozzle_warning.json"
-    if not p.exists():
-        return {}
-    try:
-        return {"warnings": [{"code": "nozzle_too_soft", **json.loads(p.read_text(encoding="utf-8"))}]}
-    except (OSError, ValueError):
-        return {}
+    if p.exists():
+        try:
+            out.append({"code": "nozzle_too_soft", **json.loads(p.read_text(encoding="utf-8"))})
+        except (OSError, ValueError):
+            pass
+    if res3mf is not None:
+        try:
+            with zipfile.ZipFile(res3mf) as z:
+                info = z.read("Metadata/slice_info.config").decode(errors="ignore")
+        except (KeyError, OSError, zipfile.BadZipFile):
+            info = ""
+        out += orca_warnings(info, plate or job.plate, logtext)
+    return {"warnings": out} if out else {}
