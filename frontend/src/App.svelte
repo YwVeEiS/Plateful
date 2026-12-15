@@ -6,6 +6,7 @@
   import { routes, Printers, Setup, Login, Join, Reset } from './pages/routes.js';
   import { matchRoute, allowed, fallbackPath, segments } from './lib/routematch.js';
   import { warm } from './lib/lazy.svelte.js';
+  import { bootDone } from './lib/boot.js';
   import { route, go } from './lib/router.svelte.js';
   import { session, loadSession } from './lib/session.svelte.js';
   import { live, connectLive, disconnectLive } from './lib/live.svelte.js';
@@ -13,6 +14,12 @@
   import { t, errorText } from './lib/i18n.svelte.js';
 
   loadSession();
+
+  // no session because the server did not answer: the start splash gives way to the message with "Retry"
+  // (otherwise LazyPage removes it once the first page is there)
+  $effect(() => {
+    if (session.loaded && session.error && !session.user) bootDone();
+  });
 
   // pages are separate chunks: the printer list (start page) loads alongside the session
   if (!location.hash.replace(/^#\/?/, '')) Printers.load().catch(() => {});

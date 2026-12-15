@@ -71,6 +71,14 @@ export function applyLook(preview) {
   const theme = s.theme ?? 'auto';
   if (theme === 'auto') root.removeAttribute('data-theme');
   else root.setAttribute('data-theme', theme);
+  // index.html colours the start splash with it before the first paint (only signed in: the choice belongs to the account)
+  if (session.user && !preview) {
+    try {
+      localStorage.setItem('plateful-theme', theme);
+    } catch {
+      // no storage: the splash follows the system
+    }
+  }
   const accent = s.accent || session.app?.accent || 'blue';
   root.setAttribute('data-accent', accent);
   setLanguage(s.language && s.language !== 'auto' ? s.language : session.app?.default_language || 'auto');
