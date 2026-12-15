@@ -19,13 +19,17 @@ import os
 import shutil
 import sqlite3
 import threading
+import secrets
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
+from python_multipart.multipart import MultipartParseError, MultipartParser, parse_options_header
+from starlette.requests import ClientDisconnect
 
 from . import config, db, push, spools, stats, userprofiles
 from .auth import current_user
@@ -80,12 +84,15 @@ def _sha256(path: Path) -> tuple[str, int]:
     return h.hexdigest(), size
 
 
-async def store_model(conn, user: dict, tmp: Path, name: str) -> dict:
-    """Take a fully downloaded file as a model (upload and open from link). Moves or deletes tmp."""
+async def store_model(conn, user: dict, tmp: Path, name: str, digest: tuple[str, int] | None = None) -> dict:
+    """Take a fully downloaded file as a model (upload and open from link). Moves or deletes tmp.
+    digest: (sha256, size) when the caller already hashed the file while receiving it."""
     ext = Path(name).suffix.lower()
     if ext not in files3d.EXTENSIONS:
         raise HTTPException(400, {"code": "file_type"})
-    digest, size = await asyncio.to_thread(_sha256, tmp)   # large uploads must not block the event loop
+    if digest is None:
+        digest = await asyncio.to_thread(_sha256, tmp)   # large files must not block the event loop
+    digest, size = digest
     same = row(conn.execute("SELECT * FROM files WHERE user_id = ? AND sha256 = ? AND name = ? "
                             "AND deleted_at IS NULL", (user["id"], digest, name)))
     if same and model_path(same).exists():
@@ -100,7 +107,105 @@ async def store_model(conn, user: dict, tmp: Path, name: str) -> dict:
         fid = cur.lastrowid
     file_dir(fid).mkdir(parents=True, exist_ok=True)
     shutil.move(tmp, file_dir(fid) / f"model{ext}")
+    if ext == ".stl":
+        pack_stl_later(file_dir(fid) / f"model{ext}")
     return public_file(row(conn.execute("SELECT * FROM files WHERE id = ?", (fid,))))
+
+
+# --- Streaming upload ------------------------------------------------------------------
+# The multipart body goes straight into the target file and the SHA-256 is computed on the way: one write,
+# no spool file in /tmp, no copy, no second read for the hash.
+
+UPLOAD_FLUSH = 1024 * 1024   # write and hash in a worker thread once this much has come in
+FORM_OVERHEAD = 64 * 1024    # boundary and part headers on top of the file itself
+
+
+def _write_hash(out, h, parts: list) -> None:
+    for b in parts:
+        h.update(b)
+        out.write(b)
+
+
+async def receive_upload(request: Request, dest: Path, default_name: str,
+                         check_name: Callable[[str], None]) -> tuple[str, tuple[str, int]]:
+    """Stream the form field "file" of a multipart request into dest. Returns (file name, (sha256, size)).
+
+    check_name raises for an unwanted name as soon as the part header is read, before any data is stored.
+    Limit MAX_UPLOAD_MB (413, also up front from Content-Length). dest is left behind on errors: the caller
+    deletes it."""
+    limit = config.MAX_UPLOAD_MB * 1024 * 1024
+    too_big = HTTPException(413, {"code": "file_too_big", "max_mb": config.MAX_UPLOAD_MB})
+    ctype, opts = parse_options_header(request.headers.get("content-type"))
+    boundary = opts.get(b"boundary")
+    if ctype != b"multipart/form-data" or not boundary:
+        raise HTTPException(422, {"code": "no_file"})
+    try:
+        declared = int(request.headers.get("content-length") or 0)
+    except ValueError:
+        declared = 0
+    if declared > limit + FORM_OVERHEAD:
+        raise too_big
+
+    st = {"field": b"", "value": b"", "headers": {}, "in_file": False, "name": None, "done": False,
+          "size": 0, "pending": [], "pending_len": 0}
+
+    def part_begin():
+        st["headers"] = {}
+
+    def header_field(data, start, end):
+        st["field"] += data[start:end]
+
+    def header_value(data, start, end):
+        st["value"] += data[start:end]
+
+    def header_end():
+        st["headers"][st["field"].lower()] = st["value"]
+        st["field"] = st["value"] = b""
+
+    def headers_finished():
+        _, disp = parse_options_header(st["headers"].get(b"content-disposition"))
+        if disp.get(b"name") == b"file" and b"filename" in disp and st["name"] is None:
+            name = Path(disp[b"filename"].decode("utf-8", "replace")).name[:200] or default_name
+            check_name(name)
+            st["name"] = name
+            st["in_file"] = True
+
+    def part_data(data, start, end):
+        if not st["in_file"]:
+            return
+        st["size"] += end - start
+        if st["size"] > limit:
+            raise too_big
+        st["pending"].append(memoryview(data)[start:end])
+        st["pending_len"] += end - start
+
+    def part_end():
+        if st["in_file"]:
+            st["in_file"] = False
+            st["done"] = True
+
+    parser = MultipartParser(boundary, {
+        "on_part_begin": part_begin, "on_header_field": header_field, "on_header_value": header_value,
+        "on_header_end": header_end, "on_headers_finished": headers_finished, "on_part_data": part_data,
+        "on_part_end": part_end})
+    h = hashlib.sha256()
+    with open(dest, "wb") as out:
+        try:
+            async for chunk in request.stream():
+                parser.write(chunk)
+                if st["pending_len"] >= UPLOAD_FLUSH:
+                    parts, st["pending"], st["pending_len"] = st["pending"], [], 0
+                    await asyncio.to_thread(_write_hash, out, h, parts)
+            parser.finalize()
+        except ClientDisconnect:
+            raise HTTPException(400, {"code": "upload_aborted"}) from None
+        except MultipartParseError:
+            raise HTTPException(400, {"code": "upload_broken"}) from None
+        if not st["done"]:
+            raise HTTPException(422 if st["name"] is None else 400,
+                                {"code": "no_file" if st["name"] is None else "upload_aborted"})
+        await asyncio.to_thread(_write_hash, out, h, st["pending"])
+    return st["name"], (h.hexdigest(), st["size"])
 
 
 def refresh_analyses() -> int:
@@ -125,24 +230,17 @@ def refresh_analyses() -> int:
 
 
 @router.post("/files")
-async def upload_file(file: UploadFile = File(...), user: dict = Depends(current_user),
+async def upload_file(request: Request, user: dict = Depends(current_user),
                       conn: sqlite3.Connection = Depends(get_db)):
-    name = Path(file.filename or "modell.stl").name[:200]
-    ext = Path(name).suffix.lower()
-    if ext not in files3d.EXTENSIONS:
-        raise HTTPException(400, {"code": "file_type"})
+    def check(name: str) -> None:
+        if Path(name).suffix.lower() not in files3d.EXTENSIONS:
+            raise HTTPException(400, {"code": "file_type"})
+
     config.FILES_DIR.mkdir(parents=True, exist_ok=True)
-    tmp = config.FILES_DIR / f".upload-{user['id']}-{id(file)}{ext}"
-    size = 0
-    limit = config.MAX_UPLOAD_MB * 1024 * 1024
+    tmp = config.FILES_DIR / f".upload-{user['id']}-{secrets.token_urlsafe(8)}"
     try:
-        with open(tmp, "wb") as out:
-            while chunk := await file.read(1024 * 1024):
-                size += len(chunk)
-                if size > limit:
-                    raise HTTPException(413, {"code": "file_too_big", "max_mb": config.MAX_UPLOAD_MB})
-                out.write(chunk)
-        return await store_model(conn, user, tmp, name)
+        name, digest = await receive_upload(request, tmp, "modell.stl", check)
+        return await store_model(conn, user, tmp, name, digest)
     finally:
         tmp.unlink(missing_ok=True)
 
@@ -218,9 +316,72 @@ def get_file(file_id: int, user: dict = Depends(current_user), conn: sqlite3.Con
 
 
 @router.get("/files/{file_id}/model")
-def get_model(file_id: int, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
+async def get_model(file_id: int, request: Request, user: dict = Depends(current_user),
+                    conn: sqlite3.Connection = Depends(get_db)):
     r = _get_file(conn, file_id, user)
-    return FileResponse(model_path(r), filename=r["name"], headers={"Cache-Control": "private, max-age=86400"})
+    path = model_path(r)
+    headers = {"Cache-Control": "private, max-age=86400"}
+    if r["ext"] != ".stl":   # 3MF is a ZIP already
+        return FileResponse(path, filename=r["name"], headers=headers)
+    headers["Vary"] = "Accept-Encoding"
+    gz = stl_gz(path)
+    if gz and "gzip" in request.headers.get("accept-encoding", ""):
+        headers["Content-Encoding"] = "gzip"
+        return FileResponse(gz, media_type=STL_TYPE, filename=r["name"], headers=headers)
+    if not gz and path.exists():
+        pack_stl_later(path)   # this request gets it unpacked, the next ones packed
+    return FileResponse(path, media_type=STL_TYPE, filename=r["name"], headers=headers)
+
+
+# Binary STL packs by 20-85 % (measured: organic models ~20-40 %, CAD parts 65-85 %), but gzip only manages
+# ~40-60 MB/s per core. Packed on every request, a large model would come slower over the LAN than unpacked.
+# So it is packed once in the background (after the upload, older files on their first request) and kept
+# next to the model; requests then only read a file.
+STL_TYPE = "model/stl"
+STL_GZ_LEVEL = 6
+STL_GZ_MIN_SAVING = 0.1   # below that, don't keep a second copy
+_packing: set[Path] = set()
+
+
+def stl_gz(model: Path) -> Path | None:
+    """The packed copy of model, if it exists."""
+    gz = model.with_name(model.name + ".gz")
+    return gz if gz.is_file() else None
+
+
+def _pack_stl(model: Path) -> Path | None:
+    gz = model.with_name(model.name + ".gz")
+    skip = model.with_name(model.name + ".nogz")   # packing didn't pay off: don't try again
+    if gz.is_file() or skip.exists():
+        return stl_gz(model)
+    tmp = model.with_name(f"{model.name}.gz.{os.getpid()}.{threading.get_ident()}.tmp")
+    try:
+        with open(model, "rb") as src, gzip.GzipFile(tmp, "wb", compresslevel=STL_GZ_LEVEL, mtime=0) as out:
+            shutil.copyfileobj(src, out, 1024 * 1024)
+        if tmp.stat().st_size > model.stat().st_size * (1 - STL_GZ_MIN_SAVING):
+            skip.touch()
+            return None
+        tmp.replace(gz)
+        return gz
+    except OSError:   # file deleted meanwhile, disk full: then it stays unpacked
+        return None
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def pack_stl_later(model: Path) -> None:
+    """Pack model in a worker thread, once at a time per file. Needs a running event loop."""
+    if model in _packing:
+        return
+    _packing.add(model)
+
+    async def run():
+        try:
+            await asyncio.to_thread(_pack_stl, model)
+        finally:
+            _packing.discard(model)
+
+    asyncio.get_running_loop().create_task(run())
 
 
 @router.get("/files/{file_id}/plates/{plate}.png")

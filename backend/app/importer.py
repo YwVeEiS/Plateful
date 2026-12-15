@@ -25,14 +25,14 @@ from pathlib import Path
 from urllib.parse import unquote, urljoin, urlparse
 
 import httpx
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from . import config
 from .auth import current_user
 from .db import get_db, row
 from .engine import files3d
-from .printing import store_model
+from .printing import receive_upload, store_model
 
 log = logging.getLogger("plateful.importer")
 router = APIRouter(prefix="/api/import", tags=["import"])
@@ -361,14 +361,15 @@ async def _fetch_source(ref: str, url: str, token: str | None, dest: Path) -> st
     raise ImportError_("link_invalid")
 
 
-async def _finish(conn, user: dict, tmp: Path, name: str) -> dict:
-    """Evaluate a downloaded file: model → {file}; ZIP with one model → {file}; with several → {pack, entries}."""
+async def _finish(conn, user: dict, tmp: Path, name: str, digest: tuple[str, int] | None = None) -> dict:
+    """Evaluate a downloaded file: model → {file}; ZIP with one model → {file}; with several → {pack, entries}.
+    digest: (sha256, size) of tmp, if already computed while receiving."""
     work = _imports_dir()
     if Path(name).suffix.lower() in MODEL_EXT:
-        return {"file": await store_model(conn, user, tmp, name)}
+        return {"file": await store_model(conn, user, tmp, name, digest)}
     is_zip = zipfile.is_zipfile(tmp)
     if is_zip and await asyncio.to_thread(_is_3mf, tmp):
-        return {"file": await store_model(conn, user, tmp, Path(name).stem + ".3mf")}
+        return {"file": await store_model(conn, user, tmp, Path(name).stem + ".3mf", digest)}
     if not is_zip:
         raise ImportError_("file_type")
     entries = await asyncio.to_thread(_pack_entries, tmp)
@@ -474,24 +475,20 @@ async def fetch(body: FetchIn, user: dict = Depends(current_user), conn: sqlite3
 
 
 @router.post("/upload")
-async def upload_pack(file: UploadFile = File(...), user: dict = Depends(current_user),
+async def upload_pack(request: Request, user: dict = Depends(current_user),
                       conn: sqlite3.Connection = Depends(get_db)):
-    """Drop a ZIP (e.g. downloaded from Thingiverse in the browser): treat it like a downloaded package."""
+    """Drop a ZIP (e.g. downloaded from Thingiverse in the browser): treat it like a downloaded package.
+    The body is streamed straight into the work folder (see printing.receive_upload)."""
     _cleanup_packs()
-    name = Path(file.filename or "paket.zip").name[:200]
-    if Path(name).suffix.lower() != ".zip":
-        raise HTTPException(400, {"code": "file_type"})
+
+    def check(name: str) -> None:
+        if Path(name).suffix.lower() != ".zip":
+            raise HTTPException(400, {"code": "file_type"})
+
     tmp = _imports_dir() / f"{user['id']}-{secrets.token_urlsafe(8)}.part"
-    limit = config.MAX_UPLOAD_MB * 1024 * 1024
-    size = 0
     try:
-        with open(tmp, "wb") as out:
-            while chunk := await file.read(1024 * 1024):
-                size += len(chunk)
-                if size > limit:
-                    raise HTTPException(413, {"code": "file_too_big", "max_mb": config.MAX_UPLOAD_MB})
-                out.write(chunk)
-        return await _finish(conn, user, tmp, name)
+        name, digest = await receive_upload(request, tmp, "paket.zip", check)
+        return await _finish(conn, user, tmp, name, digest)
     except ImportError_ as e:
         raise _fail(e) from None
     finally:
