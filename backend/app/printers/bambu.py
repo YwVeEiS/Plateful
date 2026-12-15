@@ -237,12 +237,14 @@ class BambuAdapter(Adapter):
             exist = None
         for unit in ams:
             uid = int(unit.get("id", 0))
+            damp = _humidity(unit)
             for tray in unit.get("tray") or []:
                 tid = int(tray.get("id", 0))
                 index = uid * 4 + tid
                 ttype = tray.get("tray_type") or None
                 present = None if exist is None else bool(exist >> index & 1)
-                tools.append(self._tool(index, f"{'ABCD'[uid] if uid < 4 else uid}{tid + 1}", tray, ttype, present))
+                tools.append({**self._tool(index, f"{'ABCD'[uid] if uid < 4 else uid}{tid + 1}", tray, ttype, present),
+                              **damp})
         vt = p.get("vt_tray")
         if vt:
             tools.append(self._tool(EXTERNAL_SPOOL, "ext", vt, vt.get("tray_type") or None))
@@ -757,3 +759,12 @@ def _int(v) -> int | None:
     except (TypeError, ValueError):
         return None
     return n if n > 0 else None
+
+
+def _humidity(unit: dict) -> dict:
+    """Humidity of one AMS, only read (pre-print check). `humidity` is Bambu's level 1–5, where 1 is the
+    dampest and 5 the driest (Bambu Studio draws level 1 as a full drop and its colour scale starts red);
+    newer firmware also sends `humidity_raw` in percent."""
+    level, raw = _int(unit.get("humidity")), _int(unit.get("humidity_raw"))
+    return {"humidity_level": level if level and level <= 5 else None,
+            "humidity": raw if raw is not None and raw <= 100 else None}
