@@ -5,6 +5,7 @@
   import Page from '../components/Page.svelte';
   import Button from '../components/Button.svelte';
   import Icon from '../components/Icon.svelte';
+  import Name from '../components/Name.svelte';
   import List from '../components/List.svelte';
   import Row from '../components/Row.svelte';
   import Segmented from '../components/Segmented.svelte';
@@ -1118,7 +1119,7 @@
                 <div class="platewrap">
                   <button type="button" class="plate" class:sel={p.index === plate} class:also={on && p.index !== plate} onclick={() => showPlate(p.index)}>
                     {#if p.thumbnail}<img src={`/api/files/${fileId}/plates/${p.index}.png`} alt="" />{/if}
-                    <span>{p.name || t('print.plate_n', { n: p.index })}</span>
+                    <span class="plname"><Name name={p.name || t('print.plate_n', { n: p.index })} lines={1} keep={3} /></span>
                   </button>
                   <button
                     type="button"
@@ -1790,6 +1791,15 @@
     background: var(--fill);
     color: inherit;
     font-size: 12px;
+  }
+  .plname {
+    max-width: 100%;
+    min-width: 0;
+  }
+  /* without a picture the name is at the top: keep it clear of the tick */
+  .plate:not(:has(img)) .plname {
+    align-self: stretch;
+    padding-right: 22px;
   }
   .platewrap {
     position: relative;

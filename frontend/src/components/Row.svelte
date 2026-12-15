@@ -1,7 +1,9 @@
 <script>
   // One row in a List: icon (coloured square), title, subtitle, value on the right, chevron.
   // Tappable with href/onclick. Content on the right via the snippet `trailing`.
+  // Long titles (file and model names) take at most two lines (Name.svelte).
   import Icon from './Icon.svelte';
+  import Name from './Name.svelte';
 
   let {
     icon = '',
@@ -30,7 +32,7 @@
     {#if children}
       {@render children()}
     {:else}
-      <span class="title" class:danger>{title}</span>
+      <span class="title" class:danger><Name name={title} /></span>
       {#if subtitle}<span class="subtitle">{subtitle}</span>{/if}
     {/if}
   </span>

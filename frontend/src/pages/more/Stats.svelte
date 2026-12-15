@@ -7,8 +7,10 @@
   import Button from '../../components/Button.svelte';
   import EmptyState from '../../components/EmptyState.svelte';
   import Icon from '../../components/Icon.svelte';
+  import Name from '../../components/Name.svelte';
   import Troubleshoot from '../../components/troubleshoot/Troubleshoot.svelte';
   import { get } from '../../lib/api.js';
+  import { shortName } from '../../lib/names.js';
   import { t, i18n, errorText, formatDate } from '../../lib/i18n.svelte.js';
   import { route } from '../../lib/router.svelte.js';
   import { store, loadPrinters, duration } from '../../lib/printers.svelte.js';
@@ -120,7 +122,7 @@
 
   function sub(it) {
     const parts = [formatDate(it.finished_at, { time: true })];
-    if (printer === 'all' && it.printer) parts.push(it.printer);
+    if (printer === 'all' && it.printer) parts.push(shortName(it.printer, 24));
     if (it.seconds) parts.push(duration(it.seconds));
     if (it.grams) parts.push(grams(it.grams));
     if (it.cost || it.energy_cost) parts.push(costText(it));
@@ -240,7 +242,7 @@
               {/if}
             </span>
             <span class="text">
-              <span class="title">{it.name}</span>
+              <span class="title"><Name name={it.name} /></span>
               <small>{sub(it)}</small>
             </span>
             {#if it.status !== 'done'}
@@ -455,9 +457,6 @@
   .text .title {
     font-size: 17px;
     font-weight: 400;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
   .text small {
     color: var(--text-2);
