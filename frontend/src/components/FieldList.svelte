@@ -1,10 +1,13 @@
 <script>
   // Fields by group (advanced settings, profile editor). Shows the value from `defaults` as long as it
   // isn't changed in `values`; `onset(key, value)` reports every change (null = back to the default).
+  // ⓘ after a label opens its explanation in plain language (InfoSheet, texts in locales/<lang>/explain.js).
   import List from './List.svelte';
   import Switch from './Switch.svelte';
   import Icon from './Icon.svelte';
+  import InfoSheet from './InfoSheet.svelte';
   import { t } from '../lib/i18n.svelte.js';
+  import { hasExplain } from '../lib/explain.js';
 
   let {
     groups,
@@ -37,6 +40,20 @@
     set(f, Math.min(f.max, Math.max(f.min, f.type === 'float' ? n : Math.round(n))));
   }
 
+  let info = $state(null); // { key, title, group } of the open explanation
+  let infoOpen = $state(false);
+
+  function explain(f) {
+    info = { key: f.key, title: label(f), group: groupLabel(f.group) };
+    infoOpen = true;
+  }
+
+  // last word (after a space or hyphen) stays with the ⓘ: "Elefantenfuß-Ausgleich" → ["Elefantenfuß-", "Ausgleich"]
+  function splitLast(s) {
+    const i = Math.max(s.lastIndexOf(' '), s.lastIndexOf('-'));
+    return i < 0 ? ['', s] : [s.slice(0, i + 1), s.slice(i + 1)];
+  }
+
   function optLabel(f, o) {
     const k = `adv.opt.${f.key}.${o}`;
     const s = t(k);
@@ -52,7 +69,13 @@
         {@const mod = f.key in values}
         <div class="field" class:mod>
           <span class="name">
-            {label(f)}
+            {#if hasExplain(f.key, t)}
+              {@const [head, last] = splitLast(label(f))}
+              <!-- the ⓘ stays with the last word when the label wraps -->
+              <span class="text">{head}<span class="nowrap">{last}<button class="help" type="button" onclick={() => explain(f)} aria-label={t('explain.open', { name: label(f) })} data-help={f.key}><Icon name="info" size={16} stroke={2} /></button></span></span>
+            {:else}
+              <span class="text">{label(f)}</span>
+            {/if}
             {#if mod && !disabled}
               <button class="reset" type="button" onclick={() => set(f, null)} aria-label={t('adv.reset')} title={t('adv.reset_to', { v: defaults[f.key] ?? '–' })}>
                 <Icon name="undo" size={14} stroke={2.2} />
@@ -90,6 +113,8 @@
   {/if}
 {/each}
 
+<InfoSheet bind:open={infoOpen} key={info?.key} title={info?.title ?? ''} group={info?.group ?? ''} />
+
 <style>
   .field {
     display: flex;
@@ -107,6 +132,27 @@
     display: flex;
     align-items: center;
     gap: 6px;
+  }
+  .text {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  /* last word + ⓘ move to the next line together; only wider than the whole column do they split */
+  .nowrap {
+    display: inline-block;
+    max-width: 100%;
+  }
+  .help {
+    display: inline-flex;
+    vertical-align: -3px;
+    margin: -10px -6px -10px 0;
+    padding: 10px 6px 10px 6px;
+    border: 0;
+    background: none;
+    color: var(--text-2);
+  }
+  .help:hover {
+    color: var(--accent);
   }
   .mod .name {
     color: var(--accent);
