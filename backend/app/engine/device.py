@@ -9,6 +9,11 @@ Ablauf:
 
 Paths in the package are {W} (work folder); each side picks its own. The device only runs Orca,
 with the same retries as the server (slicer.execute).
+
+Reuse: the web app first fetches the lean package (job_zip_lean). Its model file is listed as pieces with their
+SHA-256, and the big pieces (the meshes) are left out; the device takes them from its cache, which it fills from
+every package it slices. If a piece is missing, the device answers device_cache_miss (an older app rejects the
+unknown file names with device_zip_invalid), and the web app fetches the full package (job_zip) as before.
 """
 from __future__ import annotations
 
@@ -25,9 +30,11 @@ import uuid
 import zipfile
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
 from .. import config
+from ..auth import current_user
+from ..db import get_db
 from . import slicer
 
 DEVICE_TIMEOUT = 900          # how long the server waits for the device
@@ -38,6 +45,16 @@ W = "{W}"
 _RESULT_NAMES = re.compile(r"^(result\.gcode\.3mf|result\.json|device-result\.json)$")
 # Files allowed in the server's package
 _JOB_NAMES = re.compile(r"^[\w .()@+,-]{1,200}\.(json|3mf|stl|obj|step|stp)$")
+_MODEL_NAMES = re.compile(r"^[\w .()@+,-]{1,200}\.(3mf|stl|obj|step|stp)$")
+
+# Reuse (lean package): manifest and pieces have names an older device rejects (device_zip_invalid)
+REUSE_MANIFEST = "reuse.manifest"
+_PIECE_NAME = re.compile(r"^([0-9a-f]{64})\.piece$")
+REUSE_MIN = 64 * 1024              # smaller pieces always travel in the package, bigger ones are cached
+CACHE_MAX = 1024 * 1024 * 1024     # device cache, oldest pieces go first
+# A 3MF member is cut after each object and before the build items: the meshes stay the same when only the
+# placement (build items) changes. Tiny neighbours are merged, so the cut points depend only on the content.
+_CUTS = re.compile(rb"</object>|(?=<build[\s>])")
 
 log = logging.getLogger(__name__)
 
@@ -81,6 +98,64 @@ def job_zip(workdir: Path) -> bytes:
         for p in sorted(workdir.iterdir()):
             if p.is_file() and (p.name == "device.json" or _JOB_NAMES.match(p.name)):
                 z.write(p, p.name)
+    return buf.getvalue()
+
+
+def _pieces(data: bytes) -> list[bytes]:
+    out, start = [], 0
+    for cut in [m.end() for m in _CUTS.finditer(data)] + [len(data)]:
+        if cut > start and (cut - start >= REUSE_MIN or cut == len(data)):
+            out.append(data[start:cut])
+            start = cut
+    return out
+
+
+def _sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _file_sha(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def _model_pieces(path: Path):
+    """Members of a 3MF with their pieces: (name, [bytes]). Other model files are one piece (the whole file)."""
+    with zipfile.ZipFile(path) as z:
+        for info in z.infolist():
+            if not info.is_dir():
+                yield info.filename, _pieces(z.read(info))
+
+
+def job_zip_lean(workdir: Path) -> bytes:
+    """Package like job_zip, but the model files as pieces: small ones inside, big ones only by SHA-256."""
+    files, inline = [], {}
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as z:
+        for p in sorted(workdir.iterdir()):
+            if not p.is_file() or not (p.name == "device.json" or _JOB_NAMES.match(p.name)):
+                continue
+            if not _MODEL_NAMES.match(p.name) or p.stat().st_size < REUSE_MIN:
+                z.write(p, p.name)
+                continue
+            if not zipfile.is_zipfile(p):
+                files.append({"name": p.name, "pieces": [_file_sha(p)]})
+                continue
+            members = []
+            for name, pieces in _model_pieces(p):
+                shas = []
+                for piece in pieces:
+                    sha = _sha(piece)
+                    shas.append(sha)
+                    if len(piece) < REUSE_MIN and sha not in inline:
+                        inline[sha] = True
+                        z.writestr(f"{sha}.piece", piece)
+                members.append({"name": name, "pieces": shas})
+            files.append({"name": p.name, "members": members})
+        z.writestr(REUSE_MANIFEST, json.dumps({"v": 1, "files": files}))
     return buf.getvalue()
 
 
@@ -137,6 +212,105 @@ def device_key() -> str:
     return hashlib.sha256(f"plateful-device:{config.LOCAL_KEY}".encode()).hexdigest()
 
 
+def _cache_dir() -> Path:
+    d = config.DATA_DIR / "device" / "cache"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _cache_put(cache: Path, data: bytes | None = None, src: Path | None = None) -> None:
+    sha = _sha(data) if data is not None else _file_sha(src)
+    dest = cache / sha
+    if dest.exists():
+        dest.touch()
+        return
+    tmp = cache / f".{uuid.uuid4().hex}"
+    if data is not None:
+        tmp.write_bytes(data)
+    else:
+        shutil.copyfile(src, tmp)
+    tmp.replace(dest)
+
+
+def _cache_fill(work: Path) -> None:
+    """Keep the big pieces of the package's model files for the next lean package."""
+    cache = _cache_dir()
+    for p in work.iterdir():
+        if not p.is_file() or not _MODEL_NAMES.match(p.name) or p.stat().st_size < REUSE_MIN:
+            continue
+        if not zipfile.is_zipfile(p):
+            _cache_put(cache, src=p)
+            continue
+        for _name, pieces in _model_pieces(p):
+            for piece in pieces:
+                if len(piece) >= REUSE_MIN:
+                    _cache_put(cache, piece)
+    _cache_prune(cache)
+
+
+def _cache_prune(cache: Path, limit: int = CACHE_MAX) -> None:
+    entries = sorted((e.stat().st_mtime, e.stat().st_size, e) for e in cache.iterdir() if e.is_file())
+    total = sum(size for _, size, _ in entries)
+    for _, size, e in entries:
+        if total <= limit:
+            break
+        e.unlink(missing_ok=True)
+        total -= size
+
+
+def _rebuild(work: Path) -> None:
+    """Lean package: put the model files back together from the pieces in the package and in the cache."""
+    try:
+        spec = json.loads((work / REUSE_MANIFEST).read_text(encoding="utf-8"))
+        files = spec["files"]
+        assert spec.get("v") == 1 and isinstance(files, list) and all(isinstance(f, dict) for f in files)
+        assert all(isinstance(m, dict) for f in files for m in f.get("members") or [])
+    except (ValueError, KeyError, TypeError, AssertionError):
+        raise HTTPException(400, {"code": "device_zip_invalid"}) from None
+    cache = _cache_dir()
+
+    def piece_path(sha) -> Path | None:
+        if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{64}", sha):
+            raise HTTPException(400, {"code": "device_zip_invalid"})
+        for p in (work / f"{sha}.piece", cache / sha):
+            if p.exists():
+                return p
+        return None
+
+    wanted = [sha for f in files for sha in (
+        f.get("pieces") or [s for m in f.get("members") or [] for s in m.get("pieces") or []])]
+    missing = [sha for sha in wanted if piece_path(sha) is None]
+    if missing:
+        raise HTTPException(409, {"code": "device_cache_miss", "detail": f"{len(set(missing))} pieces"})
+    for f in files:
+        name = f.get("name")
+        if not isinstance(name, str) or not _MODEL_NAMES.match(name) or (work / name).exists():
+            raise HTTPException(400, {"code": "device_zip_invalid"})
+        if "members" not in f:
+            with open(work / name, "wb") as out:
+                for sha in f["pieces"]:
+                    with open(piece_path(sha), "rb") as src:
+                        shutil.copyfileobj(src, out)
+            continue
+        # stored: only Orca reads it, right away and on this device
+        with zipfile.ZipFile(work / name, "w", zipfile.ZIP_STORED) as z:
+            for m in f["members"]:
+                mname = m.get("name")
+                if (not isinstance(mname, str) or not mname or len(mname) > 300 or mname.startswith("/")
+                        or ".." in mname.split("/") or "\\" in mname):
+                    raise HTTPException(400, {"code": "device_zip_invalid"})
+                with z.open(zipfile.ZipInfo(mname, (1980, 1, 1, 0, 0, 0)), "w", force_zip64=True) as out:
+                    for sha in m.get("pieces") or []:
+                        with open(piece_path(sha), "rb") as src:
+                            shutil.copyfileobj(src, out)
+    for sha in set(wanted):
+        if (cache / sha).exists():
+            (cache / sha).touch()  # recently used: pruned last
+    for p in work.glob("*.piece"):
+        p.unlink()
+    (work / REUSE_MANIFEST).unlink()
+
+
 # Orca command from the package: only the switches slicer.build_command uses, paths only in the work folder.
 # So a package can't make Orca read or write files anywhere else.
 _FLAG_VALUE = {"--slice": r"\d{1,3}", "--arrange": r"[01]", "--orient": r"[01]", "--export-3mf": r"result\.gcode\.3mf",
@@ -188,6 +362,13 @@ def _error(status: int, detail, headers: dict) -> Response:
     return Response(json.dumps({"detail": detail}), status_code=status, media_type="application/json", headers=headers)
 
 
+@router.get("/api/slices/{sid}/device-job-lean")
+def device_job_lean(sid: int, user: dict = Depends(current_user), conn=Depends(get_db)):
+    """Server: the package without the meshes the device already has (job_zip_lean)."""
+    from ..printing import _device_slice  # printing imports this module
+    return Response(job_zip_lean(_device_slice(conn, sid, user)), media_type="application/zip")
+
+
 @router.options("/api/device/slice")
 def device_preflight(request: Request):
     if not config.LOCAL_KEY:
@@ -223,7 +404,16 @@ async def device_slice(request: Request):
     work = config.DATA_DIR / "device" / uuid.uuid4().hex
     work.mkdir(parents=True)
     try:
-        _extract(data, work, re.compile(r"^(device\.json|" + _JOB_NAMES.pattern[1:-1] + r")$"))
+        names = _extract(data, work, re.compile(
+            r"^(device\.json|" + re.escape(REUSE_MANIFEST) + "|" + _PIECE_NAME.pattern[1:-1] + "|"
+            + _JOB_NAMES.pattern[1:-1] + r")$"))
+        if REUSE_MANIFEST in names:
+            await asyncio.to_thread(_rebuild, work)
+        else:
+            try:
+                await asyncio.to_thread(_cache_fill, work)
+            except OSError:
+                log.warning("Device cache not filled", exc_info=True)
         spec = json.loads((work / "device.json").read_text(encoding="utf-8"))
         raw = [str(a) for a in spec.get("args", [])]
         if not _args_ok(raw):

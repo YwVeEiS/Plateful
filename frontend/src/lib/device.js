@@ -3,6 +3,7 @@
 // The server then evaluates it like its own run (preview, layers, printing stay the same).
 import { api } from './api.js';
 import { deviceSlicer } from './nativeapp.js';
+import { sliceWithReuse } from './devicereuse.js';
 
 const running = new Set();
 
@@ -32,13 +33,13 @@ function appError(e) {
   }
 }
 
-/** Slice a package on this device; returns the result zip as a Blob or {code, detail}. */
-async function runOnDevice(dev, job) {
+/** Slice a package (Blob) on this device; returns the result zip as a Blob or {code, detail}. */
+async function runOnDevice(dev, pkg) {
   const invoke = tauriInvoke();
   if (invoke) {
     try {
       // as Base64: from a page served by the server, Tauri's IPC goes over JSON (local.rs)
-      const out = await invoke('device_slice', { zip: await toBase64(await job.blob()) });
+      const out = await invoke('device_slice', { zip: await toBase64(pkg) });
       return { blob: await (await fetch(`data:application/zip;base64,${out}`)).blob() };
     } catch (e) {
       return appError(e);
@@ -49,7 +50,7 @@ async function runOnDevice(dev, job) {
     res = await fetch(`${dev.base}/api/device/slice`, {
       method: 'POST',
       headers: { 'X-Plateful': '1', 'X-Plateful-Device': dev.key },
-      body: await job.blob(),
+      body: pkg,
     });
   } catch (e) {
     return { code: 'device_unreachable', detail: e?.message || '' };
@@ -78,9 +79,15 @@ export async function sliceOnDevice(id) {
   running.add(id);
   try {
     if (!dev) return await fail(id, 'device_off');
-    const job = await api(`/slices/${id}/device-job`, { raw: true });
-    if (!job.ok) return; // no longer waiting (replaced, already done)
-    const r = await runOnDevice(dev, job);
+    // the model usually stays on the device from the last slice: first the package without it (devicereuse.js)
+    const stats = {};
+    const r = await sliceWithReuse(
+      (lean) => api(`/slices/${id}/device-job${lean ? '-lean' : ''}`, { raw: true }),
+      (pkg) => runOnDevice(dev, pkg),
+      stats,
+    );
+    if (!r) return; // no longer waiting (replaced, already done)
+    console.info('Plateful: package for the device', stats);
     if (!r.blob) return await fail(id, r.code, r.detail);
     await api(`/slices/${id}/device-result`, { method: 'POST', form: r.blob });
   } catch (e) {
