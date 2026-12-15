@@ -530,6 +530,9 @@ export default {
     color_by: 'Color by',
     by_type: 'Features',
     by_filament: 'Filament',
+    filaments: 'Filaments',
+    slot: 'Slot {slot}',
+    external: 'External',
     failed: 'The layer preview could not be loaded.',
     types: {
       outer_wall: 'Outer wall',

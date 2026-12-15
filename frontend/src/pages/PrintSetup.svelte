@@ -871,6 +871,14 @@
     }
   }
 
+  // for the layer preview: colour, material and slot of each filament as mapped (lib/layerColors.js)
+  const layerFilaments = $derived(
+    filaments.map((f, i) => {
+      const tl = toolFor(i);
+      return { color: tl?.color || f.color || null, type: tl?.type || f.type || null, slot: tl?.label || null };
+    }),
+  );
+
   function toolFor(i) {
     return (printer?.state?.tools ?? []).find((x) => x.index === mapping[i]);
   }
@@ -990,7 +998,7 @@
         </div>
         {#if view === 'layers' && result && sliceId && !editing && !painting}
           {#key sliceId}
-            <LayerView {sliceId} {bed} spoolColors={filaments.map((f, i) => toolFor(i)?.color || f.color || null)} />
+            <LayerView {sliceId} {bed} filaments={layerFilaments} />
           {/key}
         {/if}
         <div class="modelwrap" class:hidden={view === 'layers' && result && sliceId && !editing && !painting}>

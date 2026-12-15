@@ -252,7 +252,7 @@
         {#if cam}<div class="cam wide"><Camera printerId={printer.id} {cam} live /></div>{/if}
       {:else if result}
         <h3 class="sec">{t('calib.preview')}</h3>
-        <div class="layers"><LayerView {sliceId} bed={BED[printer?.model] ?? 256} spoolColors={[tool?.color || null]} /></div>
+        <div class="layers"><LayerView {sliceId} bed={BED[printer?.model] ?? 256} filaments={[{ color: tool?.color || null, type: tool?.type || null, slot: null }]} /></div>
         {#if job?.status === 'failed' || job?.status === 'cancelled'}<p class="hint">{t('calib.print_failed')}</p>{/if}
       {/if}
 

@@ -530,6 +530,9 @@ export default {
     color_by: 'Färben nach',
     by_type: 'Bereiche',
     by_filament: 'Filament',
+    filaments: 'Filamente',
+    slot: 'Slot {slot}',
+    external: 'Extern',
     failed: 'Die Schichtvorschau lässt sich nicht laden.',
     types: {
       outer_wall: 'Außenwand',

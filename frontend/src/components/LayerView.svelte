@@ -7,11 +7,11 @@
   import { api } from '../lib/api.js';
   import Segmented from './Segmented.svelte';
   import { renderOnDemand } from '../lib/renderOnDemand.js';
+  import { toolColors, usedTools, filamentLegend, pickMode, rememberMode, loadModes, saveModes } from '../lib/layerColors.js';
 
-  // spoolColors: colour per filament of the spool it was mapped to. The G-code only knows Orca's default colour
-  // (single-colour STL) or the colours saved in the 3MF, not what is loaded in the printer.
-  let { sliceId, bed = 256, spoolColors = [] } = $props();
-  const hex = (c) => (typeof c === 'string' && /^#?[0-9a-f]{6}/i.test(c) ? '#' + c.replace('#', '').slice(0, 6) : null);
+  // filaments: per filament { color, type, slot } of the slot it was mapped to (lib/layerColors.js). The G-code only
+  // knows Orca's default colour (single-colour STL) or the colours saved in the 3MF, not what is loaded in the printer.
+  let { sliceId, bed = 256, filaments = [] } = $props();
 
   // colours per feature as in Orca (order = TYPES in the backend)
   const TYPE_COLORS = [
@@ -29,6 +29,10 @@
   let total = $state(0);
   let layer = $state(0);
   let mode = $state('type');
+  let multi = $state(false); // more than one filament in the G-code
+  let used = $state([]); // tools that occur
+  let gcodeColors = $state([]);
+  const legend = $derived(filamentLegend(filaments, gcodeColors, used));
   let zs = $state([]);
   let present = $state([]); // which features occur
   let ctl = null;
@@ -97,6 +101,10 @@
     layer = L - 1;
     zs = Array.from(lz);
     present = TYPE_KEYS.map((_, i) => kinds.includes(i));
+    used = usedTools(tools);
+    gcodeColors = colors;
+    multi = used.length > 1;
+    mode = pickMode(loadModes(), multi);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -128,9 +136,9 @@
 
     const palette = (list) => list.map((c) => new THREE.Color(c || '#c9ccd1'));
     const typeCols = palette(TYPE_COLORS);
-    const n = Math.max(colors.length, spoolColors.length, 1);
-    const toolCols = palette(Array.from({ length: n }, (_, i) => hex(spoolColors[i]) || colors[i] || '#c9ccd1'));
     function paint() {
+      // read the spool colours each time: they can change while the preview is open (spool swapped, Spoolman)
+      const toolCols = palette(toolColors(filaments, colors));
       for (let i = 0; i < N; i++) {
         const c = mode === 'type' ? typeCols[kinds[i]] ?? typeCols[13] : toolCols[tools[i]] ?? toolCols[0];
         // alternately a bit lighter/darker so the layers can be told apart
@@ -248,8 +256,15 @@
   });
   $effect(() => {
     void mode;
+    void filaments;
     if (ready) ctl?.repaint();
   });
+
+  function chooseMode(v) {
+    saveModes(rememberMode(loadModes(), multi, v));
+  }
+
+  const slotText = (s) => (s === 'ext' ? t('layers.external') : t('layers.slot', { slot: s }));
 
   const fmtZ = (z) => (z == null ? '–' : String(Math.round(z * 100) / 100).replace('.', ','));
 
@@ -269,6 +284,17 @@
   <div class="view" bind:this={box}>
     {#if loading}<span class="spinner" aria-hidden="true"></span>{/if}
     {#if failed}<p class="fail">{t('layers.failed')}</p>{/if}
+    {#if !loading && !failed}
+      <!-- on the view itself, so it is seen at once (also on a phone, where the page below is long) -->
+      <div class="modes">
+        <Segmented
+          options={[{ value: 'type', label: t('layers.by_type') }, { value: 'tool', label: t('layers.by_filament') }]}
+          bind:value={mode}
+          onchange={chooseMode}
+          label={t('layers.color_by')}
+        />
+      </div>
+    {/if}
   </div>
   {#if !loading && !failed}
     <div class="bar">
@@ -284,17 +310,18 @@
       <button type="button" class="step" onclick={() => step(1)} aria-label={t('layers.up')}>+</button>
       <span class="info">{t('layers.of', { n: layer + 1, total })}<small>{fmtZ(zs[layer])} mm</small></span>
     </div>
-    <div class="modes">
-      <Segmented
-        options={[{ value: 'type', label: t('layers.by_type') }, { value: 'tool', label: t('layers.by_filament') }]}
-        bind:value={mode}
-        label={t('layers.color_by')}
-      />
-    </div>
     {#if mode === 'type'}
       <div class="legend">
         {#each TYPE_KEYS as k, i (k)}
           {#if present[i]}<span><i style:background={TYPE_COLORS[i]}></i>{t(`layers.types.${k}`)}</span>{/if}
+        {/each}
+      </div>
+    {:else if legend.length > 1}
+      <div class="legend fil" aria-label={t('layers.filaments')}>
+        {#each legend as e (e.tool)}
+          <span data-tool={e.tool}>
+            <i style:background={e.color}></i>{e.type || t('print.color_n', { n: e.tool + 1 })}{#if e.slot}<small>{slotText(e.slot)}</small>{/if}
+          </span>
         {/each}
       </div>
     {/if}
@@ -357,8 +384,16 @@
     font-size: 12px;
   }
   .modes {
-    margin-top: 8px;
-    max-width: 280px;
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    width: min(240px, calc(100% - 16px));
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--surface) 80%, transparent);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+    touch-action: manipulation;
   }
   .legend {
     display: flex;
@@ -377,6 +412,22 @@
     width: 10px;
     height: 10px;
     border-radius: 3px;
+  }
+  .legend.fil {
+    gap: 6px 14px;
+    font-size: 13px;
+    color: var(--text);
+  }
+  .legend.fil i {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1px rgba(127, 127, 127, 0.45);
+  }
+  .legend small {
+    margin-left: 2px;
+    color: var(--text-2);
+    font-size: 12px;
   }
   .fail {
     position: absolute;
