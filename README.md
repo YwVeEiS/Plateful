@@ -280,7 +280,7 @@ on the [Releases](https://github.com/YwVeEiS/Plateful/releases) page.
   app.
 
 To install, download the APK from the Releases page and open it. Allow installing from your browser or file manager
-when Android asks. The APK is about 95 MB and takes about 300 MB once installed.
+when Android asks. The APK is about 87 MB and takes about 200 MB once installed.
 
 ### iPhone and iPad app (preview)
 
@@ -342,7 +342,7 @@ cd apps/tauri && npm install && cd ../..
 PLATEFUL_APP_ID=io.github.yourname.plateful apps/tauri/local/build-mac.sh
 ```
 
-The result is `apps/tauri/src-tauri/target/release/bundle/macos/Plateful.app` (about 50 MB). With `ORCA_BUNDLE=1`,
+The result is `apps/tauri/src-tauri/target/release/bundle/macos/Plateful.app` (about 40 MB). With `ORCA_BUNDLE=1`,
 Orca is built into the app for offline use. The app is then about 530 MB, and the build needs Snapmaker Orca in
 `/Applications`. Instead of the environment variable, you can also set `identifier` in
 `apps/tauri/src-tauri/tauri.conf.json`.

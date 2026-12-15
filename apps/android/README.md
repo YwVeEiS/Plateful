@@ -54,7 +54,8 @@ Local mode stores its data in the app's `files/local` folder (`plateful.db`, fil
 
 Android is Linux, but it uses Bionic instead of glibc, and Orca only exists as a Linux program. So the app brings
 Linux programs together with their own glibc and starts them through its loader:
-`libold.so --library-path rt/o liborca.so --slice …` (Python works the same way with `libpld.so`).
+`libold.so --library-path rt/o liborca.so --slice …`. Python uses the same loader and glibc with
+`--library-path rt/o:rt/p` (`rt/p` only holds the few libraries Orca doesn't have).
 
 - **Sources:** Orca comes from Snapmaker's Flatpak for aarch64 (checksum in `runtime/inside.sh`), and the libraries
   from the GNOME runtime on Flathub. Python 3.12 and the backend packages come from Ubuntu 24.04 and PyPI, like in the
@@ -69,8 +70,11 @@ Linux programs together with their own glibc and starts them through its loader:
   both calls in `ld-linux` and `libc.so.6` so they report "not supported" right away, which glibc handles fine.
 - **Smaller:** Orca depends on WebKit, GStreamer, ICU and more, but never uses them for slicing. Orca is built with
   BIND_NOW, so `runtime/stub_libs.py` replaces these libraries with stubs that have the same symbols. This removes 56
-  of 146 libraries (272 → 70 MB). The profiles of all vendors are included, JSON only (no images), plus Orca's test
-  models (about 5 MB). The APK is about 99 MB, about 300 MB on the device.
+  of 146 libraries (272 → 70 MB). All libraries and programs are stripped (`strip --strip-unneeded`). Python gets
+  only the app's packages (`backend/requirements-device.txt`, without Web Push) and runs on Orca's glibc,
+  libstdc++, OpenSSL and SQLite instead of bringing its own. The profiles of all vendors are included, JSON only
+  (no images); `PROFILE_VENDORS=Snapmaker,BBL` packs only those (about 4 MB less, other printers then can't be
+  used in local mode). Plus Orca's test models (about 5 MB). The APK is about 87 MB, about 200 MB on the device.
 - **No /etc:** under Android, glibc finds neither `/etc/resolv.conf` nor `/etc/hosts` nor `/usr/share/zoneinfo`.
   - The app writes the network's DNS servers to `files/resolv.conf` (`PLATEFUL_RESOLV`), and the backend queries
     them itself (`backend/app/android_dns.py`).
@@ -78,7 +82,7 @@ Linux programs together with their own glibc and starts them through its loader:
   - Orca gets the loader prepended via `ORCA_PREFIX`.
 
 To rebuild the runtime, run `apps/android/runtime/build.sh`. `build.sh` does this itself when the runtime is missing
-or `backend/requirements.txt` has changed. The runtime build downloads Orca (112 MB), the GNOME runtime (about 1 GB)
+or one of its inputs has changed (`backend/requirements-device.txt`, the scripts in `runtime/`, `PROFILE_VENDORS`). The runtime build downloads Orca (112 MB), the GNOME runtime (about 1 GB)
 and Ubuntu and PyPI packages, and it takes a few minutes. `build/runtime/runtime.txt` lists what is included.
 
 Measured on a Galaxy Tab S8 Ultra (Android 16): a project with 3 plates (300 layers) slices in just over 4 s (Mac M4:
