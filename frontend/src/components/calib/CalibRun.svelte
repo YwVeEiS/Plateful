@@ -20,6 +20,15 @@
   let { calibId } = $props();
 
   const BED = { snapmaker_u1: 270, bambu_p1s: 256, bambu_x1c: 256 };
+  // question and hint when tapping the result, per test
+  const PICK = {
+    flow: ['calib.pick_flow'],
+    pa: ['calib.pick_band', 'calib.pick_pa_hint'],
+    temp: ['calib.pick_band', 'calib.pick_temp_hint'],
+    retract: ['calib.pick_retract', 'calib.pick_retract_hint'],
+    retract_speed: ['calib.pick_retract_speed', 'calib.pick_retract_speed_hint'],
+    mvs: ['calib.pick_mvs', 'calib.pick_mvs_hint'],
+  };
 
   if (!store.loaded) loadPrinters();
 
@@ -217,8 +226,8 @@
           {#if cam}<div class="cam"><Camera printerId={printer.id} {cam} every={6} /></div>{/if}
         </div>
         <div class="right">
-          <p class="lead">{c.kind === 'flow' ? t('calib.pick_flow') : t('calib.pick_band')}</p>
-          {#if c.kind !== 'flow'}<p class="hint">{c.kind === 'pa' ? t('calib.pick_pa_hint') : t('calib.pick_temp_hint')}</p>{/if}
+          <p class="lead">{t(PICK[c.kind]?.[0] ?? 'calib.pick_band')}</p>
+          {#if PICK[c.kind]?.[1]}<p class="hint">{t(PICK[c.kind][1])}</p>{/if}
           {#if preview.length}
             <List header={t('calib.old_new')}>
               {#each preview as v (v.key)}
@@ -243,6 +252,7 @@
           <p class="sub"><span class="spin"></span>{t('calib.prepare')}</p>
         {/if}
         {#if bambu}<p class="sub small">{t('calib.flow_cali_off')}</p>{/if}
+        {#if c.kind === 'mvs'}<p class="sub small">{t('calib.mvs_time')} {t('calib.mvs_warn')}</p>{/if}
         {#if c.experimental}<p class="sub small warn">{t('calib.experimental_text')}</p>{/if}
       </div>
 

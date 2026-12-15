@@ -74,6 +74,7 @@ FILAMENT_FIELDS: list[dict] = [
     {"key": "pressure_advance", "group": "flow", "type": "float", "min": 0, "max": 2, "step": 0.001},
     {"key": "filament_retraction_length", "group": "flow", "type": "float", "min": 0, "max": 10, "step": 0.1,
      "unit": "mm"},
+    {"key": "filament_retraction_speed", "group": "flow", "type": "int", "min": 5, "max": 100, "step": 1, "unit": "mm/s"},
     {"key": "filament_density", "group": "material", "type": "float", "min": 0.5, "max": 3, "step": 0.01,
      "unit": "g/cm³"},
     {"key": "filament_cost", "group": "material", "type": "float", "min": 0, "max": 1000, "step": 0.5,

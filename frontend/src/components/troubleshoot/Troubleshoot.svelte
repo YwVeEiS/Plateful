@@ -52,8 +52,12 @@
   const groups = $derived(grouped(feedback));
   const mains = $derived(groups.map((g) => g.main).filter(Boolean));
   const anyMaterial = $derived(mains.some((s) => s.scope === 'material' && chosen[s.id]));
+  // a tip that points to a test print: flow, or retraction for strings (K1)
+  const calibKind = $derived(
+    ['flow', 'retract'].find((k) => groups.some((g) => g.tips.some((x) => x.text_key === `tip_calibrate_${k}`))) ?? null,
+  );
   const calibrate = $derived(
-    feedback?.context && groups.some((g) => g.tips.some((x) => x.text_key === 'tip_calibrate_flow'))
+    feedback?.context && calibKind
       ? `#/more/calibrate?printer=${feedback.context.printer_id}&tool=${feedback.context.tool}`
       : '',
   );
@@ -158,7 +162,7 @@
     {#if calibrate}
       <div class="calib">
         <span>{t('trouble.calibrate_hint')}</span>
-        <Button kind="secondary" size="sm" href={calibrate} onclick={() => (open = false)}><Icon name="scale" size={15} stroke={2.2} />{t('trouble.calibrate')}</Button>
+        <Button kind="secondary" size="sm" href={calibrate} onclick={() => (open = false)}><Icon name="scale" size={15} stroke={2.2} />{t(calibKind === 'retract' ? 'trouble.calibrate_retract' : 'trouble.calibrate')}</Button>
       </div>
     {/if}
     {#if mains.length}
