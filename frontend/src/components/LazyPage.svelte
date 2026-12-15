@@ -5,6 +5,7 @@
   import Button from './Button.svelte';
   import { t } from '../lib/i18n.svelte.js';
   import { reloadOnce } from '../lib/lazy.svelte.js';
+  import { bootDone } from '../lib/boot.js';
 
   let { page, props = {} } = $props();
 
@@ -17,6 +18,11 @@
   });
 
   const Page = $derived(page.component);
+
+  // the first page (or its error) is there: the start splash from index.html can go
+  $effect(() => {
+    if (Page || failed) bootDone();
+  });
 </script>
 
 {#if Page}
