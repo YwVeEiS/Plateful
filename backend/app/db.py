@@ -8,6 +8,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
+from starlette.requests import HTTPConnection
+
 from . import config
 
 # Frozen at 10 entries (user_version 10): never change or extend this list. New schema changes go into
@@ -324,9 +326,14 @@ def _migrate_files(conn: sqlite3.Connection) -> None:
         )
 
 
-def get_db() -> Iterator[sqlite3.Connection]:
+# scope key: a connection the request middleware (main.Gate) already opened to look up the session; the request's
+# get_db takes it over instead of opening a second one
+SCOPE_CONN = "plateful.db"
+
+
+def get_db(conn_: HTTPConnection) -> Iterator[sqlite3.Connection]:
     """FastAPI dependency: one connection per request."""
-    conn = connect()
+    conn = conn_.scope.pop(SCOPE_CONN, None) or connect()
     try:
         yield conn
     finally:

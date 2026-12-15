@@ -26,6 +26,9 @@ def visible(msg: dict, user: dict) -> bool:
     return msg.get("type") == "wish" and (msg.get("wish") or {}).get("user_id") == user.get("id")
 
 
+SEND_TIMEOUT = 2   # seconds a client may take for one message before it is dropped
+
+
 class Hub:
     def __init__(self) -> None:
         self.clients: dict[WebSocket, dict] = {}   # connection → {"id", "role"} of its account
@@ -37,14 +40,43 @@ class Hub:
                 await fn(msg)
             except Exception:  # noqa: BLE001
                 log.exception("live listener")
+        targets = [ws for ws, user in list(self.clients.items()) if visible(msg, user)]
+        if not targets:
+            return
         data = json.dumps(msg)
-        for ws, user in list(self.clients.items()):
-            if not visible(msg, user):
-                continue
-            try:
-                await ws.send_text(data)
-            except Exception:  # noqa: BLE001 – the connection is gone
-                self.clients.pop(ws, None)
+        # all clients at once, each with a time limit: a phone in a dead spot doesn't hold up the others
+        ok = await asyncio.gather(*(self._send(ws, data) for ws in targets))
+        for ws, sent in zip(targets, ok):
+            if not sent:
+                self.drop(ws)
+
+    @staticmethod
+    async def _send(ws: WebSocket, data: str) -> bool:
+        try:
+            await asyncio.wait_for(ws.send_text(data), SEND_TIMEOUT)
+            return True
+        except Exception:  # noqa: BLE001 – too slow or the connection is gone
+            return False
+
+    def drop(self, ws: WebSocket) -> None:
+        """Forget a client and close its connection in the background (the web app reconnects and gets a fresh
+        state; a half-sent message can't be continued anyway)."""
+        if self.clients.pop(ws, None) is None:
+            return
+        log.info("live: dropping a slow or closed client")
+        task = asyncio.get_running_loop().create_task(_close(ws))
+        _closing.add(task)   # keep a reference until it is done
+        task.add_done_callback(_closing.discard)
+
+
+_closing: set[asyncio.Task] = set()
+
+
+async def _close(ws: WebSocket) -> None:
+    try:
+        await asyncio.wait_for(ws.close(code=1013), SEND_TIMEOUT)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 hub = Hub()

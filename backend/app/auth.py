@@ -148,8 +148,17 @@ def session_user(request, conn: sqlite3.Connection) -> dict | None:
     ))
 
 
+def request_user(request, conn: sqlite3.Connection) -> dict | None:
+    """session_user, but only once per request: the middleware (main.Gate) may have looked it up already and keeps
+    the result in request.state.user (None = looked up, nobody signed in)."""
+    state = request.scope.setdefault("state", {})
+    if "user" not in state:
+        state["user"] = session_user(request, conn)
+    return state["user"]
+
+
 def current_user(request: Request, conn: sqlite3.Connection = Depends(get_db)) -> dict:
-    u = session_user(request, conn)
+    u = request_user(request, conn)
     if not u:
         raise HTTPException(401, {"code": "not_logged_in"})
     return u
