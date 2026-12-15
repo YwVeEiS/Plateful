@@ -12,12 +12,25 @@ export const MAX_RANGES = 20;
 
 let fontPromise = null;
 export function loadFont() {
-  // Droid Sans Bold (Apache 2.0, from three.js), with umlauts; load only when text is needed
+  // Droid Sans Bold (Apache 2.0, from three.js), reduced to Latin by scripts/subset-font.mjs; load only when text is needed
   fontPromise ??= Promise.all([
     import('three/examples/jsm/loaders/FontLoader.js'),
-    import('three/examples/fonts/droid/droid_sans_bold.typeface.json?url'),
+    import('./fonts/droid_sans_bold.latin.typeface.json?url'),
   ]).then(async ([{ FontLoader }, url]) => new FontLoader().parse(await (await fetch(url.default)).json()));
   return fontPromise;
+}
+
+export const MISSING_GLYPH = '\uFFFD'; // �, in the font
+
+// characters the font cannot draw become a visible placeholder instead of silently a '?' (FontLoader's fallback)
+export function fitText(text, glyphs) {
+  const missing = new Set();
+  const out = [...String(text).normalize('NFC')].map((c) => {
+    if (c === '\n' || glyphs[c]) return c;
+    missing.add(c);
+    return MISSING_GLYPH;
+  }).join('');
+  return { text: out, missing: [...missing] };
 }
 
 // geometry in bed orientation, centre at the origin (text: centre of the base, lies on z = 0)
@@ -37,7 +50,9 @@ export async function shapeGeometry(THREE, p) {
   if (p.shape === 'text') {
     const font = await loadFont();
     const { TextGeometry } = await import('three/examples/jsm/geometries/TextGeometry.js');
-    const g = new TextGeometry(p.text || ' ', { font, size: Math.max(1, p.size[1]), depth: Math.max(0.2, z), curveSegments: 6, bevelEnabled: false });
+    const { text, missing } = fitText(p.text || ' ', font.data.glyphs);
+    if (missing.length) console.warn(`text part: no glyph for ${missing.map((c) => `"${c}"`).join(', ')}, drawn as ${MISSING_GLYPH}`);
+    const g = new TextGeometry(text, { font, size: Math.max(1, p.size[1]), depth: Math.max(0.2, z), curveSegments: 6, bevelEnabled: false });
     g.computeBoundingBox();
     const b = g.boundingBox;
     g.translate(-(b.min.x + b.max.x) / 2, -(b.min.y + b.max.y) / 2, 0);
