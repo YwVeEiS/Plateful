@@ -19,3 +19,4 @@ apps/android/build/
 apps/ios/build/
 frontend/.layout-dist/
 frontend/.layout-results/
+backend/app/assets/hms/
