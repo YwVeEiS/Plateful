@@ -9,7 +9,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "node --test src/lib/",
-    "test:layout": "playwright test"
+    "test:layout": "playwright test",
+    "font:subset": "node scripts/subset-font.mjs"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",
