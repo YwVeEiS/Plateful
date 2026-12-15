@@ -1,14 +1,20 @@
-"""Klipper printers over Moonraker (HTTP). The Snapmaker U1 gets tool mapping and RFID filament,
+"""Klipper printers over Moonraker. The Snapmaker U1 gets tool mapping and RFID filament,
 every other Klipper printer starts with Moonraker's normal print start (`/printer/print/start`).
 
-State: polled every 2 s (while printing) or 5 s. Tools and loaded filament come from
-`print_task_config` (U1, RFID), the load state from `filament_feed left|right`.
+State: pushed over Moonraker's WebSocket (`printer.objects.subscribe`, then `notify_status_update`
+with the changed fields), so a change arrives within Moonraker's batching (~0.25 s). The subscribe
+answer is a full snapshot: after every (re)connect the cache starts from scratch. If the socket is
+not available or drops, HTTP polling (every 2 s while printing, else 5 s) takes over and the socket is
+tried again with a growing backoff. Actions, files, discovery and metadata stay on HTTP.
+Tools and loaded filament come from `print_task_config` (U1, RFID), the load state from
+`filament_feed left|right`.
 Print start on the U1 with `SDCARD_PRINT_FILE_WITH_PARAMETERS … MAP_TABLE=[[filament, tool], …]`:
 the printer distributes the colours to the tools itself (like `ams_mapping` on Bambu).
 """
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 import time
@@ -16,6 +22,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 import httpx
+import websockets
 
 from . import slots
 from .base import SPEED_LEVELS, Adapter, PrinterError, empty_state
@@ -24,9 +31,12 @@ log = logging.getLogger("plateful.moonraker")
 
 STATUS = {"standby": "idle", "printing": "printing", "paused": "paused", "complete": "finished",
           "cancelled": "idle", "error": "error"}
-QUERY = ("print_stats&virtual_sdcard&display_status&heater_bed&webhooks&toolhead=extruder,homed_axes"
-         "&gcode_move=speed_factor&print_task_config&filament_detect"
-         "&filament_feed%20left&filament_feed%20right&temperature_sensor%20cavity")
+# Klipper objects of the state; None = all fields
+OBJECTS: dict[str, list[str] | None] = {
+    "print_stats": None, "virtual_sdcard": None, "display_status": None, "heater_bed": None, "webhooks": None,
+    "toolhead": ["extruder", "homed_axes"], "gcode_move": ["speed_factor"], "print_task_config": None,
+    "filament_detect": None, "filament_feed left": None, "filament_feed right": None,
+    "temperature_sensor cavity": None}
 HIDDEN_MACRO = re.compile(r"^(_|INNER_|T\d+$|SM_PRINT_|PRINT_START|PRINT_END|PRINT_PRESTART|SET_PRINT_STATS|"
                           r"FEEDING_RUNOUT|CONTROL_|FEED_HANG|CANCEL_PRINT$|PAUSE$|RESUME$)")
 TEMP_REPORT = re.compile(r"^(ok\s+)?(B|T\d?):\s*-?\d")
@@ -39,6 +49,37 @@ UPLOAD_DIR = "plateful"
 RUNOUT_MODULE, RUNOUT_CODE = 523, 0
 ACTION_REPLENISHING = 131
 REFILL_DECIDE_S = 45  # paused on runout with action IDLE this long: the printer found nothing, it waits for someone
+
+# WebSocket: retry after a failed or dropped socket, doubling up to the maximum; a socket that ran this long
+# counts as good (backoff starts from the minimum again)
+WS_BACKOFF_MIN, WS_BACKOFF_MAX, WS_STABLE_S = 5.0, 300.0, 60.0
+WS_OPEN_TIMEOUT = 5
+WS_MAX_SIZE = 16 << 20  # exclude_object polygons of a full plate can be large
+KLIPPY_GONE = ("notify_klippy_disconnected", "notify_klippy_shutdown", "notify_klippy_ready")
+
+
+class _Resubscribe(Exception):
+    """Klipper restarted or went away: the subscription is gone, discover again."""
+
+
+def _query_string(objects: dict[str, list[str] | None]) -> str:
+    return "&".join(quote(o) + ("=" + ",".join(f) if f else "") for o, f in objects.items())
+
+
+def _targets(temps) -> object:
+    """Temperatures without the current values: targets and which heaters exist."""
+    if not isinstance(temps, dict):
+        return temps
+    def strip(v):
+        return {**v, "cur": None} if isinstance(v, dict) else v
+    return {k: [strip(x) for x in v] if isinstance(v, list) else strip(v) for k, v in temps.items()}
+
+
+def _merge(cache: dict, diff: dict) -> None:
+    """notify_status_update sends only the changed fields of each object; values replace whole fields."""
+    for obj, fields in diff.items():
+        if isinstance(fields, dict):
+            cache.setdefault(obj, {}).update(fields)
 
 
 def _rgba_to_hex(v: str | None) -> str | None:
@@ -60,7 +101,13 @@ class MoonrakerAdapter(Adapter):
         self._fails = 0
         self._objects: list[str] | None = None
         self._printer_objects: list[dict] = []
-        self._query = QUERY
+        self._subscribe: dict[str, list[str] | None] = dict(OBJECTS)
+        self._query = _query_string(self._subscribe)
+        self._status: dict[str, dict] = {}  # last full status (WebSocket cache)
+        self.link: str | None = None  # "ws" while the WebSocket delivers the state, else "http" (polling)
+        self._ws_retry_at = 0.0
+        self._ws_backoff = WS_BACKOFF_MIN
+        self._applied_at = 0.0  # when the WebSocket state was last passed on
         self._leds: list[str] = []
         self._fans: dict[str, str] = {}      # display name → Klipper object
         self._extruders: list[str] = []
@@ -111,7 +158,8 @@ class MoonrakerAdapter(Adapter):
             extra.append("exclude_object")
         if "machine_state_manager" in objs:
             extra.append("machine_state_manager")
-        self._query = QUERY + "".join("&" + quote(o) for o in extra)
+        self._subscribe = {**OBJECTS, **{o: None for o in extra}}
+        self._query = _query_string(self._subscribe)
         try:
             w = await self.client.get("/server/webcams/list")
             cams = [c for c in w.json().get("result", {}).get("webcams", []) if c.get("enabled", True)]
@@ -129,9 +177,13 @@ class MoonrakerAdapter(Adapter):
 
     async def _loop(self) -> None:
         while True:
+            if self._objects is not None and time.monotonic() >= self._ws_retry_at:
+                await self._ws_run()  # returns when the socket is gone (or never came)
             try:
                 if self._objects is None:
                     await self._discover()
+                    if time.monotonic() >= self._ws_retry_at:
+                        continue  # printer is there: try the socket right away
                 r = await self.client.get(f"/printer/objects/query?{self._query}")
                 r.raise_for_status()
                 status = r.json()["result"]["status"]
@@ -145,13 +197,101 @@ class MoonrakerAdapter(Adapter):
                     log.info("Klipper %s not reachable: %s", self.printer.get("host"), e)
                     await self._changed(empty_state())
                     self._objects = None  # explore again after the restart
-            busy = self.state["status"] in ("printing", "paused", "preparing")
             # poll again right after a control command (_wake), otherwise on schedule
             try:
-                await asyncio.wait_for(self._wake.wait(), 2 if busy else (5 if self._fails < 3 else 15))
+                await asyncio.wait_for(self._wake.wait(), self._interval())
             except asyncio.TimeoutError:
                 pass
             self._wake.clear()
+
+    def _interval(self) -> float:
+        busy = self.state["status"] in ("printing", "paused", "preparing")
+        return 2 if busy else (5 if self._fails < 3 else 15)
+
+    def _ws_url(self) -> str:
+        return self.base.replace("http://", "ws://", 1) + "/websocket"
+
+    async def _ws_run(self) -> None:
+        """One WebSocket session: subscribe, take the snapshot, then apply the updates until it drops.
+        Sets the time of the next attempt (backoff) and leaves the state to HTTP polling meanwhile."""
+        started = time.monotonic()
+        subscribed = False
+        try:
+            async with websockets.connect(self._ws_url(), open_timeout=WS_OPEN_TIMEOUT, ping_interval=10,
+                                          ping_timeout=10, close_timeout=2, max_size=WS_MAX_SIZE) as ws:
+                await ws.send(json.dumps({"jsonrpc": "2.0", "method": "printer.objects.subscribe",
+                                          "params": {"objects": self._subscribe}, "id": 1}))
+                while True:  # notifications may come before the answer
+                    msg = json.loads(await asyncio.wait_for(ws.recv(), 10))
+                    if msg.get("id") == 1:
+                        break
+                    if msg.get("method") in KLIPPY_GONE:
+                        raise _Resubscribe(msg["method"])
+                if "error" in msg:
+                    raise PrinterError("subscribe_failed", str(msg["error"])[:200])
+                self._status = msg["result"]["status"]  # full snapshot: (re)sync from scratch
+                subscribed = True
+                self.link = "ws"
+                self._fails = 0
+                log.info("Klipper %s: state over WebSocket", self.printer.get("host"))
+                await self._apply(force=True)
+                await self._ws_read(ws)
+        except asyncio.CancelledError:
+            raise
+        except _Resubscribe as e:
+            log.info("Klipper %s: %s, discovering again", self.printer.get("host"), e)
+            self._objects = None
+        except Exception as e:  # noqa: BLE001 – no socket, refused, dropped, timeout
+            log.info("Klipper %s: WebSocket %s: %s", self.printer.get("host"),
+                     "dropped" if subscribed else "not available", str(e) or type(e).__name__)
+        finally:
+            self.link = "http"
+        if subscribed and time.monotonic() - started >= WS_STABLE_S:
+            self._ws_backoff = WS_BACKOFF_MIN
+        if self._objects is None and subscribed:
+            self._ws_retry_at = 0.0  # Klipper restarted: subscribe again as soon as it is back
+        else:
+            self._ws_retry_at = time.monotonic() + self._ws_backoff
+            self._ws_backoff = min(self._ws_backoff * 2, WS_BACKOFF_MAX)
+
+    async def _ws_read(self, ws) -> None:
+        """Apply notify_status_update as it comes. On the polling schedule the state is evaluated anyway:
+        time-based parts (the refill decision) and the held back temperatures."""
+        while True:
+            wait = max(0.0, self._applied_at + self._interval() - time.monotonic())
+            try:
+                raw = await asyncio.wait_for(ws.recv(), wait)
+            except asyncio.TimeoutError:
+                self._wake.clear()
+                await self._apply(force=True)
+                continue
+            msg = json.loads(raw)
+            method = msg.get("method")
+            if method == "notify_status_update":
+                params = msg.get("params") or [{}]
+                _merge(self._status, params[0] or {})
+                await self._apply()
+            elif method in KLIPPY_GONE:
+                raise _Resubscribe(method)
+
+    async def _apply(self, force: bool = False) -> None:
+        """Normalize the cached status. Klipper sends temperatures four times a second and a sensor
+        flickering around .5 would change the state each time: a change of only the current temperatures
+        is passed on at the polling rate (as before), everything else at once."""
+        new = await self._normalize(self._status)
+        if not force and self._only_temps(new):
+            return
+        self._applied_at = time.monotonic()
+        await self._changed(new)
+
+    def _only_temps(self, new: dict) -> bool:
+        if time.monotonic() - self._applied_at >= self._interval():
+            return False
+        if new.get("tools") != self.reported_tools:
+            return False
+        if any(new.get(k) != self.state.get(k) for k in new if k not in ("updated", "tools", "temps")):
+            return False
+        return _targets(new.get("temps")) == _targets(self.state.get("temps"))
 
     async def _metadata(self, filename: str) -> dict:
         if filename not in self._meta:
