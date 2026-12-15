@@ -19,6 +19,7 @@ import os
 import shutil
 import sqlite3
 import threading
+import time
 import secrets
 import zipfile
 from collections.abc import Callable
@@ -859,7 +860,12 @@ async def _set_slice(sid: int, **values) -> dict | None:
 async def _run_slice(sid: int, job: slicer.SliceJob, extras: list[tuple[int, int]] | None = None,
                      more: list[tuple[int, slicer.SliceJob]] | None = None, on_device: bool = False) -> None:
     """extras: further plates from the same run; more: further plates with their own edit (own run).
-    on_device: Orca runs on the user's device (engine/device.py), the server prepares and evaluates."""
+    on_device: Orca runs on the user's device (engine/device.py), the server prepares and evaluates.
+    Each result gets `duration`: seconds from the start of this job to the finished result (waiting for a free
+    slicer and, on the device, fetching and sending back included). Further plates taken from the same run without
+    slicing again get `cached` instead."""
+    t0 = time.monotonic()
+    took = lambda: round(time.monotonic() - t0, 1)  # noqa: E731
     extras = extras or []
     runner = device.runner(_set_slice) if on_device else None
     more = more or []
@@ -872,10 +878,12 @@ async def _run_slice(sid: int, job: slicer.SliceJob, extras: list[tuple[int, int
         if job.calib:  # calibration test: its commands per layer into the G-code
             from . import calibration
             await asyncio.to_thread(calibration.postprocess, job, res)
+        res["duration"] = took()
         await _set_slice(sid, status="done", result=json.dumps(res), finished_at=_now())
         for eid, plate in extras:
             try:
                 r2 = await asyncio.to_thread(slicer.collect_other, job, plate, config.SLICES_DIR / str(eid))
+                r2["cached"] = True
                 await _set_slice(eid, status="done", result=json.dumps(r2), finished_at=_now())
             except slicer.SliceError as e:
                 await _set_slice(eid, status="failed", error=json.dumps({"code": e.code, "detail": e.detail[:500]}),
@@ -885,6 +893,7 @@ async def _run_slice(sid: int, job: slicer.SliceJob, extras: list[tuple[int, int
                 async def on_more(s, mid=mid):
                     await _set_slice(mid, status=s)
                 r3 = await slicer.run(mjob, on_more, runner)
+                r3["duration"] = took()
                 await _set_slice(mid, status="done", result=json.dumps(r3), finished_at=_now())
             except slicer.SliceError as e:
                 log.warning("Slice %s: %s %s", mid, e.code, e.detail)

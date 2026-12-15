@@ -44,6 +44,7 @@
   import NextHint from '../components/troubleshoot/NextHint.svelte';
   import { deviceSlicer } from '../lib/nativeapp.js';
   import { sliceOnDevice } from '../lib/device.js';
+  import { sliceTimeText } from '../lib/slicetime.js';
 
   let { fileId } = $props();
 
@@ -169,6 +170,8 @@
   const slice = $derived(sliceId ? store.slices[sliceId] : null);
   const result = $derived(slice?.status === 'done' ? slice.result : null);
   const used = $derived(result?.used_filaments ?? null);
+  // how long slicing took ("Sliced in 4.2 s", "From the cache")
+  const sliceTime = $derived(sliceTimeText(result, !!slice?.params?.device, i18n.lang));
 
   // estimated filament cost (spool price from Spoolman, otherwise the default price) and spools running low
   let cost = $state(null);
@@ -1056,8 +1059,8 @@
             {:else if cost?.cost}
               <p class="cost">{t('print.cost', { cost: money(cost.cost, cost.currency) })}</p>
             {/if}
-            {#if slice?.params?.device}
-              <p class="cost">{t('print.sliced_device')}</p>
+            {#if sliceTime}
+              <p class="cost slicetime">{t(sliceTime.key, sliceTime.vars)}</p>
             {/if}
             {#each short as f (f.spool_id)}
               <p class="err short"><Icon name="warning" size={18} stroke={2} />{shortText(f)}</p>
@@ -1676,6 +1679,15 @@
     text-align: center;
     font-size: 13px;
     color: var(--text-2);
+  }
+  /* how long slicing took: right under the cost as one block, always one line (phones too) */
+  .cost + .slicetime {
+    margin-top: 2px;
+  }
+  .slicetime {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .err.short {
     margin: 8px 0 0;
