@@ -263,7 +263,16 @@ def _pretty(name: str | None) -> str:
     parts = n.rsplit("_", 1)
     if len(parts) == 2 and parts[1].isdigit():
         n = parts[0]
-    return n.replace("_", " ")
+    return short_name(n.replace("_", " "))
+
+
+def short_name(name: str, limit: int = 48) -> str:
+    """A long name cut in the middle (start and end, where the version is, stay), so that the rest of
+    the notification ("… ist fertig") is still visible: systems show only a few lines of it."""
+    if len(name) <= limit:
+        return name
+    tail = (limit - 1) // 3
+    return f"{name[:limit - 1 - tail].rstrip()}…{name[-tail:].lstrip()}"
 
 
 # Bambu error codes with a text (as in the web app's printers.bambu), others are named by their code

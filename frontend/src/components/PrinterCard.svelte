@@ -1,6 +1,7 @@
 <script>
   // A printer's card: live state, progress, spools, controls and queue.
   import Icon from './Icon.svelte';
+  import Name from './Name.svelte';
   import Button from './Button.svelte';
   import Sheet from './Sheet.svelte';
   import Camera from './Camera.svelte';
@@ -188,12 +189,12 @@
   <header>
     {#if detail}
       <div class="name">
-        <h2>{printer.name}</h2>
+        <h2><Name name={printer.name} /></h2>
         <span class="model">{modelLabel(printer.model)}</span>
       </div>
     {:else}
       <a class="name" href={`#/printer/${printer.id}`}>
-        <h2><span class="pname" title={printer.name}>{printer.name}</span><Icon name="chevron-right" size={16} stroke={2.4} class="name-chev" /></h2>
+        <h2><Name name={printer.name} lines={1} middle={false} /><Icon name="chevron-right" size={16} stroke={2.4} class="name-chev" /></h2>
         <span class="model">{modelLabel(printer.model)}</span>
       </a>
     {/if}
@@ -209,7 +210,7 @@
 
   {#if active || status === 'finished' || status === 'error'}
     <div class="job">
-      {#if jobTitle}<p class="job-name">{jobTitle}</p>{/if}
+      {#if jobTitle}<p class="job-name"><Name name={jobTitle} /></p>{/if}
       {#if stageText()}<p class="stage" class:err={status === 'error' || !!pauseReport}>{stageText()}</p>{/if}
       {#if refilling}
         <p class="refill" role="status"><Icon name="info" size={16} stroke={2.2} /><span>{refillText()}</span></p>
@@ -293,7 +294,7 @@
       {#each [...queue, ...failed] as job (job.id)}
         <div class="qrow">
           <div class="qmain">
-            <span class="qname">{job.name}</span>
+            <span class="qname"><Name name={job.name} lines={1} /></span>
             <span class="qsub" class:err={job.status === 'failed'}>
               {#if job.status === 'sending'}{t('printers.queue_sending')}
               {:else if job.status === 'uploaded'}{t('printers.queue_uploaded')}
@@ -364,15 +365,6 @@
   a.name h2 {
     display: flex;
     align-items: center;
-  }
-  .pname {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .card.detail h2 {
-    overflow-wrap: anywhere;
   }
   .name :global(.name-chev) {
     color: var(--text-3);
@@ -453,9 +445,6 @@
   .job-name {
     font-weight: 600;
     font-size: 16px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .stage {
     font-size: 14px;
@@ -641,9 +630,6 @@
   }
   .qname {
     font-weight: 500;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .qsub {
     font-size: 13px;

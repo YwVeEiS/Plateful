@@ -8,6 +8,7 @@
   import Row from '../Row.svelte';
   import ModelPicker from '../ModelPicker.svelte';
   import { post } from '../../lib/api.js';
+  import { shortName } from '../../lib/names.js';
   import { t, errorText } from '../../lib/i18n.svelte.js';
   import { toast } from '../../lib/ui.svelte.js';
   import { store, upsertPrinter, modelLabel, refreshCatalog } from '../../lib/printers.svelte.js';
@@ -54,7 +55,7 @@
       const p = await post('/printers', body);
       await refreshCatalog();
       upsertPrinter(p);
-      toast(t('onboarding.connected', { name: p.name }));
+      toast(t('onboarding.connected', { name: shortName(p.name) }));
       onconnected(p.id);
     } catch (err) {
       error = errorText(err);

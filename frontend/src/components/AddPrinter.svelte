@@ -8,6 +8,7 @@
   import Icon from './Icon.svelte';
   import ModelPicker from './ModelPicker.svelte';
   import { post } from '../lib/api.js';
+  import { shortName } from '../lib/names.js';
   import { t, errorText } from '../lib/i18n.svelte.js';
   import { toast } from '../lib/ui.svelte.js';
   import { store, upsertPrinter, modelLabel, refreshCatalog } from '../lib/printers.svelte.js';
@@ -82,7 +83,7 @@
       const p = await post('/printers', body);
       await refreshCatalog();
       upsertPrinter(p);
-      toast(t('add.added', { name: p.name }));
+      toast(t('add.added', { name: shortName(p.name) }));
       open = false;
     } catch (err) {
       error = errorText(err);

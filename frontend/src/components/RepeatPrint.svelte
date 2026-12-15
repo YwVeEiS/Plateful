@@ -5,6 +5,7 @@
   import Sheet from './Sheet.svelte';
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
+  import Name from './Name.svelte';
   import { t, errorText } from '../lib/i18n.svelte.js';
   import { get, post } from '../lib/api.js';
   import { toast } from '../lib/ui.svelte.js';
@@ -89,7 +90,7 @@
     <div class="head">
       <img src={`/api/history/${info.job_id}/thumb.png`} alt="" onerror={(e) => (e.currentTarget.style.display = 'none')} />
       <div>
-        <p class="name">{info.name}</p>
+        <p class="name"><Name name={info.name} /></p>
         <p class="sub">{printer?.name ?? ''}</p>
       </div>
     </div>

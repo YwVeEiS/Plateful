@@ -8,6 +8,7 @@
   import List from '../components/List.svelte';
   import OrderCard from '../components/OrderCard.svelte';
   import { api, post } from '../lib/api.js';
+  import { shortName } from '../lib/names.js';
   import { t, errorText } from '../lib/i18n.svelte.js';
   import { route } from '../lib/router.svelte.js';
   import { toast } from '../lib/ui.svelte.js';
@@ -48,7 +49,7 @@
       const r = await post(`/orders/${o.id}/start`, { plate_confirmed: plateConfirmed });
       upsertOrder(r);
       asking = null;
-      toast(t('queue.started', { name: o.name, printer: printerById(o.printer_id)?.name ?? '' }));
+      toast(t('queue.started', { name: shortName(o.name), printer: shortName(printerById(o.printer_id)?.name ?? '') }));
     } catch (e) {
       if (e.code === 'plate_not_clear') asking = o;
       else toast(errorText(e), { kind: 'error', ms: 4500 });

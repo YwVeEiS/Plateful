@@ -5,6 +5,7 @@
   import EmptyState from '../components/EmptyState.svelte';
   import Button from '../components/Button.svelte';
   import Icon from '../components/Icon.svelte';
+  import Name from '../components/Name.svelte';
   import Sheet from '../components/Sheet.svelte';
   import { get, post } from '../lib/api.js';
   import { t, errorText, formatDate } from '../lib/i18n.svelte.js';
@@ -134,7 +135,7 @@
                 {/if}
               </span>
               <span class="text">
-                <span class="name" title={stem(w.name)}>{stem(w.name)}</span>
+                <span class="name"><Name name={stem(w.name)} /></span>
                 <span class="sub">
                   {#if admin}{t('wishes.from', { name: w.from })} · {/if}{formatDate(w.created_at)}
                   {#if w.copies > 1} · {t('wishes.copies_n', { n: w.copies })}{/if}
@@ -246,9 +247,6 @@
   }
   .name {
     font-weight: 600;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .sub {
     font-size: 13px;
