@@ -1,4 +1,5 @@
-"""Guided calibration (feature 3): flow, pressure advance and temperature tower for one tool/slot.
+"""Guided calibration (feature 3, K1): flow, pressure advance, temperature tower, retraction (length and speed) and
+max volumetric speed for one tool/slot.
 
 Flow: pick printer and slot → pick a test (`GET /tests`) → `POST /api/calibrations` writes the test plate
 (engine/calib.py) as a file of kind 'calibration' (not in the library) → the web app slices it with
@@ -29,7 +30,14 @@ router = APIRouter(prefix="/api/calibrations", tags=["calibration"])
 
 # profile values the tests change (shown as "now" and as "old → new")
 VALUE_KEYS = {"flow": ("filament_flow_ratio",), "pa": ("enable_pressure_advance", "pressure_advance"),
-              "temp": ("nozzle_temperature", "nozzle_temperature_initial_layer")}
+              "temp": ("nozzle_temperature", "nozzle_temperature_initial_layer"),
+              "retract": ("filament_retraction_length",), "retract_speed": ("filament_retraction_speed",),
+              "mvs": ("filament_max_volumetric_speed",)}
+# a value the filament profile leaves to the printer profile ("nil"): shown with the printer's value
+MACHINE_FALLBACK = {"filament_retraction_length": "retraction_length", "filament_retraction_speed": "retraction_speed"}
+NAMES = {"flow": "Kalibrierung Flow", "pa": "Kalibrierung Pressure Advance", "temp": "Kalibrierung Temperatur",
+         "retract": "Kalibrierung Rückzug", "retract_speed": "Kalibrierung Rückzugsgeschwindigkeit",
+         "mvs": "Kalibrierung Max. Volumenstrom"}
 ALL_KEYS = tuple(dict.fromkeys(k for ks in VALUE_KEYS.values() for k in ks))
 ACTIVE_JOB = ("queued", "sending", "printing", "uploaded")
 
@@ -43,6 +51,16 @@ def _machine(model_id: str) -> tuple[dict, dict]:
     m = catalog.model(model_id)
     flat = m.get("machine_flat") or slicer.library().flat("machine", m["machine"], m["vendor"])
     return m, flat
+
+
+def values(flat: dict, machine: dict) -> dict:
+    """The profile's values of all tests; retraction from the printer profile if the filament has none."""
+    out = tuning.values_of(flat, ALL_KEYS)
+    for k, mk in MACHINE_FALLBACK.items():
+        if out.get(k) is None:
+            v = calib._num(machine.get(mk), -1)  # noqa: SLF001
+            out[k] = round(v, 3) if v >= 0 else None
+    return out
 
 
 def public(r: dict) -> dict:
@@ -101,12 +119,13 @@ def list_tests(printer_id: int, tool: int = 0, user: dict = Depends(current_user
         raise HTTPException(503, {"code": "profile_missing", "detail": str(e)}) from None
     fl = calib.flavor(m, machine)
     bowden = calib.is_bowden(machine)
+    ctx = calib.context(machine)
     tests = []
     for kind in calib.ORDER:
         minutes, grams = calib.ESTIMATE[kind]
         tests.append({"kind": kind, "available": calib.available(kind),
-                      "params": calib.default_params(kind, cur["material"], bowden),
-                      "minutes": minutes, "grams": grams,
+                      "params": calib.default_params(kind, cur["material"], bowden, ctx),
+                      "minutes": minutes, "grams": grams, "optional": kind in calib.OPTIONAL,
                       "experimental": kind == "pa" and fl not in ("klipper", "bambu")})
     recent = rows(conn.execute(
         "SELECT * FROM calibrations WHERE printer_id = ? AND tool = ? AND user_id = ? AND status != 'discarded' "
@@ -120,7 +139,9 @@ def list_tests(printer_id: int, tool: int = 0, user: dict = Depends(current_user
             "tool": {"index": t.get("index"), "label": tuning.slot_label(t), "type": t.get("type"),
                      "color": t.get("color"), "empty": bool(t.get("empty"))},
             "material": cur["material"], "profile": {"name": cur["name"], "own": cur["own"]},
-            "values": tuning.values_of(cur["flat"], ALL_KEYS), "tests": tests, "latest": done}
+            "values": values(cur["flat"], machine), "tests": tests, "latest": done,
+            "limits": {"retract_max": calib.RETRACT_MAX[bowden], "max_e": ctx["max_e"] or None,
+                       "mvs_max": calib.mvs_range(cur["material"], ctx["nozzle"])[2]}}
 
 
 @router.get("")
@@ -142,7 +163,7 @@ def list_calibrations(printer_id: int | None = None, user: dict = Depends(curren
 class CalibIn(BaseModel):
     printer_id: int
     tool: int = Field(default=0, ge=0, le=300)
-    kind: Literal["flow", "pa", "temp"]
+    kind: Literal["flow", "pa", "temp", "retract", "retract_speed", "mvs"]
     params: dict = Field(default_factory=dict)
 
 
@@ -162,9 +183,11 @@ async def create_calibration(body: CalibIn, user: dict = Depends(current_user),
         raise HTTPException(503, {"code": "profile_missing", "detail": str(e)}) from None
     fl = calib.flavor(m, machine)
     try:
-        p = calib.clean_params(body.kind, body.params, cur["material"], calib.is_bowden(machine))
+        p = calib.clean_params(body.kind, body.params, cur["material"], calib.is_bowden(machine),
+                               calib.context(machine))
     except calib.CalibError as e:
         raise HTTPException(400, {"code": str(e)}) from None
+    p = calib.prepare(body.kind, p, machine, cur["flat"])
     config.FILES_DIR.mkdir(parents=True, exist_ok=True)
     tmp = config.FILES_DIR / f".calib-{user['id']}-{body.kind}-{id(body)}.3mf"
     try:
@@ -174,10 +197,8 @@ async def create_calibration(body: CalibIn, user: dict = Depends(current_user),
     except (calib.CalibError, files3d.FileError, OSError) as e:
         tmp.unlink(missing_ok=True)
         raise HTTPException(500, {"code": "calib_build_failed", "detail": str(e)[:200]}) from None
-    name = {"flow": "Kalibrierung Flow", "pa": "Kalibrierung Pressure Advance",
-            "temp": "Kalibrierung Temperatur"}[body.kind] + f" {cur['material']}.3mf"
-    base = {"ref": cur["ref"], "name": cur["name"], "own": cur["own"],
-            "values": tuning.values_of(cur["flat"], ALL_KEYS)}
+    name = NAMES[body.kind] + f" {cur['material']}.3mf"
+    base = {"ref": cur["ref"], "name": cur["name"], "own": cur["own"], "values": values(cur["flat"], machine)}
     params = {"test": p, "layout": layout, "flavor": fl,
               "experimental": body.kind == "pa" and fl not in ("klipper", "bambu")}
     with transaction(conn):
@@ -303,6 +324,11 @@ async def apply_calibration(cid: int, body: ApplyIn, user: dict = Depends(curren
     if not r["choice"] or not params.get("result"):
         raise HTTPException(409, {"code": "choice_missing"})
     out = await tuning.apply_filament(conn, user, r["printer_id"], r["tool"], params["result"], body.suffix.strip())
+    # a value the profile left to the printer: "old" is the printer's value the test started from
+    base_values = (json.loads(r["base_profile"] or "{}").get("values") or {})
+    for k, v in out["old"].items():
+        if v is None and base_values.get(k) is not None:
+            out["old"][k] = base_values[k]
     params["applied"] = {"old": out["old"], "new": out["new"], "name": out["name"], "created": out["created"]}
     with transaction(conn):
         conn.execute("UPDATE calibrations SET status = 'applied', profile_id = ?, params = ?, updated_at = ? "

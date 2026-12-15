@@ -1,9 +1,10 @@
 <script>
   // Drawing of the test print with numbered fields to tap (feature 3).
   // Flow: top view of the plate (patches as on the bed, back row at the top).
-  // PA and temperature: the tower from the side, one band per step, from the top down (scrolls on phones).
+  // Towers (PA, temperature, retraction, max volumetric speed): from the side, one band per step, from the top
+  // down (scrolls on phones).
   import { t } from '../../lib/i18n.svelte.js';
-  import { flowView, towerBands, percent, bandValue } from '../../lib/calib.js';
+  import { flowView, towerBands, percent, bandValue, bandHeight } from '../../lib/calib.js';
 
   let { calib, choice = null, onpick, disabled = false } = $props();
 
@@ -29,7 +30,7 @@
     {#each bands as b (b.n)}
       <button type="button" class="band" class:on={choice === b.n} {disabled} aria-pressed={choice === b.n}
               onclick={() => onpick?.(b.n)}>
-        <span class="mm">{t('calib.band_mm', { a: b.z0, b: b.z1 })}</span>
+        <span class="mm">{t('calib.band_mm', bandHeight(b))}</span>
         <span class="val">{bandValue(calib.kind, b.value)}</span>
       </button>
     {/each}

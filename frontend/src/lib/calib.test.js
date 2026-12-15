@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatValue, percent, bandValue, flowView, towerBands, changes, nextTest } from './calib.js';
+import { formatValue, percent, bandValue, bandHeight, flowView, towerBands, changes, nextTest, RANGE_INPUT } from './calib.js';
 
 test('values as the user reads them', () => {
   assert.equal(formatValue('filament_flow_ratio', 0.98), '0.98');
@@ -37,4 +37,23 @@ test('tower bands from the top, changes, next test', () => {
   const tests = [{ kind: 'temp', available: true }, { kind: 'flow', available: false }, { kind: 'pa', available: true }];
   assert.equal(nextTest(tests, 'temp'), 'pa');
   assert.equal(nextTest(tests, 'pa'), null);
+});
+
+test('retraction and max volumetric speed (K1)', () => {
+  assert.equal(formatValue('filament_retraction_length', 0.8), '0.8 mm');
+  assert.equal(formatValue('filament_retraction_length', 0), '0 mm');
+  assert.equal(formatValue('filament_retraction_speed', 30), '30 mm/s');
+  assert.equal(formatValue('filament_max_volumetric_speed', 18.5), '18.5 mm³/s');
+  assert.equal(formatValue('filament_max_volumetric_speed', null), '–');
+  assert.equal(bandValue('retract', 0.3), '0.3 mm');
+  assert.equal(bandValue('retract_speed', 24), '24 mm/s');
+  assert.equal(bandValue('mvs', 12.5), '12.5 mm³/s');
+  assert.deepEqual(bandHeight({ z0: 0.4, z1: 1.4 }), { a: '0.4', b: '1.4' });
+  assert.deepEqual(bandHeight({ z0: 3, z1: 4 }), { a: '3', b: '4' });
+  assert.equal(RANGE_INPUT.mvs.unit, 'mm³/s');
+  const tests = ['temp', 'flow', 'pa', 'retract', 'retract_speed', 'mvs']
+    .map((kind) => ({ kind, available: true, optional: kind === 'retract_speed' }));
+  assert.equal(nextTest(tests, 'pa'), 'retract');
+  assert.equal(nextTest(tests, 'retract'), 'mvs'); // the speed test is optional
+  assert.equal(nextTest(tests, 'retract_speed'), 'mvs');
 });

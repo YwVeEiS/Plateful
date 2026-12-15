@@ -7,6 +7,9 @@ export function formatValue(key, v) {
   if (key.startsWith('nozzle_temperature')) return `${Math.round(Number(v))} °C`;
   if (key === 'pressure_advance') return trim(Number(v), 4);
   if (key === 'filament_flow_ratio') return trim(Number(v), 3);
+  if (key === 'filament_retraction_length') return `${trim(Number(v), 2)} mm`;
+  if (key === 'filament_retraction_speed') return `${trim(Number(v), 1)} mm/s`;
+  if (key === 'filament_max_volumetric_speed') return `${trim(Number(v), 1)} mm³/s`;
   return String(v);
 }
 
@@ -22,10 +25,27 @@ export function percent(offset) {
   return `${p > 0 ? '+' : '−'}${String(Math.abs(p)).replace('.', ',')} %`;
 }
 
-/** Band value for the list: PA with up to 4 digits, temperature in °C. */
+/** Band value for the list: PA with up to 4 digits, temperature in °C, retraction in mm or mm/s, flow in mm³/s. */
 export function bandValue(kind, v) {
-  return kind === 'temp' ? `${v} °C` : trim(Number(v), 4);
+  if (kind === 'temp') return `${v} °C`;
+  if (kind === 'retract') return `${trim(Number(v), 2)} mm`;
+  if (kind === 'retract_speed') return `${trim(Number(v), 1)} mm/s`;
+  if (kind === 'mvs') return `${trim(Number(v), 2)} mm³/s`;
+  return trim(Number(v), 4);
 }
+
+/** Height of a band as the ruler shows it: "0.4–1.4 mm" → numbers without trailing zeros. */
+export function bandHeight(b) {
+  return { a: trim(Number(b.z0), 1), b: trim(Number(b.z1), 1) };
+}
+
+/** Unit and input step of the adjustable range per test ("More" → "Adjust"). */
+export const RANGE_INPUT = {
+  pa: { unit: '', step: 0.001 },
+  retract: { unit: 'mm', step: 0.05 },
+  retract_speed: { unit: 'mm/s', step: 1 },
+  mvs: { unit: 'mm³/s', step: 0.5 },
+};
 
 /**
  * Top view of the flow plate: fields in SVG coordinates (y down = front of the bed at the bottom).
@@ -57,9 +77,9 @@ export function changes(oldValues, newValues) {
   return Object.keys(newValues ?? {}).map((k) => ({ key: k, old: oldValues?.[k], new: newValues[k] }));
 }
 
-/** The next test after `kind` in the recommended order that isn't done yet. */
+/** The next test after `kind` in the recommended order (optional ones left out). */
 export function nextTest(tests, kind) {
-  const order = (tests ?? []).filter((x) => x.available).map((x) => x.kind);
+  const order = (tests ?? []).filter((x) => x.available && (!x.optional || x.kind === kind)).map((x) => x.kind);
   const i = order.indexOf(kind);
   return i >= 0 && i + 1 < order.length ? order[i + 1] : null;
 }

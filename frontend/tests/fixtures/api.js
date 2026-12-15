@@ -96,12 +96,13 @@ const profile = (id, kind) => ({
 
 
 // guided calibration (feature 3): 1 = flow test to evaluate (field picked), 2 = PA tower with many bands,
-// 3 = applied, 4 = sliced (layer preview and print button)
+// 3 = applied, 4 = sliced (layer preview and print button), 5 = max volumetric speed with a band picked (K1)
 const flowFields = Array.from({ length: 9 }, (_, i) => ({
   n: i + 1, id: i + 1, name: `${LONG}_${i}`, offset: (i - 4) * 0.01,
   box: [40 + (i % 3) * 35, 160 - Math.floor(i / 3) * 35, 70 + (i % 3) * 35, 190 - Math.floor(i / 3) * 35],
 }));
-const calibValues = { filament_flow_ratio: 0.98, pressure_advance: 0.04, enable_pressure_advance: true, nozzle_temperature: 215, nozzle_temperature_initial_layer: 220 };
+const calibValues = { filament_flow_ratio: 0.98, pressure_advance: 0.04, enable_pressure_advance: true, nozzle_temperature: 215, nozzle_temperature_initial_layer: 220,
+  filament_retraction_length: 0.8, filament_retraction_speed: 30, filament_max_volumetric_speed: 21 };
 const calibration = (id, kind, status, extra = {}) => ({
   id, printer_id: 1, tool: 0, kind, material: 'PLA', params: {}, flavor: 'klipper', experimental: false,
   layout: kind === 'flow' ? { fields: flowFields, bed_box: [40, 55, 140, 190] }
@@ -111,8 +112,10 @@ const calibration = (id, kind, status, extra = {}) => ({
   result: null, applied: null, created_at: now, updated_at: now, ...extra,
 });
 const calibTests = (kind, minutes, grams) => ({
-  kind, available: true, minutes, grams, experimental: kind === 'pa',
-  params: kind === 'temp' ? { start: 230, end: 190, step: 5 } : kind === 'pa' ? { start: 0, end: 0.1, step: 0.002 } : {},
+  kind, available: true, minutes, grams, experimental: kind === 'pa', optional: kind === 'retract_speed',
+  params: kind === 'temp' ? { start: 230, end: 190, step: 5 } : kind === 'pa' ? { start: 0, end: 0.1, step: 0.002 }
+    : kind === 'mvs' ? { start: 10, end: 30, step: 0.5 } : kind === 'retract' ? { start: 0, end: 2, step: 0.1 }
+      : kind === 'retract_speed' ? { start: 10, end: 30, step: 2 } : {},
 });
 
 // path without /api and without query → answer
@@ -217,7 +220,8 @@ const answers = {
     printer: { id: 1, name: SHORT_LONG, model: 'snapmaker_u1', flavor: 'klipper', bambu: false, bowden: false },
     tool: { index: 0, label: 'T1', type: 'PLA', color: '#FF3B30', empty: false },
     material: 'PLA', profile: { name: LONG, own: false }, values: calibValues,
-    tests: [calibTests('temp', 55, 17), calibTests('flow', 30, 15), calibTests('pa', 20, 12)], latest: {},
+    tests: [calibTests('temp', 55, 17), calibTests('flow', 30, 15), calibTests('pa', 20, 12), calibTests('retract', 12, 1),
+      calibTests('retract_speed', 8, 1), calibTests('mvs', 15, 7)], latest: {},
   },
   '/calibrations': { calibrations: [calibration(1, 'flow', 'printed'), calibration(4, 'temp', 'sliced')] },
   '/calibrations/1': calibration(1, 'flow', 'printed', { choice: 3, result: { filament_flow_ratio: 0.96 } }),
@@ -227,6 +231,7 @@ const answers = {
     applied: { name: `${LONG} · kalibriert`, created: true, old: calibValues, new: { enable_pressure_advance: true, pressure_advance: 0.038 } },
   }),
   '/calibrations/4': calibration(4, 'temp', 'sliced'),
+  '/calibrations/5': calibration(5, 'mvs', 'printed', { choice: 30, result: { filament_max_volumetric_speed: 21.5 } }),
   '/onboarding': onboarding('check'),
   '/slices/77': { id: 77, status: 'done', result: { seconds: 900, grams_total: 4.2 } },
   '/files/1/scene': { bed: null, origin: [0, 0], plates: 1, items: [{ index: 0, m: null, name: LONG }], item_count: 1 },

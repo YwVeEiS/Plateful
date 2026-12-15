@@ -170,7 +170,9 @@ def models(tmp_path, monkeypatch):
     (d / "pressure_advance").mkdir(parents=True)
     (d / "temperature_tower").mkdir()
     (d / "filament_flow").mkdir()
+    (d / "retraction").mkdir()
     _box_stl(d / "pressure_advance" / "tower_with_seam.stl", 70, 70, 60)
+    _box_stl(d / "retraction" / "retraction_tower.stl", 40, 15, 80.4)
     _box_stl(d / "temperature_tower" / "temperature_tower.stl", 44, 10, 370)
     objs = "".join(
         f'<object id="{i + 1}" name="flowrate_{n}" type="model"><mesh><vertices>'
@@ -350,9 +352,16 @@ def test_tests_for_a_slot(client, u1):
     assert r.status_code == 200, r.text
     d = r.json()
     assert d["material"] == "PETG" and d["tool"]["label"] == "T2" and d["printer"]["flavor"] == "klipper"
-    assert [t["kind"] for t in d["tests"]] == ["temp", "flow", "pa"] and all(t["available"] for t in d["tests"])
+    assert [t["kind"] for t in d["tests"]] == ["temp", "flow", "pa", "retract", "retract_speed", "mvs"]
+    assert all(t["available"] for t in d["tests"])
     assert d["tests"][0]["params"] == {"start": 260, "end": 230}
     assert "filament_flow_ratio" in d["values"] and d["profile"]["name"]
+    # retraction: the printer's value where the filament profile has none; speed only up to the printer's E speed
+    assert d["values"]["filament_retraction_length"] is not None and d["values"]["filament_retraction_speed"]
+    tests = {t["kind"]: t for t in d["tests"]}
+    assert tests["retract"]["params"] == {"start": 0.0, "end": 2.0, "step": 0.1}
+    assert tests["retract_speed"]["params"]["end"] <= 30 and tests["mvs"]["params"]["start"] == 6
+    assert d["limits"]["mvs_max"] == 30
     assert client.get("/api/calibrations/tests", params={"printer_id": u1, "tool": 7}).status_code == 404
 
 
@@ -464,3 +473,224 @@ def test_slot_label_and_short_name():
     assert tuning.slot_label({"index": 5, "label": "B2"}) == "B2"
     assert tuning.short_name("Snapmaker PLA Basic @U1") == "Snapmaker PLA Basic"
     assert gcode  # imported for the 3MF helpers
+
+
+# --- K1: retraction and max volumetric speed ---------------------------------------------------------
+
+# as Orca writes it with the marker length: a retraction before each travel, back again after it
+RETRACT_G = """; HEADER_BLOCK_START
+; HEADER_BLOCK_END
+G1 E-0.8 F1800 ; start G-code, not the test's
+;LAYER_CHANGE
+;Z:0.2
+G1 X1 Y1 E.5
+G1 E-1.234 F1800
+G1 X30 Y1 F30000
+G1 E1.234 F1800
+;LAYER_CHANGE
+;Z:1.4
+G1 E-1.234 F1800
+G1 E1.234 F1800
+;LAYER_CHANGE
+;Z:1.6
+G1 E-1.234 F1800
+G1 E1.234 F1800
+;LAYER_CHANGE
+;Z:3.6
+G1 E-1.234 F1800
+G1 E1.234
+;LAYER_CHANGE
+;Z:30
+G1 E-1.234 F1800
+G1 E-0.8 F1800
+"""
+RETRACT_BAMBU = """M83
+; CHANGE_LAYER
+; Z_HEIGHT: 0.2
+G1 E-1.234 F1800
+G1 E1.234 F1800
+; CHANGE_LAYER
+; Z_HEIGHT: 2.6
+G1 E-1.234 F1800
+G1 E1.234 F1800
+"""
+
+
+def _moves(text: str) -> list[str]:
+    return [l for l in text.splitlines() if re.match(r"G1 E-?[\d.]+( F\d+)?$", l)]
+
+
+def test_retraction_length_per_height():
+    p = {"start": 0.0, "end": 2.0, "step": 0.1}
+    out, n = calib.insert(RETRACT_G.encode(), "retract", p, "klipper")
+    text = out.decode()
+    # base and first band (up to 1.4 mm) 0 mm, then one step per mm; the top stays at the end of the range
+    assert _moves(text) == ["G1 E0 F1800", "G1 E0 F1800", "G1 E0 F1800", "G1 E0 F1800",
+                            "G1 E-0.1 F1800", "G1 E0.1 F1800", "G1 E-0.3 F1800", "G1 E0.3",
+                            "G1 E-2 F1800", "G1 E-0.8 F1800"]
+    assert "G1 E-0.8 F1800 ; start G-code" in text and "1.234" not in text
+    assert [l for l in text.splitlines() if "Plateful calibration" in l] == [
+        "; Plateful calibration: retraction length 0.0 mm", "; Plateful calibration: retraction length 0.1 mm",
+        "; Plateful calibration: retraction length 0.3 mm", "; Plateful calibration: retraction length 2.0 mm"]
+    assert n == 4
+    out, _ = calib.insert(RETRACT_BAMBU.encode(), "retract", {"start": 1.0, "end": 6.0, "step": 0.2}, "bambu")
+    assert _moves(out.decode()) == ["G1 E-1 F1800", "G1 E1 F1800", "G1 E-1.4 F1800", "G1 E1.4 F1800"]
+
+
+def test_retraction_speed_per_height():
+    p = {"start": 10, "end": 30, "step": 2, "length": 0.8}
+    out, n = calib.insert(RETRACT_G.encode(), "retract_speed", p, "klipper")
+    moves = _moves(out.decode())
+    assert moves[:2] == ["G1 E-0.8 F600", "G1 E0.8 F600"] and moves[4:6] == ["G1 E-0.8 F720", "G1 E0.8 F720"]
+    assert moves[6:9] == ["G1 E-0.8 F960", "G1 E0.8 F960", "G1 E-0.8 F1800"] and n == 4
+
+
+MVS_G = """;LAYER_CHANGE
+;Z:0.32
+G1 F1200
+G1 X1 Y1 E.5
+G1 X2 Y2 E.5 F1800
+;LAYER_CHANGE
+;Z:0.64
+G1 Z.64 F30000
+G1 F3000
+G1 Z.65 X5 Y5 E.1
+G1 X6 Y6 E.1 F3000
+G1 E-.8 F1800
+;LAYER_CHANGE
+;Z:1.6
+G1 F3000
+G1 X7 Y7 F30000
+"""
+
+
+def test_mvs_speed_per_layer():
+    p = {"start": 10.0, "end": 30.0, "step": 0.5, "lh": 0.32, "lw": 0.7, "flow": 1.0}
+    out, n = calib.insert(MVS_G.encode(), "mvs", p, "klipper")
+    text = out.decode().splitlines()
+    f10, f105 = round(calib.mvs_feedrate(p, 10)), round(calib.mvs_feedrate(p, 10.5))
+    assert f10 == 2970  # 10 mm³/s ÷ (0.32 × (0.7 − 0.32 × (1 − π/4))) mm² = 49.5 mm/s
+    # first layer keeps Orca's speeds, then every wall speed is the height's; travel and retraction stay
+    assert text[3:6] == ["G1 F1200", "G1 X1 Y1 E.5", "G1 X2 Y2 E.5 F1800"]
+    assert "G1 Z.64 F30000" in text and f"G1 F{f10}" in text and f"G1 X6 Y6 E.1 F{f10}" in text
+    assert "G1 E-.8 F1800" in text and f"G1 F{f105}" in text and "G1 X7 Y7 F30000" in text
+    assert n == 2
+    # flow ratio: more filament per mm, so slower for the same mm³/s
+    assert calib.mvs_feedrate({**p, "flow": 0.98}, 10) > calib.mvs_feedrate(p, 10)
+
+
+def test_k1_values_at_height_and_results():
+    p = {"start": 0.0, "end": 2.0, "step": 0.1}
+    assert [calib.value_at("retract", p, z) for z in (0.2, 0.4, 1.4, 1.41, 2.4, 21.4, 30)] == [
+        0, 0, 0, 0.1, 0.1, 2.0, 2.0]
+    m = {"start": 10.0, "end": 12.0, "step": 0.5}
+    assert [calib.value_at("mvs", m, z) for z in (0.32, 1.0, 1.28, 4.8, 99)] == [10, 10, 10.5, 12, 12]
+    bands = {"bands": [{"n": 1, "value": 0.4}, {"n": 2, "value": 22.0}, {"n": 3, "value": 35}]}
+    assert calib.result("retract", bands, 1, {}) == {"value": 0.4, "values": {"filament_retraction_length": 0.4}}
+    assert calib.result("mvs", bands, 2, {}) == {"value": 18.5, "values": {"filament_max_volumetric_speed": 18.5}}
+    assert calib.result("retract_speed", bands, 3, {})["values"] == {"filament_retraction_speed": 35}
+    with pytest.raises(calib.CalibError):
+        calib.result("mvs", bands, 9, {})
+
+
+def test_k1_params_and_limits():
+    assert calib.default_params("retract", "PLA") == {"start": 0.0, "end": 2.0, "step": 0.1}
+    assert calib.default_params("retract", "PLA", bowden=True) == {"start": 1.0, "end": 6.0, "step": 0.2}
+    assert calib.default_params("retract_speed", "PLA", ctx={"max_e": 30}) == {"start": 10, "end": 30, "step": 2}
+    assert calib.default_params("retract_speed", "PLA")["end"] == 40
+    assert calib.default_params("mvs", "PLA") == {"start": 10, "end": 30, "step": 0.5}
+    assert calib.default_params("mvs", "PETG") == {"start": 6, "end": 22, "step": 0.5}
+    assert calib.default_params("mvs", "PLA", ctx={"nozzle": 0.6}) == {"start": 22.5, "end": 67.5, "step": 0.5}
+    assert calib.mvs_range("TPU") == (2, 10, 15)
+    assert calib.clean_params("retract", {"start": 0.2, "end": 1.0, "step": 0.05}, "PLA") == {
+        "start": 0.2, "end": 1.0, "step": 0.05}
+    assert calib.retract_height({"start": 0.0, "end": 2.0, "step": 0.1}) == pytest.approx(21.4)  # as Orca
+    for kind, bad, ctx in (("retract", {"end": 5}, None), ("retract", {"step": 0.01}, None),
+                           ("retract_speed", {"end": 60}, {"max_e": 30}), ("mvs", {"end": 41}, None),
+                           ("mvs", {"end": 30, "step": 0.2}, None), ("mvs", {"start": "x"}, None)):
+        with pytest.raises(calib.CalibError):
+            calib.clean_params(kind, bad, "PLA", ctx=ctx)
+    assert calib.clean_params("retract", {"end": 5}, "PLA", bowden=True)["end"] == 5
+    # the layer and line of the vase, within the printer's limit
+    assert calib.mvs_layer({"nozzle_diameter": ["0.4"], "max_layer_height": ["0.28"]}) == (0.28, 0.7)
+    assert calib.mvs_layer({"nozzle_diameter": ["0.4"]}) == (0.32, 0.7)
+    prep = calib.prepare("retract_speed", {"start": 10}, {"retraction_length": ["1.5"]}, {"filament_retraction_length": ["nil"]})
+    assert prep["length"] == 1.5
+    assert calib.prepare("retract_speed", {}, {"retraction_length": ["1.5"]}, {"filament_retraction_length": ["0.6"]})["length"] == 0.6
+    assert calib.prepare("mvs", {}, {"nozzle_diameter": ["0.4"]}, {"filament_flow_ratio": ["0.95"]}) == {
+        "lh": 0.32, "lw": 0.7, "flow": 0.95}
+
+
+def test_build_retract_and_mvs(models, tmp_path):
+    bed = {"printable_area": ["0x0", "256x0", "256x256", "0x256"]}
+    lay = calib.build("retract", tmp_path / "r.3mf", bed, {"start": 0.0, "end": 2.0, "step": 0.1})
+    assert lay["height"] == 21.4 and len(lay["bands"]) == 21
+    assert lay["bands"][0] == {"n": 1, "z0": 0.4, "z1": 1.4, "value": 0.0} and lay["bands"][-1]["value"] == 2.0
+    zs = [float(z) for z in re.findall(r'<vertex [^>]*z="([^"]+)"', _model(tmp_path / "r.3mf"))]
+    assert min(zs) == pytest.approx(0) and max(zs) == pytest.approx(21.4)
+    lay = calib.build("retract_speed", tmp_path / "s.3mf", bed, {"start": 10, "end": 30, "step": 2, "length": 0.8})
+    assert [b["value"] for b in lay["bands"]][:3] == [10, 12, 14] and lay["height"] == 11.4
+    lay = calib.build("mvs", tmp_path / "m.3mf", bed, {"start": 10.0, "end": 12.0, "step": 0.5})
+    assert lay["height"] == 5 and [b["value"] for b in lay["bands"]] == [10, 10.5, 11, 11.5, 12]
+    model = _model(tmp_path / "m.3mf")
+    assert 'transform="1 0 0 0 1 0 0 0 1 128.0000 128.0000 0"' in model
+    edges = {}
+    for a, b, c in re.findall(r'v1="(\d+)" v2="(\d+)" v3="(\d+)"', model):
+        for e in ((a, b), (b, c), (c, a)):
+            edges[e] = edges.get(e, 0) + 1
+    assert all(edges.get((b, a)) == n == 1 for (a, b), n in edges.items())  # closed, every edge once each way
+
+
+def test_apply_k1_overrides(tmp_path):
+    machine = {"nozzle_diameter": ["0.4"], "max_layer_height": ["0.28"]}
+    fil = {"filament_retraction_length": ["nil"], "filament_wipe": ["nil"], "filament_max_volumetric_speed": ["21"]}
+    f, pr = json.loads(json.dumps(fil)), {"layer_height": "0.2"}
+    calib.apply({"kind": "retract", "params": {}}, tmp_path / "x.3mf", pr, [f], machine)
+    assert f["filament_retraction_length"] == ["1.234"] and f["filament_wipe"] == ["0"]
+    assert f["filament_retract_restart_extra"] == "0" and pr["wall_loops"] == "2" and pr["layer_height"] == "0.2"
+    f, pr = json.loads(json.dumps(fil)), {}
+    calib.apply({"kind": "mvs", "params": {"lh": 0.28, "lw": 0.7}}, tmp_path / "x.3mf", pr, [f], machine)
+    assert pr["spiral_mode"] == "1" and pr["layer_height"] == "0.28" and pr["outer_wall_line_width"] == "0.7"
+    assert pr["bottom_shell_layers"] == "1" and f["filament_max_volumetric_speed"] == ["200"]
+
+
+@pytest.fixture()
+def no_spoolman(client, monkeypatch):
+    """Spoolman configured, every write recorded (a calibration must never write there)."""
+    from app import spools
+    writes = []
+
+    async def req(sm, method, path, **kw):
+        if method.upper() != "GET":
+            writes.append((method, path))
+        return []
+
+    monkeypatch.setattr(spools.Spoolman, "_req", req)
+    return writes
+
+
+@needs_orca
+@pytest.mark.parametrize("kind,choice,key", [("retract", 4, "filament_retraction_length"),
+                                             ("retract_speed", 2, "filament_retraction_speed"),
+                                             ("mvs", 21, "filament_max_volumetric_speed")])
+def test_k1_from_start_to_profile(client, u1, no_spoolman, kind, choice, key):
+    r = client.post("/api/calibrations", json={"printer_id": u1, "tool": 0, "kind": kind})
+    assert r.status_code == 200, r.text
+    c = r.json()
+    assert c["status"] == "prepared" and c["layout"]["bands"]
+    if kind == "mvs":
+        assert c["params"]["lh"] == 0.32 and c["params"]["lw"] == 0.7  # kept for the G-code
+    if kind == "retract_speed":
+        assert c["params"]["length"] == c["base"]["values"]["filament_retraction_length"]
+    assert client.post("/api/calibrations", json={"printer_id": u1, "tool": 0, "kind": "mvs",
+                                                  "params": {"end": 99}}).json()["detail"]["code"] == "calib_range"
+    _finish_print(c["id"])
+    r = client.post(f"/api/calibrations/{c['id']}/choice", json={"choice": choice})
+    assert r.status_code == 200, r.text
+    expected = calib.result(kind, c["layout"], choice, {})["value"]
+    assert r.json()["value"] == expected
+    a = client.post(f"/api/calibrations/{c['id']}/apply", json={"suffix": "kalibriert"}).json()["applied"]
+    assert a["new"] == {key: expected} and a["old"][key] == c["base"]["values"][key]
+    assert client.get(f"/api/profiles/{a['profile_id']}").json()["set"][key] == expected
+    # only in Plateful: nothing to the printer, nothing to Spoolman
+    assert manager.adapters[u1].sent == [] and no_spoolman == []

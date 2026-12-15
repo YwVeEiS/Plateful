@@ -59,6 +59,7 @@ def test_stringing_nozzle_down_then_retraction():
     # between parts: retraction first
     assert main(ctx(), "stringing", "between")["field"] == "filament_retraction_length"
     assert "stringing.tip.dry" in tips(ctx(), "stringing")
+    assert "stringing.tip.calibrate_retract" in tips(ctx(), "stringing")  # K1: the retraction test
 
 
 def test_retraction_limits_per_extruder():

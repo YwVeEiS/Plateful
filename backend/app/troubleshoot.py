@@ -281,7 +281,7 @@ def _stringing(ctx, detail):
     temp = lambda: _nozzle_down(ctx, p, "stringing.nozzle")  # noqa: E731
     retract = lambda: _retract_up(ctx, p, "stringing.retract")  # noqa: E731
     main = _first(retract, temp) if detail == "between" else _first(temp, retract)
-    return main, ["dry"]
+    return main, ["dry", "calibrate_retract"]
 
 
 def _warping(ctx, detail):

@@ -1,6 +1,7 @@
 <script>
   // Guided calibration (feature 3), More → Calibrate and "Calibrate" in the slot sheet (?printer=&tool=).
-  // 1. printer and slot, 2. pick a test (temperature → flow → pressure advance), 3. the test itself (CalibRun:
+  // 1. printer and slot, 2. pick a test (temperature → flow → pressure advance → retraction → max volumetric
+  // speed), 3. the test itself (CalibRun:
   // slice, print, evaluate, apply). Backend: calibration.py. The value goes into the slot's own filament profile.
   import Page from '../../components/Page.svelte';
   import List from '../../components/List.svelte';
@@ -14,9 +15,13 @@
   import { t, errorText } from '../../lib/i18n.svelte.js';
   import { route, go } from '../../lib/router.svelte.js';
   import { store, loadPrinters } from '../../lib/printers.svelte.js';
-  import { formatValue } from '../../lib/calib.js';
+  import { formatValue, RANGE_INPUT } from '../../lib/calib.js';
 
   let { calibId = null } = $props();
+
+  // values shown under "Now" (one per test)
+  const NOW = ['nozzle_temperature', 'filament_flow_ratio', 'pressure_advance', 'filament_retraction_length',
+    'filament_max_volumetric_speed'];
 
   if (!store.loaded) loadPrinters();
 
@@ -130,7 +135,7 @@
       {#if info}
         <List header={t('calib.now')}>
           <Row title={t('calib.profile')} subtitle={info.profile.own ? `${info.profile.name} · ${t('calib.own')}` : info.profile.name} />
-          {#each ['nozzle_temperature', 'filament_flow_ratio', 'pressure_advance'] as k (k)}
+          {#each NOW as k (k)}
             <Row title={t(`calib.value.${k}`)}>
               {#snippet trailing()}<span class="val">{formatValue(k, info.values?.[k])}</span>{/snippet}
             </Row>
@@ -148,6 +153,7 @@
                   <p class="name">
                     {t(`calib.kind.${x.kind}`)}
                     {#if x.experimental}<span class="tag">{t('calib.experimental')}</span>{/if}
+                    {#if x.optional}<span class="tag opt">{t('calib.optional')}</span>{/if}
                   </p>
                   <p class="sub">{x.available ? t(`calib.explain.${x.kind}`) : t('calib.unavailable')}</p>
                   {#if x.available}
@@ -156,6 +162,7 @@
                     </p>
                   {/if}
                   {#if x.kind === 'pa' && info.printer.bambu}<p class="sub small">{t('calib.bambu_pa')}</p>{/if}
+                  {#if x.kind === 'retract' && !done('pa')}<p class="sub small">{t('calib.retract_after_pa')}</p>{/if}
                 </div>
               </div>
               {#if x.available}
@@ -173,12 +180,12 @@
                       <label class="line"><span>{t('calib.to')}</span>
                         <input class="num" type="number" step="5" min="170" max="350" bind:value={adjust.temp.end} /> °C</label>
                     {:else}
-                      <label class="line"><span>{t('calib.from')}</span>
-                        <input class="num" type="number" step="0.001" min="0" max="2" bind:value={adjust.pa.start} /></label>
-                      <label class="line"><span>{t('calib.to')}</span>
-                        <input class="num" type="number" step="0.001" min="0" max="2" bind:value={adjust.pa.end} /></label>
-                      <label class="line"><span>{t('calib.step')}</span>
-                        <input class="num" type="number" step="0.001" min="0.0005" max="0.1" bind:value={adjust.pa.step} /></label>
+                      {@const r = RANGE_INPUT[x.kind] ?? RANGE_INPUT.pa}
+                      {#each [['from', 'start'], ['to', 'end'], ['step', 'step']] as [label, key] (key)}
+                        <label class="line"><span>{t(`calib.${label}`)}</span>
+                          <span class="numwrap"><input class="num" type="number" step={r.step} min="0"
+                            bind:value={adjust[x.kind][key]} />{#if r.unit}<small class="unit">{r.unit}</small>{/if}</span></label>
+                      {/each}
                     {/if}
                   </div>
                 {/if}
@@ -305,6 +312,19 @@
     font-weight: 600;
     color: var(--warning);
     margin-left: 6px;
+  }
+  .tag.opt {
+    color: var(--text-2);
+  }
+  .numwrap {
+    display: flex;
+    flex-direction: row !important;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+  }
+  .unit {
+    min-width: 38px;
   }
   .sub {
     color: var(--text-2);
