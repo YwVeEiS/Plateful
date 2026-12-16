@@ -38,6 +38,7 @@ log = logging.getLogger("plateful.importer")
 router = APIRouter(prefix="/api/import", tags=["import"])
 
 UA = "Plateful (home 3D printing)"
+LANG = "en-US,en;q=0.9"
 TIMEOUT = httpx.Timeout(30.0, connect=10.0)
 PACK_KEEP = 3600
 MAX_ENTRIES = 200
@@ -203,8 +204,8 @@ async def _makerworld(client: httpx.AsyncClient, did: str, has_token: bool, link
     for i in d.get("instances") or []:
         info = ((i.get("extention") or {}).get("modelInfo") or {})
         comp = (info.get("compatibility") or {}).get("devProductName")
-        note = " · ".join(x for x in (comp, f"{i.get('materialCnt')} Filamente" if (i.get("materialCnt") or 0) > 1 else "") if x)
-        files.append({"ref": f"makerworld:{i['id']}", "name": (i.get("title") or d.get("title") or "Profil") + ".3mf",
+        note = " · ".join(x for x in (comp, f"{i.get('materialCnt')} filaments" if (i.get("materialCnt") or 0) > 1 else "") if x)
+        files.append({"ref": f"makerworld:{i['id']}", "name": (i.get("title") or d.get("title") or "Profile") + ".3mf",
                       "size": (info.get("f3mf") or {}).get("size"), "note": note, "cover": i.get("cover"),
                       "default": i.get("id") == d.get("defaultInstanceId"), "profile": str(i.get("profileId") or "")})
     files.sort(key=lambda f: not f["default"])
@@ -223,7 +224,7 @@ async def resolve_url(url: str, has_mw_token: bool) -> dict:
         url = "https://" + url
     u = urlparse(url)
     host = (u.hostname or "").lower()
-    async with httpx.AsyncClient(timeout=TIMEOUT, headers={"User-Agent": UA}) as client:
+    async with httpx.AsyncClient(timeout=TIMEOUT, headers={"User-Agent": UA, "Accept-Language": LANG}) as client:
         if RE_PRINTABLES.match(host):
             m = RE_PRINTABLES_PATH.match(u.path)
             if not m:
@@ -317,7 +318,7 @@ def _extract(path: Path, entry: int, dest: Path) -> str:
 
 
 async def _fetch_source(ref: str, url: str, token: str | None, dest: Path) -> str:
-    async with httpx.AsyncClient(timeout=TIMEOUT, headers={"User-Agent": UA}, follow_redirects=False) as client:
+    async with httpx.AsyncClient(timeout=TIMEOUT, headers={"User-Agent": UA, "Accept-Language": LANG}, follow_redirects=False) as client:
         if ref.startswith("printables:"):
             _, pid, fid, kind = (ref.split(":") + ["", "", "", ""])[:4]
             if not (pid.isdigit() and fid.isdigit() and kind in ("stl", "other")):
@@ -406,7 +407,7 @@ _PRINTABLES_SEARCH = ("query($q: String!, $limit: Int, $offset: Int, $o: SearchC
 
 async def search_printables(q: str, order: str = "best", offset: int = 0, limit: int = 24) -> dict:
     variables = {"q": q, "limit": limit, "offset": offset, "o": SEARCH_ORDER.get(order, "best_match")}
-    async with httpx.AsyncClient(timeout=TIMEOUT, headers={"User-Agent": UA}) as client:
+    async with httpx.AsyncClient(timeout=TIMEOUT, headers={"User-Agent": UA, "Accept-Language": LANG}) as client:
         d = await _get_json(client, "POST", PRINTABLES_API, json={"query": _PRINTABLES_SEARCH, "variables": variables})
     if d.get("errors") and not d.get("data"):
         raise ImportError_("search_failed", 502)
@@ -521,7 +522,7 @@ async def set_makerworld(body: TokenIn, user: dict = Depends(current_user), conn
         if not re.fullmatch(r"[\x21-\x7e]{20,4000}", token):
             raise HTTPException(400, {"code": "makerworld_token_rejected"})
         try:
-            async with httpx.AsyncClient(timeout=TIMEOUT, headers={"User-Agent": UA}) as client:
+            async with httpx.AsyncClient(timeout=TIMEOUT, headers={"User-Agent": UA, "Accept-Language": LANG}) as client:
                 r = await client.get(BAMBU_PROFILE, headers={"Authorization": f"Bearer {token}"})
         except httpx.HTTPError:
             raise HTTPException(502, {"code": "link_unreachable"}) from None

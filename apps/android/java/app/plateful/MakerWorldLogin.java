@@ -36,7 +36,7 @@ import java.util.function.Consumer;
  * points that out.
  */
 final class MakerWorldLogin {
-    static final String START = "https://makerworld.com/de";
+    static final String START = "https://makerworld.com/en";
     private static final String[] SITES = {"https://makerworld.com", "https://bambulab.com", "https://api.bambulab.com"};
 
     final View view;
