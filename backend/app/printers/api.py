@@ -175,6 +175,7 @@ class PrinterPatch(BaseModel):
     nozzle_type: str | None = None   # brass / stainless_steel / hardened_steel, "" = as reported / profile
     power_w: int | None = Field(default=None, ge=0, le=3000)   # power while printing, 0 = model default
     auto_start: bool | None = None   # queue across printers: start the next fitting order once the plate is clear
+    lanes: int | None = Field(default=None, ge=0, le=16)   # Klipper: filament lanes set by hand, 0 = as reported
 
 
 @router.patch("/printers/{printer_id}")
@@ -222,6 +223,15 @@ async def patch_printer(printer_id: int, body: PrinterPatch, user: dict = Depend
             settings["auto_start"] = True
         else:
             settings.pop("auto_start", None)
+    if body.lanes is not None and body.lanes != settings.get("lanes", 0):
+        if user["role"] != "admin":
+            raise HTTPException(403, {"code": "admin_only"})
+        if row["protocol"] != "moonraker":
+            raise HTTPException(400, {"code": "not_supported"})
+        if body.lanes:
+            settings["lanes"] = body.lanes
+        else:
+            settings.pop("lanes", None)
     if body.plate is not None:
         if body.plate not in catalog.model(model_id)["plates"]:
             raise HTTPException(400, {"code": "plate_unknown"})

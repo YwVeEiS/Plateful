@@ -1,5 +1,7 @@
 """Klipper printers over Moonraker (HTTP). The Snapmaker U1 gets tool mapping and RFID filament,
 every other Klipper printer starts with Moonraker's normal print start (`/printer/print/start`).
+QIDI Boxes (qidibox.py) are read from save_variables and get their lane mapping before the start.
+Printers with a filament changer the app can't read can have a number of lanes set by hand.
 
 State: polled every 2 s (while printing) or 5 s. Tools and loaded filament come from
 `print_task_config` (U1, RFID), the load state from `filament_feed left|right`.
@@ -17,7 +19,7 @@ from urllib.parse import quote
 
 import httpx
 
-from . import slots
+from . import qidibox, slots
 from .base import SPEED_LEVELS, Adapter, PrinterError, empty_state
 
 log = logging.getLogger("plateful.moonraker")
@@ -67,6 +69,8 @@ class MoonrakerAdapter(Adapter):
         self._wake = asyncio.Event()
         self._camera: dict | None = None
         self._u1 = False  # Snapmaker U1: print_task_config, MAP_TABLE
+        self._box = False  # QIDI Box active
+        self._filas: dict | None = None  # the printer's filament and colour tables (QIDI)
         self._nozzle: str | None = None  # nozzle_diameter of [extruder] in the Klipper config
         self._paused_at: float | None = None  # since when print_stats says "paused" (automatic refill)
 
@@ -90,6 +94,8 @@ class MoonrakerAdapter(Adapter):
         r.raise_for_status()
         objs = r.json()["result"]["objects"]
         self._objects = objs
+        self._filas = None
+        self._box = False
         self._u1 = "print_task_config" in objs
         self._extruders = sorted(o for o in objs if re.fullmatch(r"extruder\d*", o))
         self._leds = [o for o in objs if o.split(" ")[0] in ("led", "neopixel", "dotstar")]
@@ -111,6 +117,8 @@ class MoonrakerAdapter(Adapter):
             extra.append("exclude_object")
         if "machine_state_manager" in objs:
             extra.append("machine_state_manager")
+        if "save_variables" in objs:
+            extra.append("save_variables")
         self._query = QUERY + "".join("&" + quote(o) for o in extra)
         try:
             w = await self.client.get("/server/webcams/list")
@@ -218,11 +226,7 @@ class MoonrakerAdapter(Adapter):
             st["nozzle"] = {"diameter": self._nozzle, "type": None}
 
         if not self._u1:
-            # any other Klipper printer: one tool per extruder, filament unknown
-            st["tools"] = [{"index": i, "label": str(i + 1), "type": None, "sub_type": None, "vendor": None,
-                            "color": None, "empty": False, "detected": False, "loaded": None, "remain": None,
-                            "spool_id": None, "card_uid": None, "weight": None}
-                           for i in range(max(1, len(self._extruders)))]
+            st["tools"] = await self._klipper_tools(s)
         ptc = s.get("print_task_config") or {}
         feed = {}
         for side in ("left", "right"):
@@ -295,6 +299,29 @@ class MoonrakerAdapter(Adapter):
             st["status"], st["stage"], st["message"], st["refill"] = "printing", "refilling", None, info
 
     # --- Aktionen ----------------------------------------------------------------
+    def _lanes(self) -> int:
+        """Number of lanes set by hand in the printer settings, 0 = not set."""
+        settings = self.printer.get("settings")
+        return int((settings or {}).get("lanes") or 0)
+
+    async def _klipper_tools(self, s: dict) -> list[dict]:
+        """QIDI Box lanes if there are any, else one tool per extruder or lane set by hand (filament unknown)."""
+        variables = (s.get("save_variables") or {}).get("variables") or {}
+        self._box = qidibox.box_count(variables) > 0
+        if self._box:
+            if self._filas is None:
+                try:
+                    r = await self.client.get(qidibox.FILAS_URL)
+                    if r.status_code == 200:
+                        self._filas = qidibox.parse_filas(r.text)
+                except httpx.HTTPError:
+                    pass  # try again with the next poll
+            return qidibox.tools(variables, self._filas or {})
+        return [{"index": i, "label": str(i + 1), "type": None, "sub_type": None, "vendor": None,
+                 "color": None, "empty": False, "detected": False, "loaded": None, "remain": None,
+                 "spool_id": None, "card_uid": None, "weight": None}
+                for i in range(max(1, len(self._extruders), self._lanes()))]
+
     def check_ready(self, mapping: list[int]) -> None:
         super().check_ready(mapping)
         tools = {t["index"]: t for t in self.state.get("tools", [])}
@@ -362,6 +389,10 @@ class MoonrakerAdapter(Adapter):
         if not self.client:
             raise PrinterError("printer_offline")
         remote = f"{UPLOAD_DIR}/{remote_name}"
+        if start and not self._u1 and not self._box and self._lanes() > len(self._extruders):
+            # lanes set by hand: the app can't switch them, filament n has to be in lane n
+            if any(t is not None and t >= 0 and t != i for i, t in enumerate(mapping)):
+                raise PrinterError("lane_order")
         try:
             with open(path, "rb") as fh:
                 r = await self.client.post(
@@ -373,6 +404,9 @@ class MoonrakerAdapter(Adapter):
         except httpx.HTTPError as e:
             raise PrinterError("upload_failed", str(e)) from None
         if start and not self._u1:
+            if self._box:
+                for cmd in qidibox.map_commands(mapping):
+                    await self._gcode(cmd)
             try:
                 r = await self.client.post("/printer/print/start", params={"filename": remote}, timeout=120)
             except httpx.HTTPError as e:

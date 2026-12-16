@@ -535,6 +535,8 @@ public class MainActivity extends Activity {
             picking = callback;
             Intent i = params.createIntent();
             i.setType("*/*"); // .3mf/.stl haben oft keinen passenden MIME-Typ
+            // the accept list also arrives as a MIME filter (often only .zip matches) and would hide .3mf/.stl
+            i.removeExtra(Intent.EXTRA_MIME_TYPES);
             i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
             try {
                 startActivityForResult(i, PICK);

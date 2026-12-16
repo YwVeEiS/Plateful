@@ -112,6 +112,7 @@ export default {
     plate_unknown: 'Diese Druckplatte passt nicht zum Drucker.',
     plate_not_clear: 'Auf dem Drucker liegt noch der letzte Druck.',
     tool_not_loaded: 'Nicht alle benötigten Spulen sind geladen.',
+    lane_order: 'Dieser Drucker kann die Fächer nicht tauschen: Filament 1 muss Fach 1 nutzen, Filament 2 Fach 2 usw.',
     profile_missing: 'Für dieses Filament fehlt ein passendes Profil.',
     too_big: 'Das Modell passt nicht auf die Druckplatte.',
     nothing_to_slice: 'Im Modell ist nichts zum Drucken.',
@@ -259,6 +260,8 @@ export default {
     queued_n: '{n} ausgelassen',
   },
   printers: {
+    lanes: 'Filament-Fächer',
+    lanes_hint: '0 bis 16, leer = automatisch. QIDI Boxen werden selbst erkannt. Für andere Filamentwechsler setzen, dann das Filament je Fach einstellen.',
     reports_code: 'Meldung am Drucker ({code}), Details auf dem Display',
     bambu: {
       '0500803C': 'Die Düse am Drucker passt nicht zur Druckdatei. Am Drucker bestätigen oder neu slicen.',

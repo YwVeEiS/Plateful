@@ -112,6 +112,7 @@ export default {
     plate_unknown: 'This build plate does not fit the printer.',
     plate_not_clear: 'The last print is still on the printer.',
     tool_not_loaded: 'Not all needed spools are loaded.',
+    lane_order: 'This printer can\'t switch lanes: filament 1 must use lane 1, filament 2 lane 2, and so on.',
     profile_missing: 'There is no matching profile for this filament.',
     too_big: 'The model does not fit on the build plate.',
     nothing_to_slice: 'There is nothing to print in this model.',
@@ -259,6 +260,8 @@ export default {
     queued_n: '{n} left out',
   },
   printers: {
+    lanes: 'Filament lanes',
+    lanes_hint: '0 to 16, empty = automatic. QIDI Boxes are found by themselves. Set this for other filament changers, then set each lane\'s filament.',
     reports_code: 'Message on the printer ({code}), see its display',
     bambu: {
       '0500803C': 'The nozzle on the printer doesn\'t match the print file. Confirm on the printer or slice again.',
