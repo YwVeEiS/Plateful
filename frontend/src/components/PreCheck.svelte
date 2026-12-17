@@ -1,37 +1,35 @@
 <script>
   // Pre-print check (B3): the notes from lib/precheck.js as one card above the print button. Each note has one
   // sentence, a short reason and, where possible, a button that fixes it. Nothing here blocks the print.
-  // A note can be hidden for good ("Don't show again", stored in this browser); sticky ones (nozzle, spool) can't.
+  // A note can be hidden for good ("Don't show again"), or all of them switched off in Appearance; both per account
+  // (lib/hints.js). Sticky ones (nozzle, spool) are real problems and always show.
   import Icon from './Icon.svelte';
   import Button from './Button.svelte';
   import { t } from '../lib/i18n.svelte.js';
   import { toast } from '../lib/ui.svelte.js';
+  import { session, setSetting } from '../lib/session.svelte.js';
+  import { hintPrefs, visibleHints, hiddenCount, withHidden, withoutHidden, mergeLegacy, LEGACY_KEY } from '../lib/hints.js';
 
   let { items = [], onfix, count = $bindable(0) } = $props();
 
-  const KEY = 'plateful-precheck-hidden';
-  let hidden = $state(load());
-  function load() {
-    try {
-      const v = JSON.parse(localStorage.getItem(KEY) || '[]');
-      return Array.isArray(v) ? v : [];
-    } catch {
-      return [];
-    }
-  }
-  function save() {
-    try {
-      localStorage.setItem(KEY, JSON.stringify(hidden));
-    } catch {
-      /* egal */
-    }
-  }
-
-  const shown = $derived(items.filter((x) => x.sticky || !hidden.includes(x.id)));
+  const prefs = $derived(hintPrefs(session.user?.settings));
+  const shown = $derived(visibleHints(items, prefs));
   $effect(() => {
     count = shown.length;
   });
-  const hiddenHere = $derived(items.filter((x) => !x.sticky && hidden.includes(x.id)).length);
+  const hiddenHere = $derived(hiddenCount(items, prefs));
+
+  // notes hidden in this browser before (B3 kept them per browser): move them to the account once
+  $effect(() => {
+    if (!session.user) return;
+    try {
+      const merged = mergeLegacy(prefs.hidden, localStorage.getItem(LEGACY_KEY));
+      if (merged) setSetting('precheck_hidden', merged);
+      localStorage.removeItem(LEGACY_KEY);
+    } catch {
+      /* no storage: nothing to move */
+    }
+  });
 
   const plateName = (p) => t(`print.plates.${p}`);
   const vars = (it) => (it.vars?.plate ? { ...it.vars, plate: plateName(it.vars.plate) } : it.vars ?? {});
@@ -50,14 +48,12 @@
   }
 
   function hide(it) {
-    hidden = [...hidden.filter((x) => x !== it.id), it.id].slice(-200);
-    save();
+    setSetting('precheck_hidden', withHidden(prefs.hidden, it.id));
+    toast(t('precheck.hidden_toast'));
   }
 
   function showAll() {
-    const here = new Set(items.map((x) => x.id));
-    hidden = hidden.filter((x) => !here.has(x));
-    save();
+    setSetting('precheck_hidden', withoutHidden(prefs.hidden, items.map((x) => x.id)));
   }
 </script>
 
