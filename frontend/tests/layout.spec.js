@@ -31,6 +31,8 @@ const PAGES = [
   '/more/accounts',
   '/more/spools',
   '/more/stats',
+  '/more/materials',
+  '/more/materials?m=PET-CF',
   '/more/timelapses',
   '/more/timelapses?job=1',
   '/more/profiles',
