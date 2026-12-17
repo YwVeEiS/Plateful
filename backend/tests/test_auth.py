@@ -71,6 +71,24 @@ def test_settings(client, admin):
     assert "foo" not in s
 
 
+def test_settings_precheck(client, admin):
+    s = client.get("/api/me").json()["user"]["settings"]
+    assert s["precheck"] is True and s["precheck_hidden"] == []
+    long_id = "x" * 500
+    r = client.put("/api/me/settings", json={"settings": {
+        "precheck": False, "precheck_hidden": ["bed:petg:smooth", 3, "", long_id, "bed:petg:smooth", "supports"]}})
+    s = r.json()["settings"]
+    assert s["precheck"] is False and s["precheck_hidden"] == ["bed:petg:smooth", "supports"]
+    # kept on the account, other settings stay
+    client.put("/api/me/settings", json={"settings": {"theme": "dark"}})
+    s = client.get("/api/me").json()["user"]["settings"]
+    assert s["precheck"] is False and s["precheck_hidden"] == ["bed:petg:smooth", "supports"] and s["theme"] == "dark"
+    # wrong type is ignored, the list is capped
+    r = client.put("/api/me/settings", json={"settings": {"precheck": "no", "precheck_hidden": [f"n{i}" for i in range(300)]}})
+    s = r.json()["settings"]
+    assert s["precheck"] is False and len(s["precheck_hidden"]) == 200 and s["precheck_hidden"][-1] == "n299"
+
+
 def test_admin_app_settings(client, admin):
     r = client.put("/api/admin/settings", json={"instance_name": "  ", "accent": "teal"})
     assert r.json()["instance_name"] == "Plateful" and r.json()["accent"] == "teal"
