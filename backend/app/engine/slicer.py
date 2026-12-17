@@ -242,7 +242,9 @@ def build_command(job: SliceJob) -> list[str]:
            "--outputdir", str(w), "--export-3mf", "result.gcode.3mf"]
     if ext == ".3mf":
         cmd.append("--allow-newer-file")
-    if job.edit:
+    if job.edit or job.calib:
+        # placed already (edited plate, or a calibration plate centred on the bed): Orca must not arrange or
+        # turn it (it would turn the shrinkage cross by 45°)
         cmd += ["--arrange", "0", "--orient", "0", "--ensure-on-bed"]
     elif ext != ".3mf":
         cmd += ["--orient", "1", "--arrange", "1"]

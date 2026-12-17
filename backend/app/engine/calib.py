@@ -1,6 +1,6 @@
 """Guided calibration (feature 3): test models, slicer overrides, G-code changes and the formulas.
 
-Three tests, each one plate with Orca's own calibration models (read from the Orca installation next to its
+Each test is one plate with Orca's own calibration models (read from the Orca installation next to its
 profiles, like the test models in samples.py; a test is hidden when its model is missing):
 
 - flow: `filament_flow/Orca-LinearFlow.3mf` (11 patches, −5 … +5 %) or `_fine` (16 patches, −4 … +3.5 %).
@@ -15,6 +15,10 @@ profiles, like the test models in samples.py; a test is hidden when its model is
   of that length gets the length (or speed) of its height: `start + int(z − 0.4) * step`.
 - mvs: a cylinder made here, printed as a spiral vase; afterwards the speed of every layer is set so that it
   extrudes `start + int(z) * step` mm³/s (Orca's max volumetric speed test). Result: the value −15 %.
+- fit (K2): Orca's tolerance test `handy_models/OrcaToleranceTest.stl` (a bar with six hexagon holes, 0 … 0.4 mm
+  clearance per side, and the hexagon pin printed in the loosest one). The user taps the tightest hole the pin
+  still goes into. Result: the clearance per side as information per printer and material (calibration.py), a
+  model can take it as `xy_hole_compensation` (files.prefs, only on request). No profile value.
 
 The process overrides are the ones of Orca's GUI calibration (Plater.cpp, OrcaSlicer 2.3.1), the G-code
 commands the ones of its GCodeWriter. Orca's CLI has no calibration mode, so Plateful does it here.
@@ -23,6 +27,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+import os
 import re
 import zipfile
 from pathlib import Path
@@ -30,9 +35,10 @@ from pathlib import Path
 from .. import config
 from . import gcode, scene, sinking
 
-KINDS = ("flow", "pa", "temp", "retract", "retract_speed", "mvs")
-# recommended order (Orca, Ellis): temperature, flow, pressure advance, then retraction, then max volumetric speed
-ORDER = ("temp", "flow", "pa", "retract", "retract_speed", "mvs")
+KINDS = ("flow", "pa", "temp", "retract", "retract_speed", "mvs", "fit")
+# recommended order (Orca, Ellis): temperature, flow, pressure advance, then retraction, then max volumetric speed;
+# fit last (it measures the result of all the others)
+ORDER = ("temp", "flow", "pa", "retract", "retract_speed", "mvs", "fit")
 # offered, but not part of the "next test" path
 OPTIONAL = ("retract_speed",)
 # tests with one value per height (a tower to tap); flow is a plate of fields
@@ -42,6 +48,13 @@ FLOW_MODELS = {False: "filament_flow/Orca-LinearFlow.3mf", True: "filament_flow/
 PA_MODEL = "pressure_advance/tower_with_seam.stl"
 TEMP_MODEL = "temperature_tower/temperature_tower.stl"
 RETRACT_MODEL = "retraction/retraction_tower.stl"
+FIT_MODEL = "OrcaToleranceTest.stl"   # in handy_models (config.ORCA_MODELS), like the test models
+
+# the tolerance test: hexagon holes along x (centre in model coordinates, width across flats) and the clearance per
+# side Orca writes next to each; the 6.0 mm pin stands in the last one. Bar: 58 × 14.4 × 6 mm.
+FIT_HOLES = ((-27.305, 6.0, 0.0), (-18.375, 6.1, 0.05), (-9.275, 6.2, 0.1), (0.0, 6.4, 0.2), (9.51, 6.6, 0.3),
+             (19.245, 6.8, 0.4))
+FIT_SIZE = (57.94, 14.4)
 
 # nozzle temperature span per material (hot → cold), 5 °C per block
 TEMP_RANGES = {"PLA": (230, 190), "PETG": (260, 230), "ABS": (270, 240), "ASA": (270, 240), "TPU": (240, 210)}
@@ -75,7 +88,8 @@ MVS_SEGMENTS = 120
 
 # rough time and filament per test on a 0.4 mm nozzle (shown before slicing; the slice says exactly)
 ESTIMATE = {"flow": (30, 15), "pa": (20, 12), "temp": (55, 17),  # measured on U1/P1S (default range)
-            "retract": (12, 1), "retract_speed": (8, 1), "mvs": (15, 7)}  # K1: U1/P1S slices, PLA
+            "retract": (12, 1), "retract_speed": (8, 1), "mvs": (15, 7),  # K1: U1/P1S slices, PLA
+            "fit": (15, 3)}  # K2: U1/P1S slices, PLA
 
 FLAVORS = ("klipper", "bambu", "marlin", "prusa", "reprap")
 
@@ -88,7 +102,14 @@ def calib_dir() -> Path:
     return Path(config.ORCA_PROFILES).parent / "calib"
 
 
+def models_dir() -> Path:
+    """Orca's handy models (next to calib/, or where ORCA_MODELS says)."""
+    return Path(os.environ.get("ORCA_MODELS") or calib_dir().parent / "handy_models")
+
+
 def model_path(kind: str, fine: bool = False) -> Path:
+    if kind == "fit":
+        return models_dir() / FIT_MODEL
     rel = {"flow": FLOW_MODELS[bool(fine)], "pa": PA_MODEL, "temp": TEMP_MODEL, "retract": RETRACT_MODEL,
            "retract_speed": RETRACT_MODEL}.get(kind)
     if not rel:
@@ -159,6 +180,8 @@ def default_params(kind: str, material: str, bowden: bool = False, ctx: dict | N
     ctx = ctx or {}
     if kind == "flow":
         return {"fine": False}
+    if kind == "fit":
+        return {}  # nothing to adjust
     if kind == "pa":
         start, end, step = PA_DEFAULTS[bool(bowden)]
         return {"start": start, "end": end, "step": step}
@@ -197,6 +220,8 @@ def clean_params(kind: str, raw: dict | None, material: str, bowden: bool = Fals
     try:
         if kind == "flow":
             p["fine"] = bool(raw.get("fine", p["fine"]))
+        elif kind == "fit":
+            pass
         elif kind == "pa":
             _range(p, raw, 4)
             if not (0 <= p["start"] < p["end"] <= 2 and 0.0005 <= p["step"] <= 0.1):
@@ -482,8 +507,30 @@ def build_mvs(dst: Path, center: tuple[float, float], p: dict) -> dict:
     return {"bands": bands, "height": n, "size": [MVS_DIAMETER, MVS_DIAMETER]}
 
 
+def build_fit(dst: Path, center: tuple[float, float]) -> dict:
+    """Orca's tolerance test as it is, centred. → layout: holes (number, clearance, centre and width across flats
+    in model coordinates, as the drawing shows them) and the bar."""
+    mesh = _mesh(model_path("fit"))
+    xs = [float(a) for a, _b, _c in _VERTEX.findall(mesh)]
+    ys = [float(b) for _a, b, _c in _VERTEX.findall(mesh)]
+    zs = [float(c) for _a, _b, c in _VERTEX.findall(mesh)]
+    w, h = max(xs) - min(xs), max(ys) - min(ys)
+    if abs(w - FIT_SIZE[0]) > 0.5 or abs(h - FIT_SIZE[1]) > 0.5:
+        raise CalibError("calib_model_missing")  # another model than the one the holes were measured on
+    dx, dy = center[0] - (min(xs) + max(xs)) / 2, center[1] - (min(ys) + max(ys)) / 2
+    tf = f"1 0 0 0 1 0 0 0 1 {dx:.4f} {dy:.4f} {-min(zs):.4f}"
+    model = _model_xml(f'<object id="1" name="Tolerance test" type="model">{mesh}</object>',
+                       f'<item objectid="1" transform="{tf}"/>')
+    _write(dst, model)
+    holes = [{"n": i + 1, "clearance": c, "x": round(x - min(xs), 2), "y": round(-min(ys), 2), "af": af}
+             for i, (x, af, c) in enumerate(FIT_HOLES)]
+    return {"holes": holes, "bar": [round(w, 2), round(h, 2)], "pin": len(FIT_HOLES)}
+
+
 def build(kind: str, dst: Path, machine: dict, p: dict) -> dict:
     center = bed_center(machine)
+    if kind == "fit":
+        return build_fit(dst, center)
     if kind == "flow":
         return build_flow(dst, center, p.get("fine", False), _num(machine.get("nozzle_diameter"), 0.4))
     if kind == "pa":
@@ -534,6 +581,8 @@ MVS_PROCESS = {
     "brim_width": 3, "brim_object_gap": 0, "seam_slope_type": "none", "max_volumetric_extrusion_rate_slope": 0,
     "alternate_extra_wall": 0,
 }
+# the fit test measures holes as they come out: no compensation of the profile (a model gets its own value)
+FIT_PROCESS = {"xy_hole_compensation": 0, "xy_contour_compensation": 0, "brim_type": "no_brim"}
 TEMP_PROCESS = {
     "brim_type": "outer_only", "brim_width": 5, "brim_object_gap": 0, "alternate_extra_wall": 0,
     "seam_slope_type": "none",
@@ -603,6 +652,9 @@ def apply(calib: dict, inp: Path, process: dict, fils: list[dict], machine: dict
         for f in fils:
             _set(f, "filament_max_volumetric_speed", 200)  # Orca must not slow down the vase on its own
             _set(f, "slow_down_layer_time", 0)
+    elif kind == "fit":
+        for k, v in FIT_PROCESS.items():
+            _set(process, k, v)
     elif kind == "temp":
         for k, v in TEMP_PROCESS.items():
             _set(process, k, v)
@@ -819,6 +871,12 @@ def result(kind: str, layout: dict, choice: int, base: dict) -> dict:
         cur = float(base.get("filament_flow_ratio") or 1.0)
         v = round(cur + f["offset"], 3)
         return {"value": v, "values": {"filament_flow_ratio": v}}
+    if kind == "fit":
+        h = next((x for x in layout.get("holes") or [] if x["n"] == choice), None)
+        if not h:
+            raise CalibError("choice_invalid")
+        v = round(float(h["clearance"]), 2)
+        return {"value": v, "values": {"xy_hole_compensation": v}}
     b = next((x for x in layout.get("bands") or [] if x["n"] == choice), None)
     if not b:
         raise CalibError("choice_invalid")
@@ -837,3 +895,4 @@ def result(kind: str, layout: dict, choice: int, base: dict) -> dict:
         return {"value": v, "values": {"filament_max_volumetric_speed": v}}
     t = int(b["value"])
     return {"value": t, "values": {"nozzle_temperature": t, "nozzle_temperature_initial_layer": t + 5}}
+

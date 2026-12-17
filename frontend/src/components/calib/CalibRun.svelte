@@ -1,6 +1,7 @@
 <script>
   // One calibration test (feature 3): slice the test plate (with layer preview), print it after "Plate clear?",
-  // then tap the best field/band and apply the value to the slot's own filament profile. "Discard" always works.
+  // then tap the best field/band and apply the value to the slot's own filament profile. Fit (K2) keeps its
+  // clearance per printer and material instead. "Discard" always works.
   // Bambu: the printer's flow calibration is off for this print (it would overwrite pressure advance).
   import Page from '../Page.svelte';
   import List from '../List.svelte';
@@ -15,7 +16,7 @@
   import { go } from '../../lib/router.svelte.js';
   import { toast } from '../../lib/ui.svelte.js';
   import { store, loadPrinters, upsertJob, duration, grams } from '../../lib/printers.svelte.js';
-  import { formatValue, changes, nextTest } from '../../lib/calib.js';
+  import { formatValue, changes, nextTest, clearance } from '../../lib/calib.js';
 
   let { calibId } = $props();
 
@@ -28,6 +29,7 @@
     retract: ['calib.pick_retract', 'calib.pick_retract_hint'],
     retract_speed: ['calib.pick_retract_speed', 'calib.pick_retract_speed_hint'],
     mvs: ['calib.pick_mvs', 'calib.pick_mvs_hint'],
+    fit: ['calib.pick_fit', 'calib.pick_fit_hint'],
   };
 
   if (!store.loaded) loadPrinters();
@@ -186,6 +188,7 @@
   const preview = $derived(c?.result ? changed(changes(c.base?.values, c.result)) : []);
   const after = $derived(c?.status === 'applied' ? changed(changes(applied?.old ?? c.base?.values, applied?.new ?? c.result)) : []);
   const next = $derived(c ? nextTest(tests, c.kind) : null);
+  const fitValue = $derived(c?.kind === 'fit' ? (applied?.new ?? c.result)?.xy_hole_compensation : null);
 </script>
 
 <Page {title} backTo="/more/calibrate" backLabel={t('calib.title')} wide>
@@ -198,16 +201,25 @@
     </p>
 
     {#if c.status === 'applied'}
-      <div class="box ok">
-        <p class="big">{t(applied?.created === false ? 'calib.applied_upd' : 'calib.applied_new', { name: applied?.name ?? '' })}</p>
-      </div>
-      <List header={t('calib.old_new')}>
-        {#each after as v (v.key)}
-          <Row title={t(`calib.value.${v.key}`)}>
-            {#snippet trailing()}<span class="val">{formatValue(v.key, v.old)} → <b>{formatValue(v.key, v.new)}</b></span>{/snippet}
-          </Row>
-        {/each}
-      </List>
+      {#if c.kind === 'fit'}
+        <div class="box ok">
+          <p class="big">{t('calib.fit_saved', { v: clearance(fitValue), material: c.material, printer: printer?.name ?? '' })}</p>
+          <p class="sub">{t('calib.fit_use')}</p>
+        </div>
+      {:else}
+        <div class="box ok">
+          <p class="big">{t(applied?.created === false ? 'calib.applied_upd' : 'calib.applied_new', { name: applied?.name ?? '' })}</p>
+        </div>
+      {/if}
+      {#if after.length}
+        <List header={t('calib.old_new')}>
+          {#each after as v (v.key)}
+            <Row title={t(`calib.value.${v.key}`)}>
+              {#snippet trailing()}<span class="val">{formatValue(v.key, v.old)} → <b>{formatValue(v.key, v.new)}</b></span>{/snippet}
+            </Row>
+          {/each}
+        </List>
+      {/if}
       <div class="buttons">
         {#if next}
           <Button size="lg" full onclick={() => go(`/more/calibrate?printer=${c.printer_id}&tool=${c.tool}`)}>{t('calib.next_test')}: {t(`calib.kind.${next}`)}</Button>
@@ -223,12 +235,16 @@
       <div class="eval">
         <div class="left">
           <CalibPick calib={c} choice={c.choice} onpick={choose} disabled={choosing || applying} />
-          {#if cam}<div class="cam"><Camera printerId={printer.id} {cam} every={6} /></div>{/if}
+          <!-- the fit test is tried off the printer: no camera -->
+          {#if cam && c.kind !== 'fit'}<div class="cam"><Camera printerId={printer.id} {cam} every={6} /></div>{/if}
         </div>
         <div class="right">
           <p class="lead">{t(PICK[c.kind]?.[0] ?? 'calib.pick_band')}</p>
           {#if PICK[c.kind]?.[1]}<p class="hint">{t(PICK[c.kind][1])}</p>{/if}
-          {#if preview.length}
+          {#if c.kind === 'fit' && c.result}
+            <div class="box ok"><p class="big">{t('calib.fit_result', { v: clearance(c.result.xy_hole_compensation) })}</p></div>
+          {/if}
+          {#if preview.length && c.kind !== 'fit'}
             <List header={t('calib.old_new')}>
               {#each preview as v (v.key)}
                 <Row title={t(`calib.value.${v.key}`)}>
@@ -238,7 +254,7 @@
             </List>
           {/if}
           <div class="buttons">
-            <Button size="lg" full busy={applying} disabled={!c.choice || choosing} onclick={apply}>{t('calib.apply')}</Button>
+            <Button size="lg" full busy={applying} disabled={!c.choice || !c.result || choosing} onclick={apply}>{t(c.kind === 'fit' ? 'calib.fit_save' : 'calib.apply')}</Button>
             <Button kind="plain" full onclick={discard}>{t('calib.discard')}</Button>
           </div>
         </div>

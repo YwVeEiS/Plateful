@@ -96,7 +96,8 @@ const profile = (id, kind) => ({
 
 
 // guided calibration (feature 3): 1 = flow test to evaluate (field picked), 2 = PA tower with many bands,
-// 3 = applied, 4 = sliced (layer preview and print button), 5 = max volumetric speed with a band picked (K1)
+// 3 = applied, 4 = sliced (layer preview and print button), 5 = max volumetric speed with a band picked (K1),
+// 6 = fit test with a hole picked, 8 = fit saved (K2)
 const flowFields = Array.from({ length: 9 }, (_, i) => ({
   n: i + 1, id: i + 1, name: `${LONG}_${i}`, offset: (i - 4) * 0.01,
   box: [40 + (i % 3) * 35, 160 - Math.floor(i / 3) * 35, 70 + (i % 3) * 35, 190 - Math.floor(i / 3) * 35],
@@ -106,6 +107,8 @@ const calibValues = { filament_flow_ratio: 0.98, pressure_advance: 0.04, enable_
 const calibration = (id, kind, status, extra = {}) => ({
   id, printer_id: 1, tool: 0, kind, material: 'PLA', params: {}, flavor: 'klipper', experimental: false,
   layout: kind === 'flow' ? { fields: flowFields, bed_box: [40, 55, 140, 190] }
+    : kind === 'fit' ? { bar: [57.94, 14.4], pin: 6, holes: [[5.46, 6, 0], [14.39, 6.1, 0.05], [23.49, 6.2, 0.1], [32.77, 6.4, 0.2], [42.28, 6.6, 0.3], [52.01, 6.8, 0.4]]
+      .map(([x, af, c], i) => ({ n: i + 1, clearance: c, x, y: 9.5, af })) }
     : { bands: Array.from({ length: 41 }, (_, i) => ({ n: i + 1, z0: i, z1: i + 1, value: Math.round(i * 0.002 * 1000) / 1000 })), height: 41, size: [70, 70] },
   base: { ref: 'sys:Generic PLA', name: LONG, own: false, values: calibValues },
   file_id: 9, slice_id: id === 4 ? 77 : null, job_id: null, status, choice: null, value: null, profile_id: null,
@@ -221,7 +224,8 @@ const answers = {
     tool: { index: 0, label: 'T1', type: 'PLA', color: '#FF3B30', empty: false },
     material: 'PLA', profile: { name: LONG, own: false }, values: calibValues,
     tests: [calibTests('temp', 55, 17), calibTests('flow', 30, 15), calibTests('pa', 20, 12), calibTests('retract', 12, 1),
-      calibTests('retract_speed', 8, 1), calibTests('mvs', 15, 7)], latest: {},
+      calibTests('retract_speed', 8, 1), calibTests('mvs', 15, 7), calibTests('fit', 15, 3)], latest: {},
+    fit: { printer_id: 1, material: 'PLA', clearance: 0.2, calibration_id: 8, updated_at: now },
   },
   '/calibrations': { calibrations: [calibration(1, 'flow', 'printed'), calibration(4, 'temp', 'sliced')] },
   '/calibrations/1': calibration(1, 'flow', 'printed', { choice: 3, result: { filament_flow_ratio: 0.96 } }),
@@ -232,6 +236,10 @@ const answers = {
   }),
   '/calibrations/4': calibration(4, 'temp', 'sliced'),
   '/calibrations/5': calibration(5, 'mvs', 'printed', { choice: 30, result: { filament_max_volumetric_speed: 21.5 } }),
+  '/calibrations/6': calibration(6, 'fit', 'printed', { choice: 4, result: { xy_hole_compensation: 0.2 } }),
+  '/calibrations/8': calibration(8, 'fit', 'applied', { choice: 4, result: { xy_hole_compensation: 0.2 },
+    applied: { name: null, created: true, old: { xy_hole_compensation: null }, new: { xy_hole_compensation: 0.2 } } }),
+  '/calibrations/fits': { fits: [{ printer_id: 1, material: 'PLA', clearance: 0.2, calibration_id: 8, updated_at: now }] },
   '/onboarding': onboarding('check'),
   '/slices/77': { id: 77, status: 'done', result: { seconds: 900, grams_total: 4.2 } },
   '/files/1/scene': { bed: null, origin: [0, 0], plates: 1, items: [{ index: 0, m: null, name: LONG }], item_count: 1 },

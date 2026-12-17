@@ -1,7 +1,7 @@
 <script>
   // Guided calibration (feature 3), More → Calibrate and "Calibrate" in the slot sheet (?printer=&tool=).
   // 1. printer and slot, 2. pick a test (temperature → flow → pressure advance → retraction → max volumetric
-  // speed), 3. the test itself (CalibRun:
+  // speed → fit), 3. the test itself (CalibRun:
   // slice, print, evaluate, apply). Backend: calibration.py. The value goes into the slot's own filament profile.
   import Page from '../../components/Page.svelte';
   import List from '../../components/List.svelte';
@@ -15,7 +15,7 @@
   import { t, errorText } from '../../lib/i18n.svelte.js';
   import { route, go } from '../../lib/router.svelte.js';
   import { store, loadPrinters } from '../../lib/printers.svelte.js';
-  import { formatValue, RANGE_INPUT } from '../../lib/calib.js';
+  import { formatValue, RANGE_INPUT, clearance } from '../../lib/calib.js';
 
   let { calibId = null } = $props();
 
@@ -140,6 +140,9 @@
               {#snippet trailing()}<span class="val">{formatValue(k, info.values?.[k])}</span>{/snippet}
             </Row>
           {/each}
+          <Row title={t('calib.value.xy_hole_compensation')} subtitle={t('calib.fit_now_sub')}>
+            {#snippet trailing()}<span class="val">{info.fit ? clearance(info.fit.clearance) : '–'}</span>{/snippet}
+          </Row>
         </List>
 
         <List header={t('calib.tests')} footer={t('calib.tests_footer')}>
@@ -163,6 +166,7 @@
                   {/if}
                   {#if x.kind === 'pa' && info.printer.bambu}<p class="sub small">{t('calib.bambu_pa')}</p>{/if}
                   {#if x.kind === 'retract' && !done('pa')}<p class="sub small">{t('calib.retract_after_pa')}</p>{/if}
+                  {#if x.kind === 'fit' && info.fit}<p class="sub small">{t('calib.fit_known', { v: clearance(info.fit.clearance) })}</p>{/if}
                 </div>
               </div>
               {#if x.available}
@@ -190,9 +194,11 @@
                   </div>
                 {/if}
                 <div class="actions">
-                  <Button kind="plain" size="sm" onclick={() => (expanded = expanded === x.kind ? null : x.kind)}>
-                    {t('calib.more')}
-                  </Button>
+                  {#if Object.keys(x.params ?? {}).length}
+                    <Button kind="plain" size="sm" onclick={() => (expanded = expanded === x.kind ? null : x.kind)}>
+                      {t('calib.more')}
+                    </Button>
+                  {/if}
                   <Button size="sm" busy={starting === x.kind} disabled={!!starting || info.tool.empty}
                           onclick={() => start(x.kind)}>{t('calib.start')}</Button>
                 </div>

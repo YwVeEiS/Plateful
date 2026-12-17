@@ -10,6 +10,7 @@ export function formatValue(key, v) {
   if (key === 'filament_retraction_length') return `${trim(Number(v), 2)} mm`;
   if (key === 'filament_retraction_speed') return `${trim(Number(v), 1)} mm/s`;
   if (key === 'filament_max_volumetric_speed') return `${trim(Number(v), 1)} mm³/s`;
+  if (key === 'xy_hole_compensation') return `${trim(Number(v), 2)} mm`;
   return String(v);
 }
 
@@ -46,6 +47,30 @@ export const RANGE_INPUT = {
   retract_speed: { unit: 'mm/s', step: 1 },
   mvs: { unit: 'mm³/s', step: 0.5 },
 };
+
+/** Clearance per side as written next to the holes of the tolerance test: 0.05 → "0.05 mm". */
+export function clearance(v) {
+  return `${trim(Number(v), 2)} mm`;
+}
+
+/**
+ * Top view of the tolerance test (K2): the bar and its hexagon holes (corners left and right, as printed) in SVG
+ * coordinates, y down. → { viewBox, w, h, holes: [{ n, clearance, cx, cy, r, points }], pin }
+ */
+export function fitView(layout, margin = 2) {
+  const [w, h] = layout?.bar ?? [0, 0];
+  const holes = (layout?.holes ?? []).map((x) => {
+    const r = x.af / Math.sqrt(3); // circumradius of a hexagon with this width across flats
+    const cx = round(x.x + margin);
+    const cy = round(h - x.y + margin);
+    const points = Array.from({ length: 6 }, (_, i) => {
+      const a = (Math.PI / 3) * i;
+      return `${round(cx + r * Math.cos(a))},${round(cy + r * Math.sin(a))}`;
+    }).join(' ');
+    return { n: x.n, clearance: x.clearance, cx, cy, r: round(r), points };
+  });
+  return { viewBox: `0 0 ${round(w + 2 * margin)} ${round(h + 2 * margin)}`, w: round(w), h: round(h), margin, holes, pin: layout?.pin ?? null };
+}
 
 /**
  * Top view of the flow plate: fields in SVG coordinates (y down = front of the bed at the bottom).
