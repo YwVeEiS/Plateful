@@ -16,8 +16,8 @@
     session.user?.is_requester
       ? ['wish']
       : session.user?.is_admin
-        ? ['finished', 'problem', 'paused', 'refill', 'queue', 'wish']
-        : ['finished', 'problem', 'paused', 'refill', 'queue'],
+        ? ['finished', 'problem', 'paused', 'refill', 'queue', 'maintenance', 'wish']
+        : ['finished', 'problem', 'paused', 'refill', 'queue', 'maintenance'],
   );
   // The Android app gets the messages itself (PrintWatch, /api/push/notices), not by Web Push
   const androidApp = navigator.userAgent.includes('Plateful-Android/');

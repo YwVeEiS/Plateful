@@ -138,6 +138,8 @@ for (const size of WIDTHS) {
       ['/', '.card button:has-text("Abbrechen")'],
       ['/printer/1', 'button.tool'],
       ['/printer/1', 'button:has-text("Letzte Treffer")'],
+      ['/printer/1', 'button.open:has-text("Druckbett reinigen")'],
+      ['/printer/1', 'button.open:has-text("Hotend getauscht")'],
       ['/print', '.samples button'],
       ['/more/timelapses', 'button.card'],
       ['/print/1?pool=1', 'button:has-text("Nur auf")'],

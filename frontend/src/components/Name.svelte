@@ -85,7 +85,8 @@
   }
   .middle {
     display: flex;
-    white-space: nowrap;
+    /* pre, not nowrap: a cut right after a space ("Druckbett |reinigen") keeps the space at the end of the head */
+    white-space: pre;
   }
   .head {
     flex: 0 1 auto;
