@@ -31,7 +31,11 @@ DEFAULT_SETTINGS = {
     "theme": "auto",  # auto | light | dark
     "accent": "",  # empty = the installation's accent colour
     "advanced": False,  # advanced switch in the print flow
+    "precheck": True,  # notes of the pre-print check after slicing (real errors always show)
+    "precheck_hidden": [],  # notes hidden with "Don't show again" (ids from the web app's lib/precheck.js)
 }
+PRECHECK_HIDDEN_MAX = 200
+PRECHECK_ID_MAX = 120
 
 
 def now_utc() -> datetime:
@@ -75,8 +79,19 @@ def clean_settings(values: dict, base: dict | None = None) -> dict:
             continue
         if k == "accent" and v not in ("", *ACCENTS):
             continue
+        if k == "precheck_hidden":
+            v = clean_hidden(v)
         out[k] = v
     return out
+
+
+def clean_hidden(v: list) -> list:
+    """Hidden pre-check notes: short strings, no duplicates, the newest PRECHECK_HIDDEN_MAX."""
+    out: list[str] = []
+    for x in v:
+        if isinstance(x, str) and 0 < len(x) <= PRECHECK_ID_MAX and x not in out:
+            out.append(x)
+    return out[-PRECHECK_HIDDEN_MAX:]
 
 
 def public_user(u: dict) -> dict:

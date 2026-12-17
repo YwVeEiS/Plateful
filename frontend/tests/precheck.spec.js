@@ -21,7 +21,10 @@ const TOOLS = [
   ams(254, 'ext', 'PLA', '#FFFFFF'),
 ];
 
-async function mockApi(page, { slice = null, theme = 'light' } = {}) {
+// `account`: the account settings on the "server"; PUT /me/settings changes them, so a reload reads them back
+async function mockApi(page, { slice = null, theme = 'light', account = {} } = {}) {
+  const saved = account;
+  saved.theme ??= theme;
   await page.routeWebSocket('**/ws', () => {});
   await page.route('**/api/**', async (route) => {
     const path = new URL(route.request().url()).pathname.replace(/^\/api/, '');
@@ -34,7 +37,11 @@ async function mockApi(page, { slice = null, theme = 'light' } = {}) {
     }
     if (path === '/auth/state') {
       const s = answer(path, new Set());
-      return route.fulfill({ json: { ...s, user: { ...s.user, settings: { ...s.user.settings, theme } } } });
+      return route.fulfill({ json: { ...s, user: { ...s.user, settings: { ...s.user.settings, ...saved } } } });
+    }
+    if (path === '/me/settings' && route.request().method() === 'PUT') {
+      Object.assign(saved, route.request().postDataJSON().settings);
+      return route.fulfill({ json: { settings: saved } });
     }
     if (slice && (path === '/slices' || /^\/slices\/\d+$/.test(path))) return route.fulfill({ json: slice });
     if (route.request().method() !== 'GET') return route.fulfill({ json: {} });
@@ -76,13 +83,17 @@ test('pre-check: notes with reasons, fix buttons change the setting', async ({ p
 });
 
 test('pre-check: "Don\'t show again" sticks, "Show again" brings it back', async ({ page }) => {
-  await mockApi(page);
+  const account = {};
+  await mockApi(page, { account });
   await page.goto('/#/print/1');
   await note(page, 'damp:TPU').getByRole('button', { name: 'Nicht mehr zeigen' }).click();
   await expect(note(page, 'damp:TPU')).toHaveCount(0);
   await expect(card(page).locator('.foot')).toContainText('1 Hinweis ausgeblendet');
   await expect(card(page).locator('h2')).toHaveText('Vor dem Druck: 2 Hinweise');
 
+  // kept on the account (server), not in this browser
+  await expect.poll(() => account.precheck_hidden).toEqual(['damp:TPU']);
+  await page.evaluate(() => localStorage.clear());
   await page.reload();
   await expect(note(page, 'ams:TPU')).toBeVisible();
   await expect(note(page, 'damp:TPU')).toHaveCount(0);
@@ -110,4 +121,49 @@ test('pre-check: Orca\'s own warnings after slicing, the nozzle note cannot be h
   await expect(note(page, 'nozzle').getByRole('button', { name: 'Nicht mehr zeigen' })).toHaveCount(0);
   // the summary no longer repeats it
   await expect(page.locator('.summary .err')).toHaveCount(0);
+});
+
+test('pre-check: notes switched off in Appearance, real problems still show', async ({ page }) => {
+  const slice = {
+    id: 77, status: 'done', printer_id: 3, file_id: 1, params: { plate: 1 },
+    result: { seconds: 900, grams_total: 4.2, layers: 120, height: 24, warnings: [{ code: 'nozzle_too_soft', filaments: [0], hrc: 0 }] },
+  };
+  const account = {};
+  await mockApi(page, { slice, account });
+  await page.goto('/#/more/appearance');
+  const sw = page.getByRole('switch', { name: 'Hinweise vor dem Druck zeigen' });
+  await expect(sw).toHaveAttribute('aria-checked', 'true');
+  await sw.click();
+  await expect(sw).toHaveAttribute('aria-checked', 'false');
+  await expect.poll(() => account.precheck).toBe(false);
+
+  await page.goto('/#/print/1');
+  await expect(page.locator('.go-row button:has-text("Vorschau")')).toBeVisible();
+  await expect(card(page)).toHaveCount(0);
+  await expect(page.locator('.go .checkchip')).toHaveCount(0);
+  await page.locator('.go-row button:has-text("Vorschau")').click();
+  await expect(note(page, 'nozzle')).toBeVisible();
+  await expect(card(page).locator('li')).toHaveCount(1);
+  await expect(card(page).locator('.foot')).toHaveCount(0);
+});
+
+test('pre-check: "Show hidden notes again" in Appearance; notes hidden in this browser move to the account', async ({ page }) => {
+  const account = { precheck_hidden: ['ams:TPU'] };
+  await mockApi(page, { account });
+  await page.addInitScript(() => localStorage.setItem('plateful-precheck-hidden', '["damp:TPU"]'));
+  await page.goto('/#/print/1');
+  await expect(note(page, 'bed:TPU:smooth')).toBeVisible();
+  await expect(note(page, 'damp:TPU')).toHaveCount(0);
+  await expect(note(page, 'ams:TPU')).toHaveCount(0);
+  await expect.poll(() => account.precheck_hidden).toEqual(['ams:TPU', 'damp:TPU']);
+
+  await page.goto('/#/more/appearance');
+  const row = page.getByRole('button', { name: /Ausgeblendete wieder zeigen/ });
+  await expect(row).toContainText('2');
+  await row.click();
+  await expect(row).toHaveCount(0);
+  await expect.poll(() => account.precheck_hidden).toEqual([]);
+  await page.goto('/#/print/1');
+  await expect(note(page, 'damp:TPU')).toBeVisible();
+  await expect(note(page, 'ams:TPU')).toBeVisible();
 });
