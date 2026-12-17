@@ -204,6 +204,8 @@ app.include_router(calibration.router)
 app.include_router(orders.router)
 app.include_router(troubleshoot.router)
 app.include_router(maintenance.router)
+from .learn import router as learn_router  # noqa: E402
+app.include_router(learn_router)
 manager.listeners.append(push.on_printer_change)
 
 
