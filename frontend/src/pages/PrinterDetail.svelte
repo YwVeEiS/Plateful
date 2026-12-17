@@ -18,6 +18,7 @@
   import DetectAlert from '../components/DetectAlert.svelte';
   import RepeatPrint from '../components/RepeatPrint.svelte';
   import RateCard from '../components/troubleshoot/RateCard.svelte';
+  import MaintenanceCard from '../components/MaintenanceCard.svelte';
   import { t, errorText, formatDate } from '../lib/i18n.svelte.js';
   import { get, post, put } from '../lib/api.js';
   import { spoolStore, loadSpools, spoolById, spoolTitle, grams } from '../lib/spools.svelte.js';
@@ -395,6 +396,8 @@
         {/if}
 
         <RateCard job={busy ? null : rateJob} />
+
+        <MaintenanceCard {printerId} {busy} />
 
         {#if history.length}
           <List header={t('detail.history')}>

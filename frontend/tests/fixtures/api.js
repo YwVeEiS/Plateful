@@ -333,6 +333,14 @@ export function answer(path, missing) {
       filaments: Array.from({ length: 4 }, (_, i) => ({ material: `${LONG}_${i}`, color: '#34C759', grams: 3, cost: 0.1, spool_id: null })) });
     return { items: [many(1, 'done'), many(2, 'failed'), many(3, 'cancelled')], currency: 'EUR' };
   }
+  if (/^\/printers\/\d+\/maintenance$/.test(path)) {
+    return { printer_id: 1, due: ['bed', 'nozzle'], tasks: [
+      { id: 'bed', unit: 'prints', interval: 10, default: 10, used: 12, due: true, reason: 'adhesion', done_at: now, notified: true },
+      { id: 'nozzle', unit: 'hours', interval: 150, default: 200, used: 1234.5, due: true, reason: null, done_at: null, notified: false },
+      { id: 'motion', unit: 'hours', interval: 0, default: 300, used: 20, due: false, reason: null, done_at: null, notified: false },
+      { id: 'hotend', unit: null, tool_offset: true, done_at: now, notified: false },
+    ] };
+  }
   if (/^\/jobs\/\d+\/objects$/.test(path)) return { objects: [{ id: '1', name: LONG, polygon: [] }], skipped: [], bed: null };
   missing?.add(path);
   return {};

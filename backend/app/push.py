@@ -26,7 +26,7 @@ router = APIRouter(prefix="/api/push", tags=["push"])
 
 KEY_FILE = config.DATA_DIR / "vapid.pem"
 SUBJECT = os.environ.get("PLATEFUL_PUSH_SUBJECT", "mailto:plateful@example.com")
-KINDS = ("finished", "problem", "paused", "queue", "refill", "wish")
+KINDS = ("finished", "problem", "paused", "queue", "refill", "wish", "maintenance")
 _public_key: str | None = None
 manual_pause: dict[int, float] = {}   # printer → time when someone paused in Plateful
 
@@ -213,6 +213,20 @@ async def notify(kind: str, title: str, body: str, url: str = "#/", tag: str | N
         finally:
             conn.close()
     return len(ok)
+
+
+def printer_name(printer_id: int) -> str:
+    from .printers.manager import manager
+    return (manager.rows.get(printer_id) or {}).get("name") or "Drucker"
+
+
+async def notify_printer(kind: str, printer_id: int, title: str, body: str, tag: str | None = None,
+                         url: str | None = None, **extra) -> int:
+    """A notification about one printer for everyone who gets printer events: title "<printer>: <title>",
+    opens the printer's page. Own tag per kind (printer-<id>-<kind>), so it doesn't replace the print's
+    notification. For features that report something about a printer (maintenance, first layer)."""
+    return await notify(kind, f"{printer_name(printer_id)}: {title}", body, url or f"#/printer/{printer_id}",
+                        tag or f"printer-{printer_id}-{kind}", **extra)
 
 
 # --- Notices for apps without Web Push ---------------------------------------------------
