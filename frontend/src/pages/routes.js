@@ -64,6 +64,7 @@ export const routes = [
   { path: '/more/timelapses', component: Gallery, key: (p, q) => q.job || '', more: { group: 'workshop', order: 35, icon: 'camera', tint: '#ff2d55', label: 'more.timelapses' } },
   { path: '/more/profiles', component: Profiles, more: { group: 'workshop', order: 40, icon: 'sliders', tint: '#34c759', label: 'more.profiles' } },
   { path: '/more/calibrate', component: Calibrate, key: (p, q) => `${q.printer || ''}|${q.tool || ''}`, more: { group: 'workshop', order: 45, icon: 'scale', tint: '#5ac8fa', label: 'more.calibrate' } },
+  { path: '/more/learn', component: lazy(() => import('./more/Learn.svelte')), more: { group: 'workshop', order: 12, icon: 'sparkles', tint: '#ff2d55', label: 'more.learn' } },
   { path: '/more/calibrate/:id', component: Calibrate, props: (p) => ({ calibId: Number(p.id) }), key: (p) => p.id },
   { path: '/more/profiles/:id', component: ProfileEdit, props: (p) => ({ profileId: Number(p.id) }), key: (p) => p.id },
   { path: '/more/users', component: Users, role: 'admin', more: { group: 'admin', order: 10, icon: 'people', tint: '#007aff', label: 'more.users' } },

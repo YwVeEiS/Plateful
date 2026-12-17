@@ -44,6 +44,7 @@ const PAGES = [
   '/more/calibrate/3',
   '/more/calibrate/4',
   '/more/calibrate/5',
+  '/more/learn',
   '/more/appearance',
   '/more/users',
   '/more/instance',
