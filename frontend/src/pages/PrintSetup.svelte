@@ -1236,7 +1236,7 @@
         {#if printer}
           <List header={t('print.settings')} footer={creatorPossible && useCreator ? t(creatorForeign ? 'print.creator_foreign' : 'print.creator_text', { name: analysis.process_name || analysis.creator_printer || '3MF', printer: analysis.creator_printer || '' }) : ''}>
             <div class="pad stack">
-              <NextHint {fileId} ready={!!file && !prefill} onapply={takeNext} onundo={undoNext} />
+              <NextHint {fileId} ready={!!file && !prefill} onapply={takeNext} onundo={undoNext} {printerId} material={tools.find((x) => x.index === mapping[0])?.type} hole={advanced.xy_hole_compensation} />
               {#if creatorPossible}
                 <label>{t('print.creator_title')}<Segmented options={creatorOpts} bind:value={useCreator} label={t('print.creator_title')} /></label>
               {/if}

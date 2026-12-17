@@ -52,6 +52,12 @@ export default {
         effect: 'More: the bottom edge gets narrower. Too much: a small notch appears at the bottom.',
         example: '0.1 to 0.15 mm is usually enough.',
       },
+      xy_hole_compensation: {
+        what: 'Makes holes in the model a bit bigger (or smaller with a minus), per side. Printed holes usually come out a little too tight.',
+        when: 'When pins, screws or parts don’t fit into the holes. The fit test under Calibrate shows the right value.',
+        effect: 'More: holes get wider, parts sit looser. Too much: they wobble.',
+        example: '0.1 to 0.2 mm when a part is designed without clearance.',
+      },
       // Walls and infill
       wall_loops: {
         what: 'How many lines side by side make up the outer wall.',
@@ -266,6 +272,12 @@ export default {
         when: 'When you want to see what a print costs.',
         effect: 'Only changes the cost shown, not the print itself.',
         example: 'A 1 kg spool for 20 €: enter 20.',
+      },
+      filament_retraction_speed: {
+        what: 'How fast the filament is pulled back on a retraction.',
+        when: 'When strings remain although the retraction length is right, or the seams have gaps. The retraction speed test finds the value.',
+        effect: 'Faster: fewer strings. Too fast: the extruder may grind the filament.',
+        example: 'Direct drive usually 30 to 40 mm/s.',
       },
       // Other
       enable_prime_tower: {

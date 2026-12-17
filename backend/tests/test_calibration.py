@@ -174,6 +174,8 @@ def models(tmp_path, monkeypatch):
     _box_stl(d / "pressure_advance" / "tower_with_seam.stl", 70, 70, 60)
     _box_stl(d / "retraction" / "retraction_tower.stl", 40, 15, 80.4)
     _box_stl(d / "temperature_tower" / "temperature_tower.stl", 44, 10, 370)
+    (tmp_path / "handy_models").mkdir()
+    _box_stl(tmp_path / "handy_models" / "OrcaToleranceTest.stl", 57.94, 14.4, 6.4)  # the bar's outline
     objs = "".join(
         f'<object id="{i + 1}" name="flowrate_{n}" type="model"><mesh><vertices>'
         + "".join(f'<vertex x="{x + 32 * i}" y="{y}" z="{z}"/>' for z in (0, 2) for y in (0, 30) for x in (0, 30))
@@ -352,7 +354,7 @@ def test_tests_for_a_slot(client, u1):
     assert r.status_code == 200, r.text
     d = r.json()
     assert d["material"] == "PETG" and d["tool"]["label"] == "T2" and d["printer"]["flavor"] == "klipper"
-    assert [t["kind"] for t in d["tests"]] == ["temp", "flow", "pa", "retract", "retract_speed", "mvs"]
+    assert [t["kind"] for t in d["tests"]] == ["temp", "flow", "pa", "retract", "retract_speed", "mvs", "fit"]
     assert all(t["available"] for t in d["tests"])
     assert d["tests"][0]["params"] == {"start": 260, "end": 230}
     assert "filament_flow_ratio" in d["values"] and d["profile"]["name"]
@@ -694,3 +696,81 @@ def test_k1_from_start_to_profile(client, u1, no_spoolman, kind, choice, key):
     assert client.get(f"/api/profiles/{a['profile_id']}").json()["set"][key] == expected
     # only in Plateful: nothing to the printer, nothing to Spoolman
     assert manager.adapters[u1].sent == [] and no_spoolman == []
+
+
+# --- K2: fit ---------------------------------------------------------------------------
+
+def test_k2_build_fit(models, tmp_path):
+    bed = {"printable_area": ["0x0", "256x0", "256x256", "0x256"]}
+    lay = calib.build("fit", tmp_path / "fit.3mf", bed, {})
+    assert [h["clearance"] for h in lay["holes"]] == [0.0, 0.05, 0.1, 0.2, 0.3, 0.4] and lay["pin"] == 6
+    assert lay["bar"] == [57.94, 14.4] and lay["holes"][0]["af"] == 6.0
+    assert re.search(r'transform="([^"]+)"', _model(tmp_path / "fit.3mf"))[1].split()[9:11] == ["99.0300", "120.8000"]
+    # another model than the one the holes were measured on
+    _box_stl(tmp_path / "handy_models" / "OrcaToleranceTest.stl", 40, 14.4, 6)
+    with pytest.raises(calib.CalibError):
+        calib.build("fit", tmp_path / "fit2.3mf", bed, {})
+    (tmp_path / "handy_models" / "OrcaToleranceTest.stl").unlink()
+    assert not calib.available("fit")
+
+
+def test_k2_results():
+    lay = {"holes": [{"n": i + 1, "clearance": c} for i, c in enumerate((0, 0.05, 0.1, 0.2, 0.3, 0.4))]}
+    assert calib.result("fit", lay, 4, {}) == {"value": 0.2, "values": {"xy_hole_compensation": 0.2}}
+    with pytest.raises(calib.CalibError):
+        calib.result("fit", lay, 7, {})
+
+
+def test_apply_k2_overrides(tmp_path):
+    pr = {"xy_hole_compensation": "0.1", "brim_type": "auto_brim"}
+    calib.apply({"kind": "fit", "params": {}}, tmp_path / "x.3mf", pr, [{}], {"nozzle_diameter": ["0.4"]})
+    assert pr == {"xy_hole_compensation": "0", "xy_contour_compensation": "0", "brim_type": "no_brim"}
+    assert calib.insert(KLIPPER.encode(), "fit", {}, "klipper") == (KLIPPER.encode(), 0)
+
+
+@needs_orca
+def test_k2_fit_from_start_to_model(client, u1, no_spoolman, monkeypatch):
+    monkeypatch.setenv("ORCA_MODELS", str(APP_RES / "handy_models"))
+    d = client.get("/api/calibrations/tests", params={"printer_id": u1, "tool": 0}).json()
+    tests = {t["kind"]: t for t in d["tests"]}
+    assert [t["kind"] for t in d["tests"]][-1] == "fit"
+    assert tests["fit"]["available"] and tests["fit"]["params"] == {} and d["fit"] is None
+    c = client.post("/api/calibrations", json={"printer_id": u1, "tool": 0, "kind": "fit"}).json()
+    assert len(c["layout"]["holes"]) == 6
+    _finish_print(c["id"])
+    r = client.post(f"/api/calibrations/{c['id']}/choice", json={"choice": 4})
+    assert r.json()["value"] == 0.2 and r.json()["result"] == {"xy_hole_compensation": 0.2}
+    a = client.post(f"/api/calibrations/{c['id']}/apply", json={"suffix": "kalibriert"}).json()
+    assert a["status"] == "applied" and a["applied"]["new"] == {"xy_hole_compensation": 0.2}
+    assert a["profile_id"] is None and _slots(u1) == {}  # no profile, no slot change
+    assert manager.adapters[u1].sent == [] and no_spoolman == []
+    fits = client.get("/api/calibrations/fits", params={"printer_id": u1}).json()["fits"]
+    assert [(f["material"], f["clearance"]) for f in fits] == [("PLA", 0.2)]
+    d = client.get("/api/calibrations/tests", params={"printer_id": u1, "tool": 0}).json()
+    assert d["fit"]["clearance"] == 0.2
+    # a second test replaces the value
+    c2 = client.post("/api/calibrations", json={"printer_id": u1, "tool": 0, "kind": "fit"}).json()
+    _finish_print(c2["id"])
+    client.post(f"/api/calibrations/{c2['id']}/choice", json={"choice": 3})
+    a2 = client.post(f"/api/calibrations/{c2['id']}/apply", json={}).json()
+    assert a2["applied"]["old"] == {"xy_hole_compensation": 0.2}
+    assert [f["clearance"] for f in client.get("/api/calibrations/fits").json()["fits"]] == [0.1]
+
+    # "use for this model": only on request, as the next print's suggestion
+    conn = db.connect()
+    try:
+        fid = conn.execute("INSERT INTO files(user_id, name, ext, size, sha256, analysis, kind) "
+                           "VALUES (1, 'clip.stl', '.stl', 1, '', '{}', 'model')").lastrowid
+        conn.commit()
+    finally:
+        conn.close()
+    assert client.get(f"/api/files/{fid}/prefs").json()["next"] is None
+    body = {"file_id": fid, "printer_id": u1, "material": "PLA-CF", "before": 0}
+    r = client.post("/api/calibrations/fits/apply", json=body)
+    assert r.status_code == 200, r.text
+    nxt = client.get(f"/api/files/{fid}/prefs").json()["next"]
+    assert nxt["advanced"] == {"xy_hole_compensation": 0.1}
+    assert nxt["items"] == [{"id": f"fit:{c2['id']}", "problem": "fit", "field": "xy_hole_compensation",
+                             "before": 0, "after": 0.1, "unit": "mm"}]
+    assert client.post("/api/calibrations/fits/apply", json={**body, "material": "PETG"}).json()["detail"]["code"] == "fit_missing"
+    assert client.post("/api/calibrations/fits/apply", json={**body, "file_id": c2["file_id"] or 9999}).status_code in (404, 409)

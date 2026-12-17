@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatValue, percent, bandValue, bandHeight, flowView, towerBands, changes, nextTest, RANGE_INPUT } from './calib.js';
+import { formatValue, percent, bandValue, bandHeight, flowView, towerBands, changes, nextTest, RANGE_INPUT, clearance, fitView } from './calib.js';
 
 test('values as the user reads them', () => {
   assert.equal(formatValue('filament_flow_ratio', 0.98), '0.98');
@@ -56,4 +56,21 @@ test('retraction and max volumetric speed (K1)', () => {
   assert.equal(nextTest(tests, 'pa'), 'retract');
   assert.equal(nextTest(tests, 'retract'), 'mvs'); // the speed test is optional
   assert.equal(nextTest(tests, 'retract_speed'), 'mvs');
+});
+
+test('fit (K2)', () => {
+  assert.equal(formatValue('xy_hole_compensation', 0.05), '0.05 mm');
+  assert.equal(clearance(0), '0 mm');
+  assert.equal(clearance(0.2), '0.2 mm');
+  const v = fitView({ bar: [57.94, 14.4], pin: 2, holes: [{ n: 1, clearance: 0, x: 5.46, y: 9.5, af: 6 }, { n: 2, clearance: 0.4, x: 52, y: 9.5, af: 6.8 }] });
+  assert.equal(v.viewBox, '0 0 61.9 18.4');
+  assert.equal(v.holes[0].cx, 7.5);
+  assert.equal(v.holes[0].cy, 6.9); // 14.4 − 9.5 + 2: y down
+  assert.equal(v.holes[0].points.split(' ').length, 6);
+  assert.equal(v.holes[0].points.split(' ')[0], '11,6.9'); // a corner to the right (r = 6 / √3)
+  assert.ok(v.holes[1].r > v.holes[0].r);
+  assert.deepEqual(fitView(null).holes, []);
+  const tests = ['mvs', 'fit'].map((kind) => ({ kind, available: true }));
+  assert.equal(nextTest(tests, 'mvs'), 'fit');
+  assert.equal(nextTest(tests, 'fit'), null);
 });

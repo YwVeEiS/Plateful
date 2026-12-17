@@ -52,6 +52,12 @@ export default {
         effect: 'Mehr: der untere Rand wird schmaler. Zu viel: unten entsteht eine kleine Kerbe.',
         example: '0,1 bis 0,15 mm reicht meistens.',
       },
+      xy_hole_compensation: {
+        what: 'Macht Löcher im Modell etwas größer (oder mit Minus kleiner), je Seite. Gedruckte Löcher fallen sonst meist etwas zu eng aus.',
+        when: 'Wenn Stifte, Schrauben oder Teile nicht in die Löcher passen. Den passenden Wert zeigt der Passungstest unter Kalibrieren.',
+        effect: 'Mehr: Löcher werden weiter, Teile sitzen lockerer. Zu viel: sie wackeln.',
+        example: '0,1 bis 0,2 mm, wenn ein Teil ohne Spiel konstruiert ist.',
+      },
       // Wände und Füllung
       wall_loops: {
         what: 'Wie viele Linien nebeneinander die Außenwand bilden.',
@@ -266,6 +272,12 @@ export default {
         when: 'Wenn du sehen willst, was ein Druck kostet.',
         effect: 'Ändert nur die Kostenangabe, nicht den Druck selbst.',
         example: 'Eine 1-kg-Spule für 20 €: 20 eintragen.',
+      },
+      filament_retraction_speed: {
+        what: 'Wie schnell das Filament beim Rückzug zurückgezogen wird.',
+        when: 'Wenn trotz passender Rückzugslänge Fäden ziehen oder an den Nähten Lücken sind. Den Wert findet der Test Rückzugsgeschwindigkeit.',
+        effect: 'Schneller: weniger Fäden. Zu schnell: das Filament kann im Extruder abschaben.',
+        example: 'Direktextruder meist 30 bis 40 mm/s.',
       },
       // Sonstiges
       enable_prime_tower: {

@@ -266,6 +266,9 @@ ADVANCED: list[dict] = [
      "default": "none"},
     {"key": "elefant_foot_compensation", "group": "quality", "type": "float", "min": 0, "max": 1, "step": 0.05,
      "unit": "mm"},
+    # holes bigger (+) or smaller (−) per side; the fit calibration (K2) gives a model its value on request
+    {"key": "xy_hole_compensation", "group": "quality", "type": "float", "min": -0.5, "max": 1, "step": 0.05,
+     "unit": "mm"},
     # Festigkeit
     {"key": "wall_loops", "group": "strength", "type": "int", "min": 1, "max": 20},
     {"key": "top_shell_layers", "group": "strength", "type": "int", "min": 0, "max": 30},
