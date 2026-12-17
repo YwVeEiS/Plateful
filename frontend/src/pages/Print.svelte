@@ -72,6 +72,11 @@
   async function loadSamples() {
     try {
       samples = (await get('/samples')).models;
+      // #/print?samples=1 (learning path "test print"): open the test models right away
+      if (route.query.samples && samples.length) {
+        showSamples = true;
+        go('/print', { replace: true });
+      }
     } catch {
       samples = [];
     }

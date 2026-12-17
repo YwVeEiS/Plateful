@@ -290,7 +290,33 @@ export const troubleFeedback = {
   profile_offer: { printer_id: 1, tool: 0, slot: 'T1', profile: LONG, own: false },
 };
 
+// learning path (B5): every kind of step (done with a long result, skipped, next, without button), long slot names
+const learnStep = (id, group, done, extra = {}) => ({ id, group, kind: null, done, skipped: false, action: '/print', result: null, ...extra });
+const learnResult = (values) => ({ printer_id: 1, printer: SHORT_LONG, tool: 0, material: LONG.slice(0, 30), value: 1, values });
+export const learnFixture = {
+  hidden: false, skipped: ['multicolor'], done: 5, total: 12, next: 'calib_pa',
+  steps: [
+    learnStep('printer', 'start', true, { action: '/setup' }),
+    learnStep('test_print', 'start', true, { action: '/print?samples=1' }),
+    learnStep('calib_temp', 'calibrate', true, { kind: 'temp', action: '/more/calibrate', result: learnResult({ nozzle_temperature: 215, nozzle_temperature_initial_layer: 220 }) }),
+    learnStep('calib_flow', 'calibrate', true, { kind: 'flow', action: '/more/calibrate', result: learnResult({ filament_flow_ratio: 0.96 }) }),
+    learnStep('calib_pa', 'calibrate', false, { kind: 'pa', action: '/more/calibrate' }),
+    learnStep('calib_retract', 'calibrate', false, { kind: 'retract', action: '/more/calibrate' }),
+    learnStep('calib_mvs', 'calibrate', false, { kind: 'mvs', action: '/more/calibrate' }),
+    learnStep('own_model', 'practice', true),
+    learnStep('supports', 'practice', false),
+    learnStep('brim', 'practice', false),
+    learnStep('multicolor', 'practice', false, { skipped: true }),
+    learnStep('rated_good', 'practice', false, { action: '/more/stats' }),
+  ],
+  slots: [
+    { printer_id: 1, printer: SHORT_LONG, tool: 0, label: '1', material: LONG.slice(0, 30), color: '#FF3B30', done: ['temp', 'flow'] },
+    { printer_id: 1, printer: SHORT_LONG, tool: 1, label: LONG.slice(0, 20), material: LONG.slice(0, 30), color: null, done: [] },
+  ],
+};
+
 export function answer(path, missing) {
+  if (path === '/learn') return learnFixture;
   if (path in answers) return answers[path];
   if (/^\/jobs\/\d+\/feedback$/.test(path)) return { feedback: null };
   if (/^\/files\/\d+\/prefs$/.test(path)) {
