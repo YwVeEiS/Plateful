@@ -1,14 +1,15 @@
 <script>
   // Explanation of one setting in plain language (texts in locales/<lang>/explain.js, key = Orca key):
   // what it does, when to change it, what more/less does, one example. `group` names the section,
-  // because some labels repeat (e.g. "Infill" under walls and under speed).
+  // because some labels repeat (e.g. "Infill" under walls and under speed). base = where the texts are
+  // (purpose.help for the basic settings of PrintSetup).
   import Sheet from './Sheet.svelte';
   import { t } from '../lib/i18n.svelte.js';
   import { explainParts } from '../lib/explain.js';
 
-  let { open = $bindable(false), key = null, title = '', group = '' } = $props();
+  let { open = $bindable(false), key = null, title = '', group = '', base = 'explain.f' } = $props();
 
-  const parts = $derived(key ? explainParts(key, t) : []);
+  const parts = $derived(key ? explainParts(key, t, base) : []);
 </script>
 
 <Sheet bind:open {title}>

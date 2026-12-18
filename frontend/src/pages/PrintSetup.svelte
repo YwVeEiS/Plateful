@@ -18,6 +18,8 @@
   import PaintPanel from '../components/PaintPanel.svelte';
   import MixPanel from '../components/MixPanel.svelte';
   import AdvancedSettings from '../components/AdvancedSettings.svelte';
+  import PurposeChips from '../components/PurposeChips.svelte';
+  import HelpButton from '../components/HelpButton.svelte';
   import { t, i18n, errorText } from '../lib/i18n.svelte.js';
   import { get, post, ApiError } from '../lib/api.js';
   import { uploadFile } from '../lib/upload.js';
@@ -239,6 +241,7 @@
       const saved = JSON.parse(localStorage.getItem('plateful-basic') || '{}');
       if (saved.quality) b.quality = saved.quality;
       if (saved.strength) b.strength = saved.strength;
+      if (saved.finish === 'decor') b.finish = saved.finish;
     } catch {
       /* egal */
     }
@@ -774,7 +777,7 @@
   async function startSlice(then = null) {
     sliceErr = null;
     try {
-      localStorage.setItem('plateful-basic', JSON.stringify({ quality: basic.quality, strength: basic.strength }));
+      localStorage.setItem('plateful-basic', JSON.stringify({ quality: basic.quality, strength: basic.strength, finish: basic.finish }));
     } catch {
       /* egal */
     }
@@ -1221,7 +1224,7 @@
             {/each}
             <Row>
               <span class="jrow">
-                <span class="jk">{t('print.bed')}</span>
+                <span class="jk">{t('print.bed')}<HelpButton key="bed" title={t('print.bed')} /></span>
                 <select class="inline-select" bind:value={plateType} aria-label={t('print.bed')}>
                   {#each model?.plates ?? [] as pl (pl)}
                     <option value={pl}>{t(`print.plates.${pl}`)}</option>
@@ -1244,10 +1247,11 @@
                 <label>{t('print.creator_title')}<Segmented options={creatorOpts} bind:value={useCreator} label={t('print.creator_title')} /></label>
               {/if}
               {#if !(creatorPossible && useCreator)}
+                <PurposeChips bind:basic withQuality={!processProfile} types={shownIdx.map((i) => toolFor(i)?.type || filaments[i]?.type)} />
                 {#if !processProfile}
-                  <label>{t('print.quality')}<Segmented options={qualityOpts} bind:value={basic.quality} label={t('print.quality')} /></label>
+                  <div class="field"><span>{t('print.quality')}<HelpButton key="quality" title={t('print.quality')} /></span><Segmented options={qualityOpts} bind:value={basic.quality} label={t('print.quality')} /></div>
                 {/if}
-                <label>{t('print.supports')}<Segmented options={supportOpts} bind:value={basic.supports} onchange={() => (manual.supports = true)} label={t('print.supports')} /></label>
+                <div class="field"><span>{t('print.supports')}<HelpButton key="supports" title={t('print.supports')} /></span><Segmented options={supportOpts} bind:value={basic.supports} onchange={() => (manual.supports = true)} label={t('print.supports')} /></div>
                 {#if smart}
                   <p class="smart">
                     <Icon name="sparkles" size={15} stroke={2} />
@@ -1271,8 +1275,8 @@
             {#if !(creatorPossible && useCreator)}
               <List>
                 <div class="pad stack">
-                  <label>{t('print.adhesion')}<Segmented options={adhesionOpts} bind:value={basic.adhesion} onchange={() => (manual.adhesion = true)} label={t('print.adhesion')} /></label>
-                  <label>{t('print.strength')}<Segmented options={strengthOpts} bind:value={basic.strength} label={t('print.strength')} /></label>
+                  <div class="field"><span>{t('print.adhesion')}<HelpButton key="adhesion" title={t('print.adhesion')} /></span><Segmented options={adhesionOpts} bind:value={basic.adhesion} onchange={() => (manual.adhesion = true)} label={t('print.adhesion')} /></div>
+                  <div class="field"><span>{t('print.strength')}<HelpButton key="strength" title={t('print.strength')} /></span><Segmented options={strengthOpts} bind:value={basic.strength} label={t('print.strength')} /></div>
                   {#if ownProcesses.length || sysProfiles.processes.length}
                     <label>{t('profiles.process_profile')}
                       <select class="select" bind:value={processProfile} aria-label={t('profiles.process_profile')}>
@@ -1773,7 +1777,8 @@
     flex-direction: column;
     gap: 14px;
   }
-  .stack label {
+  .stack label,
+  .stack .field {
     display: flex;
     flex-direction: column;
     gap: 6px;

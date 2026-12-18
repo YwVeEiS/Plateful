@@ -597,7 +597,7 @@ def filament_profiles(model_id: str, tools: list[dict], mapping: list[int], want
 @router.get("/advanced")
 def advanced_fields(printer_id: int, quality: str = "standard", plate_type: str | None = None, tool: int = 0,
                     supports: str = "off", adhesion: str = "auto", strength: str = "normal",
-                    process_profile: int | None = None, filament_profile: int | None = None,
+                    finish: str | None = None, process_profile: int | None = None, filament_profile: int | None = None,
                     process_name: str | None = None, filament_name: str | None = None,
                     user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
     """Advanced fields with the values that apply without changes (process profile with the basic settings
@@ -619,7 +619,8 @@ def advanced_fields(printer_id: int, quality: str = "standard", plate_type: str 
             process = lib.flat("process", process_name, m["vendor"])
         else:
             process = lib.flat("process", m["quality"][quality], m["vendor"])
-        basic = catalog.clean_basic({"supports": supports, "adhesion": adhesion, "strength": strength})
+        basic = catalog.clean_basic({"supports": supports, "adhesion": adhesion, "strength": strength,
+                                     "finish": finish})
         process.update(catalog.basic_overrides(basic, plate_type))
         if filament_profile:
             filament, info = userprofiles.resolve(conn, filament_profile, "filament", prow["model"])
