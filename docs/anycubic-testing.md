@@ -29,12 +29,11 @@ Write down the printer's IP address (Settings → Network). Best: reserve it in 
    says "not in LAN mode", check step 1. If it isn't listed, choose **Enter manually** and type the IP address.
 2. Pick the **model** (the slicer profile):
    - **Kobra S1:** "Anycubic Kobra S1 0.4 nozzle".
-   - **Kobra S1 Max:** the slicer bundled with Plateful (Orca 2.4.1) has no S1 Max profile yet. Export the printer
-     profile **"Anycubic Kobra S1 Max 0.4 nozzle"** from Anycubic Slicer Next or a recent OrcaSlicer (select the
-     printer, then *File → Export → Export Preset Bundle*, or export just the printer preset as JSON) and import it in
-     Plateful under **More → Profiles**. It then shows up as a model and Plateful connects to it over LAN Mode.
-     Leave a note if the import does not work for you: as a stop-gap you can pick the Kobra S1 profile, but its
-     build volume is smaller.
+   - **Kobra S1 Max:** "Anycubic Kobra S1 Max 0.4 nozzle". The slicer bundled with Plateful (Orca 2.4.1) has no S1
+     Max profile yet, so Plateful brings its own: it builds on the Kobra S1 profile and takes over the values of the
+     official S1 Max profile from OrcaSlicer 2.5 (350 × 350 × 350 mm, hardened nozzle, speeds, start, end and
+     filament change G-code). The print settings are those of the Kobra S1. Leave a note if prints look wrong
+     (first layer, purge line, colour changes).
 3. Leave **Rinkhals firmware** off (only for printers running Rinkhals; then Plateful uses Moonraker instead).
 4. **Connect.** Nothing else to enter: Plateful fetches the sign-in from the printer itself. An error "LAN Mode is off"
    means step 1 is missing.
