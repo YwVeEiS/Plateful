@@ -97,7 +97,8 @@ const profile = (id, kind) => ({
 
 // guided calibration (feature 3): 1 = flow test to evaluate (field picked), 2 = PA tower with many bands,
 // 3 = applied, 4 = sliced (layer preview and print button), 5 = max volumetric speed with a band picked (K1),
-// 6 = fit test with a hole picked, 8 = fit saved (K2)
+// 6 = fit test with a hole picked, 8 = fit saved (K2), 10 = overhang test with fin and bridge picked (70°, kept
+// as 65°), 11 = overhang test with only a fin, 12 = limits saved (K3)
 const flowFields = Array.from({ length: 9 }, (_, i) => ({
   n: i + 1, id: i + 1, name: `${LONG}_${i}`, offset: (i - 4) * 0.01,
   box: [40 + (i % 3) * 35, 160 - Math.floor(i / 3) * 35, 70 + (i % 3) * 35, 190 - Math.floor(i / 3) * 35],
@@ -109,6 +110,9 @@ const calibration = (id, kind, status, extra = {}) => ({
   layout: kind === 'flow' ? { fields: flowFields, bed_box: [40, 55, 140, 190] }
     : kind === 'fit' ? { bar: [57.94, 14.4], pin: 6, holes: [[5.46, 6, 0], [14.39, 6.1, 0.05], [23.49, 6.2, 0.1], [32.77, 6.4, 0.2], [42.28, 6.6, 0.3], [52.01, 6.8, 0.4]]
       .map(([x, af, c], i) => ({ n: i + 1, clearance: c, x, y: 9.5, af })) }
+    : kind === 'overhang' ? { max_angle: 65, size: [157.42, 42],
+      fins: [30, 35, 40, 45, 50, 55, 60, 65, 70].map((a, i) => ({ n: i + 1, angle: a, base: 5, height: 8, box: [0, 0, 1, 1] })),
+      bridges: [10, 20, 30, 40, 50].map((l, i) => ({ n: i + 1, length: l, pillar: 4, height: 6, deck: 1.2, box: [0, 0, 1, 1] })) }
     : { bands: Array.from({ length: 41 }, (_, i) => ({ n: i + 1, z0: i, z1: i + 1, value: Math.round(i * 0.002 * 1000) / 1000 })), height: 41, size: [70, 70] },
   base: { ref: 'sys:Generic PLA', name: LONG, own: false, values: calibValues },
   file_id: 9, slice_id: id === 4 ? 77 : null, job_id: null, status, choice: null, value: null, profile_id: null,
@@ -224,7 +228,8 @@ const answers = {
     tool: { index: 0, label: 'T1', type: 'PLA', color: '#FF3B30', empty: false },
     material: 'PLA', profile: { name: LONG, own: false }, values: calibValues,
     tests: [calibTests('temp', 55, 17), calibTests('flow', 30, 15), calibTests('pa', 20, 12), calibTests('retract', 12, 1),
-      calibTests('retract_speed', 8, 1), calibTests('mvs', 15, 7), calibTests('fit', 15, 3)], latest: {},
+      calibTests('retract_speed', 8, 1), calibTests('mvs', 15, 7), calibTests('overhang', 30, 8), calibTests('fit', 15, 3)], latest: {},
+    overhang_limits: { printer_id: 1, material: 'PLA', overhang_angle: 55, bridge_length: 40, calibration_id: 12, updated_at: now },
     fit: { printer_id: 1, material: 'PLA', clearance: 0.2, calibration_id: 8, updated_at: now },
   },
   '/calibrations': { calibrations: [calibration(1, 'flow', 'printed'), calibration(4, 'temp', 'sliced')] },
@@ -239,6 +244,14 @@ const answers = {
   '/calibrations/6': calibration(6, 'fit', 'printed', { choice: 4, result: { xy_hole_compensation: 0.2 } }),
   '/calibrations/8': calibration(8, 'fit', 'applied', { choice: 4, result: { xy_hole_compensation: 0.2 },
     applied: { name: null, created: true, old: { xy_hole_compensation: null }, new: { xy_hole_compensation: 0.2 } } }),
+  '/calibrations/10': calibration(10, 'overhang', 'printed', { choice: 9, picks: { fin: 9, bridge: 4 },
+    result: { overhang_angle: 65, bridge_length: 40 } }),
+  '/calibrations/11': calibration(11, 'overhang', 'printed', { choice: 6, picks: { fin: 6 } }),
+  '/calibrations/12': calibration(12, 'overhang', 'applied', { choice: 6, picks: { fin: 6, bridge: 4 },
+    result: { overhang_angle: 55, bridge_length: 40 },
+    applied: { name: null, created: false, old: { overhang_angle: 50, bridge_length: 30 }, new: { overhang_angle: 55, bridge_length: 40 } } }),
+  '/calibrations/limits': { limits: [{ printer_id: 1, material: 'PLA', overhang_angle: 55, bridge_length: 40, calibration_id: 12, updated_at: now }],
+    match: { printer_id: 1, material: 'PLA', overhang_angle: 55, bridge_length: 40, calibration_id: 12, updated_at: now } },
   '/calibrations/fits': { fits: [{ printer_id: 1, material: 'PLA', clearance: 0.2, calibration_id: 8, updated_at: now }] },
   '/onboarding': onboarding('check'),
   '/slices/77': { id: 77, status: 'done', result: { seconds: 900, grams_total: 4.2 } },

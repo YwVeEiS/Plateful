@@ -2,6 +2,7 @@
 import asyncio
 import hashlib
 import json
+import math
 import re
 import struct
 import time
@@ -354,7 +355,7 @@ def test_tests_for_a_slot(client, u1):
     assert r.status_code == 200, r.text
     d = r.json()
     assert d["material"] == "PETG" and d["tool"]["label"] == "T2" and d["printer"]["flavor"] == "klipper"
-    assert [t["kind"] for t in d["tests"]] == ["temp", "flow", "pa", "retract", "retract_speed", "mvs", "fit"]
+    assert [t["kind"] for t in d["tests"]] == ["temp", "flow", "pa", "retract", "retract_speed", "mvs", "overhang", "fit"]
     assert all(t["available"] for t in d["tests"])
     assert d["tests"][0]["params"] == {"start": 260, "end": 230}
     assert "filament_flow_ratio" in d["values"] and d["profile"]["name"]
@@ -774,3 +775,115 @@ def test_k2_fit_from_start_to_model(client, u1, no_spoolman, monkeypatch):
                              "before": 0, "after": 0.1, "unit": "mm"}]
     assert client.post("/api/calibrations/fits/apply", json={**body, "material": "PETG"}).json()["detail"]["code"] == "fit_missing"
     assert client.post("/api/calibrations/fits/apply", json={**body, "file_id": c2["file_id"] or 9999}).status_code in (404, 409)
+
+
+# --- K3: overhangs and bridges -------------------------------------------------------------
+
+def _closed(verts, tris) -> float:
+    """Volume of a mesh; fails if an edge is not shared by exactly two triangles in opposite directions."""
+    edges = {}
+    vol = 0.0
+    for a, b, c in tris:
+        (ax, ay, az), (bx, by, bz), (cx, cy, cz) = verts[a], verts[b], verts[c]
+        vol += (ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx)) / 6
+        for e in ((a, b), (b, c), (c, a)):
+            edges[e] = edges.get(e, 0) + 1
+    assert all(n == 1 and edges.get((e[1], e[0])) == 1 for e, n in edges.items())
+    return vol
+
+
+def test_k3_parts_are_closed_solids():
+    w, h, d = calib.OVERHANG_FIN
+    for a in (30, 45, 70):
+        vol = _closed(*calib.prism(calib.overhang_fin(a), d))
+        assert vol == pytest.approx((w * h + h * h * math.tan(math.radians(a)) / 2) * d, rel=1e-6)
+    pw, ph, pd = calib.BRIDGE_PILLAR
+    vol = _closed(*calib.prism(calib.bridge_profile(30), pd))
+    assert vol == pytest.approx((2 * pw * ph + 30 * calib.BRIDGE_DECK) * pd, rel=1e-6)
+    # the fin's front leans out by the angle from vertical
+    p = calib.overhang_fin(45)
+    assert p[2][0] - p[1][0] == pytest.approx(h)
+
+
+def test_k3_build_overhang(tmp_path):
+    bed = {"printable_area": ["0x0", "256x0", "256x256", "0x256"]}
+    assert calib.available("overhang") and calib.default_params("overhang", "PLA") == {}
+    lay = calib.build("overhang", tmp_path / "o.3mf", bed, {})
+    assert [f["angle"] for f in lay["fins"]] == list(range(30, 75, 5))
+    assert [b["length"] for b in lay["bridges"]] == [10, 20, 30, 40, 50] and lay["max_angle"] == 65
+    w, d = lay["size"]
+    assert w < 200 and d < 60  # fits every printer
+    # parts don't touch each other and stay on the plate
+    boxes = [x["box"] for x in lay["fins"] + lay["bridges"]]
+    for i, a in enumerate(boxes):
+        assert 0 <= a[0] < a[2] <= w + 1e-6 and 0 <= a[1] < a[3] <= d + 1e-6
+        for b in boxes[i + 1:]:
+            assert a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1]
+    model = _model(tmp_path / "o.3mf")
+    assert model.count("<object ") == 14 and model.count("<item ") == 14
+    # centred on the bed
+    t = re.search(r'transform="([^"]+)"', model)[1].split()
+    assert float(t[9]) == pytest.approx(128 - w / 2, abs=0.01) and float(t[10]) == pytest.approx(128 - d / 2, abs=0.01)
+
+
+def test_k3_results():
+    lay = {"fins": [{"n": i + 1, "angle": a} for i, a in enumerate(range(30, 75, 5))],
+           "bridges": [{"n": i + 1, "length": n} for i, n in enumerate((10, 20, 30, 40, 50))]}
+    assert calib.overhang_result(lay, 5, 3) == {"value": 50, "values": {"overhang_angle": 50, "bridge_length": 30}}
+    # at most 65° is kept, even when 70° looked clean
+    assert calib.overhang_result(lay, 9, 5)["values"] == {"overhang_angle": 65, "bridge_length": 50}
+    with pytest.raises(calib.CalibError):
+        calib.overhang_result(lay, 10, 1)
+    with pytest.raises(calib.CalibError):
+        calib.overhang_result(lay, 1, 6)
+
+
+def test_apply_k3_overrides(tmp_path):
+    pr = {"enable_support": "1", "brim_type": "no_brim", "bridge_speed": "30"}
+    calib.apply({"kind": "overhang", "params": {}}, tmp_path / "x.3mf", pr, [{}], {"nozzle_diameter": ["0.4"]})
+    # no supports (that is the test), the bridge settings stay the profile's
+    assert pr == {"enable_support": "0", "brim_type": "outer_only", "brim_width": "3", "brim_object_gap": "0",
+                  "bridge_speed": "30"}
+    assert calib.insert(KLIPPER.encode(), "overhang", {}, "klipper") == (KLIPPER.encode(), 0)
+
+
+@needs_orca
+def test_k3_from_start_to_limits(client, u1, no_spoolman):
+    d = client.get("/api/calibrations/tests", params={"printer_id": u1, "tool": 0}).json()
+    tests = {t["kind"]: t for t in d["tests"]}
+    assert tests["overhang"]["available"] and tests["overhang"]["params"] == {} and d["overhang_limits"] is None
+    c = client.post("/api/calibrations", json={"printer_id": u1, "tool": 0, "kind": "overhang"}).json()
+    assert len(c["layout"]["fins"]) == 9 and len(c["layout"]["bridges"]) == 5
+    _finish_print(c["id"])
+    # fin and bridge one after the other: the result is there once both are tapped
+    r = client.post(f"/api/calibrations/{c['id']}/choice", json={"choice": 6}).json()
+    assert r["picks"] == {"fin": 6} and r["result"] is None and r["choice"] == 6
+    assert client.post(f"/api/calibrations/{c['id']}/apply", json={}).json()["detail"]["code"] == "choice_missing"
+    r = client.post(f"/api/calibrations/{c['id']}/choice", json={"bridge": 4}).json()
+    assert r["picks"] == {"fin": 6, "bridge": 4} and r["result"] == {"overhang_angle": 55, "bridge_length": 40}
+    assert client.post(f"/api/calibrations/{c['id']}/choice", json={"bridge": 9}).status_code == 400
+    assert client.post(f"/api/calibrations/{c['id']}/choice", json={}).status_code == 400
+    a = client.post(f"/api/calibrations/{c['id']}/apply", json={"suffix": "kalibriert"}).json()
+    assert a["status"] == "applied" and a["applied"]["new"] == {"overhang_angle": 55, "bridge_length": 40}
+    assert a["applied"]["old"] == {"overhang_angle": None, "bridge_length": None}
+    assert a["profile_id"] is None and _slots(u1) == {}  # no profile, no slot change
+    assert manager.adapters[u1].sent == [] and no_spoolman == []
+    lim = client.get("/api/calibrations/limits", params={"printer_id": u1}).json()["limits"]
+    assert [(x["material"], x["overhang_angle"], x["bridge_length"]) for x in lim] == [("PLA", 55, 40)]
+    # the print page asks for its printer and material: the base material counts for a variant
+    m = client.get("/api/calibrations/limits", params={"printer_id": u1, "material": "PLA Matte"}).json()["match"]
+    assert (m["overhang_angle"], m["bridge_length"]) == (55, 40)
+    assert client.get("/api/calibrations/limits", params={"printer_id": u1, "material": "PETG"}).json()["match"] is None
+    d = client.get("/api/calibrations/tests", params={"printer_id": u1, "tool": 0}).json()
+    assert d["overhang_limits"]["overhang_angle"] == 55
+    # a second test replaces the values, 70° is kept as 65°
+    c2 = client.post("/api/calibrations", json={"printer_id": u1, "tool": 0, "kind": "overhang"}).json()
+    _finish_print(c2["id"])
+    client.post(f"/api/calibrations/{c2['id']}/choice", json={"choice": 9, "bridge": 2})
+    a2 = client.post(f"/api/calibrations/{c2['id']}/apply", json={}).json()
+    assert a2["applied"]["old"] == {"overhang_angle": 55, "bridge_length": 40}
+    assert a2["applied"]["new"] == {"overhang_angle": 65, "bridge_length": 20}
+    assert [(x["overhang_angle"], x["bridge_length"]) for x in client.get("/api/calibrations/limits").json()["limits"]] == [(65, 20)]
+    # the learning path counts the test
+    steps = {s["id"]: s for s in client.get("/api/learn").json()["steps"]}
+    assert steps["calib_overhang"]["done"]

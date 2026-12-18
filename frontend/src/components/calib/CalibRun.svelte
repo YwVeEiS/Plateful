@@ -1,7 +1,8 @@
 <script>
   // One calibration test (feature 3): slice the test plate (with layer preview), print it after "Plate clear?",
   // then tap the best field/band and apply the value to the slot's own filament profile. Fit (K2) keeps its
-  // clearance per printer and material instead. "Discard" always works.
+  // clearance per printer and material instead, overhangs and bridges (K3) the printer's limits. "Discard" always
+  // works.
   // Bambu: the printer's flow calibration is off for this print (it would overwrite pressure advance).
   import Page from '../Page.svelte';
   import List from '../List.svelte';
@@ -30,6 +31,7 @@
     retract_speed: ['calib.pick_retract_speed', 'calib.pick_retract_speed_hint'],
     mvs: ['calib.pick_mvs', 'calib.pick_mvs_hint'],
     fit: ['calib.pick_fit', 'calib.pick_fit_hint'],
+    overhang: ['calib.pick_overhang_both', 'calib.pick_overhang_hint'],
   };
 
   if (!store.loaded) loadPrinters();
@@ -148,11 +150,12 @@
     }
   }
 
-  async function choose(n) {
+  // part 'bridge': the overhang test's bridge (the fin is the choice)
+  async function choose(n, part) {
     choosing = true;
     error = '';
     try {
-      c = await post(`/calibrations/${calibId}/choice`, { choice: n });
+      c = await post(`/calibrations/${calibId}/choice`, part === 'bridge' ? { bridge: n } : { choice: n });
     } catch (e) {
       error = errorText(e);
     } finally {
@@ -189,6 +192,15 @@
   const after = $derived(c?.status === 'applied' ? changed(changes(applied?.old ?? c.base?.values, applied?.new ?? c.result)) : []);
   const next = $derived(c ? nextTest(tests, c.kind) : null);
   const fitValue = $derived(c?.kind === 'fit' ? (applied?.new ?? c.result)?.xy_hole_compensation : null);
+  const limits = $derived(c?.kind === 'overhang' ? (applied?.new ?? c.result) : null);
+  // the fin tapped is steeper than what is kept (at most 65°)
+  const capped = $derived.by(() => {
+    if (c?.kind !== 'overhang' || !c.choice) return null;
+    const f = (c.layout?.fins ?? []).find((x) => x.n === c.choice);
+    return f && c.layout?.max_angle && f.angle > c.layout.max_angle ? { a: `${f.angle}°`, max: `${c.layout.max_angle}°` } : null;
+  });
+  // what to describe the result with: the "kept per printer and material" tests have no profile name
+  const own = $derived(c && ['fit', 'overhang'].includes(c.kind));
 </script>
 
 <Page {title} backTo="/more/calibrate" backLabel={t('calib.title')} wide>
@@ -205,6 +217,11 @@
         <div class="box ok">
           <p class="big">{t('calib.fit_saved', { v: clearance(fitValue), material: c.material, printer: printer?.name ?? '' })}</p>
           <p class="sub">{t('calib.fit_use')}</p>
+        </div>
+      {:else if c.kind === 'overhang'}
+        <div class="box ok">
+          <p class="big">{t('calib.overhang_saved', { a: formatValue('overhang_angle', limits?.overhang_angle), b: formatValue('bridge_length', limits?.bridge_length), material: c.material, printer: printer?.name ?? '' })}</p>
+          <p class="sub">{t('calib.overhang_use')}</p>
         </div>
       {:else}
         <div class="box ok">
@@ -244,7 +261,18 @@
           {#if c.kind === 'fit' && c.result}
             <div class="box ok"><p class="big">{t('calib.fit_result', { v: clearance(c.result.xy_hole_compensation) })}</p></div>
           {/if}
-          {#if preview.length && c.kind !== 'fit'}
+          {#if c.kind === 'overhang'}
+            {#if c.result}
+              <div class="box ok">
+                <p class="big">{t('calib.overhang_result', { a: formatValue('overhang_angle', c.result.overhang_angle), b: formatValue('bridge_length', c.result.bridge_length) })}</p>
+                {#if capped}<p class="sub small">{t('calib.overhang_capped', capped)}</p>{/if}
+              </div>
+            {:else}
+              <p class="hint">{t(c.choice ? 'calib.pick_bridge' : c.picks?.bridge ? 'calib.pick_overhang' : 'calib.pick_overhang_start')}</p>
+            {/if}
+            <p class="hint small">{t('calib.overhang_warn')}</p>
+          {/if}
+          {#if preview.length && !own}
             <List header={t('calib.old_new')}>
               {#each preview as v (v.key)}
                 <Row title={t(`calib.value.${v.key}`)}>
@@ -254,7 +282,7 @@
             </List>
           {/if}
           <div class="buttons">
-            <Button size="lg" full busy={applying} disabled={!c.choice || !c.result || choosing} onclick={apply}>{t(c.kind === 'fit' ? 'calib.fit_save' : 'calib.apply')}</Button>
+            <Button size="lg" full busy={applying} disabled={!c.choice || !c.result || choosing} onclick={apply}>{t(own ? 'calib.fit_save' : 'calib.apply')}</Button>
             <Button kind="plain" full onclick={discard}>{t('calib.discard')}</Button>
           </div>
         </div>

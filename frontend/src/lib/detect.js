@@ -5,10 +5,15 @@
 // material needs support if nothing is below it within the allowed overhang (tan(angle) cells to the side) and it
 // isn't a short bridge (material on both sides within BRIDGE mm). What's left and big enough counts.
 // Brim: small contact area for the height (tall and thin, or small parts) tips over or comes loose.
+// The overhang and bridge limits are fixed unless the printer has its own for the material (calibration K3,
+// smartLimits()).
 
 const BED = 0.3; // mm above the bed that still counts as "on the bed"
-const ANGLE = 55; // overhang from vertical that prints without support (degrees)
-const BRIDGE = 20; // longest bridge without support (mm)
+export const ANGLE = 55; // overhang from vertical that prints without support (degrees)
+export const BRIDGE = 20; // longest bridge without support (mm)
+export const MAX_ANGLE = 65; // a measured limit counts at most this far (a wrong pick prints without needed supports)
+const MIN_ANGLE = 30;
+const BRIDGE_RANGE = [5, 50];
 const MIN_REGION = 4; // mm² of unsupported bottom that matter (smaller: tips of domes, details)
 const LIP = 2.5; // a ledge sticking out at most this far (mm) from what's below its lowest layer …
 const LIP_HEIGHT = 3; // … and not higher than this (mm) prints without support (roof edges, chamfers)
@@ -56,6 +61,23 @@ function solid(spans, k, z) {
   if (!s) return false;
   for (let i = 0; i < s.length; i += 2) if (s[i] <= z && z <= s[i + 1]) return true;
   return false;
+}
+
+/**
+ * The limits for analyze() from the overhang test of the printer and material (backend: GET /calibrations/limits
+ * with printer_id and material → match: {overhang_angle, bridge_length}); without one, or with nonsense, the fixed ones. The angle at most MAX_ANGLE.
+ * → { angle, bridge, measured }
+ */
+export function smartLimits(limits) {
+  const a = Number(limits?.overhang_angle);
+  const b = Number(limits?.bridge_length);
+  const okA = limits?.overhang_angle != null && Number.isFinite(a) && a > 0;
+  const okB = limits?.bridge_length != null && Number.isFinite(b) && b > 0;
+  return {
+    angle: okA ? Math.min(MAX_ANGLE, Math.max(MIN_ANGLE, a)) : ANGLE,
+    bridge: okB ? Math.min(BRIDGE_RANGE[1], Math.max(BRIDGE_RANGE[0], b)) : BRIDGE,
+    measured: okA || okB,
+  };
 }
 
 /**
@@ -426,8 +448,8 @@ const TIP = 0.25; // tan of the tipping angle below which a part counts as wobbl
  * deadline: time (performance.now()) after which no more candidates are tried; the best so far wins.
  * Returns null (keep it) or {rotation: 3×3 rows, overhang, before, steadier}.
  */
-export function bestOrientation(pos, { maxCells = 120, strict = true, deadline = Infinity } = {}) {
-  const now = analyze(pos, { maxCells });
+export function bestOrientation(pos, { maxCells = 120, strict = true, deadline = Infinity, angle = ANGLE, bridge = BRIDGE } = {}) {
+  const now = analyze(pos, { maxCells, angle, bridge });
   if (!now) return null;
   const com = centreOfMass(pos);
   let size = 0;
@@ -443,7 +465,7 @@ export function bestOrientation(pos, { maxCells = 120, strict = true, deadline =
     if (best && clock() > deadline) break;
     const r = downRotation(n);
     const turned = rotate(pos, r);
-    const res = analyze(turned, { maxCells });
+    const res = analyze(turned, { maxCells, angle, bridge });
     if (!res) continue;
     const c = [0, 1, 2].map((k) => r[3 * k] * com[0] + r[3 * k + 1] * com[1] + r[3 * k + 2] * com[2]);
     const s = score(res, steadiness(turned, c), size);
@@ -461,11 +483,11 @@ export function bestOrientation(pos, { maxCells = 120, strict = true, deadline =
  * Several objects, each on its own (list of triangle arrays). budget: ms for all together, shared out evenly
  * (an object that finishes early leaves its rest to the next). Returns one result (or null) per object.
  */
-export function orientAll(list, { budget = 1500, strict = true, maxCells = 120 } = {}) {
+export function orientAll(list, { budget = 1500, strict = true, maxCells = 120, angle = ANGLE, bridge = BRIDGE } = {}) {
   const end = clock() + budget;
   return list.map((pos, i) => {
     const left = list.length - i;
     const deadline = clock() + Math.max(0, end - clock()) / left;
-    return pos ? bestOrientation(pos, { strict, maxCells, deadline }) : null;
+    return pos ? bestOrientation(pos, { strict, maxCells, deadline, angle, bridge }) : null;
   });
 }
