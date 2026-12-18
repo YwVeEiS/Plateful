@@ -279,6 +279,18 @@ export default {
         effect: 'Schneller: weniger Fäden. Zu schnell: das Filament kann im Extruder abschaben.',
         example: 'Direktextruder meist 30 bis 40 mm/s.',
       },
+      filament_shrink: {
+        what: 'Manche Materialien schrumpfen beim Abkühlen. Dieser Wert sagt, wie groß ein Teil danach noch ist. Plateful druckt es dafür etwas größer.',
+        when: 'Bei ASA, ABS, PA und PC, wenn Maße genau stimmen müssen. Den Wert misst der Schrumpfungstest unter Kalibrieren.',
+        effect: 'Kleiner: das Teil wird etwas größer gedruckt. 100 % heißt: kein Ausgleich.',
+        example: 'ABS oft 99,3 bis 99,6 %, PLA 100 %.',
+      },
+      filament_shrinkage_compensation_z: {
+        what: 'Wie der Schrumpfausgleich XY, aber für die Höhe des Teils.',
+        when: 'Nur wenn auch die Höhe genau stimmen muss. Der Schrumpfungstest misst sie mit.',
+        effect: 'Kleiner: das Teil wird etwas höher gedruckt. 100 % heißt: kein Ausgleich.',
+        example: 'Meist 100 %, bei ABS manchmal 99,5 %.',
+      },
       // Sonstiges
       enable_prime_tower: {
         what: 'Ein kleiner Turm neben dem Modell. Bei jedem Farbwechsel druckt der Drucker dort zuerst etwas, bis die neue Farbe sauber kommt.',

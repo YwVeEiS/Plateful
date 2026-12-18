@@ -378,7 +378,7 @@ def clean_advanced(values: dict | None) -> dict:
 def orca_value(f: dict, v) -> str:
     if f["type"] == "bool":
         return "1" if v else "0"
-    if f["type"] == "percent":
+    if f["type"] == "percent" or f.get("pct"):  # pct: a float Orca keeps as a percentage ("99.5%")
         return f"{v}%"
     return str(v)
 

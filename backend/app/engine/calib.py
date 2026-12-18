@@ -23,6 +23,9 @@ profiles, like the test models in samples.py; a test is hidden when its model is
   10 … 50 mm (10 mm steps), printed without supports. The user taps the last clean overhang and the longest clean
   bridge. Result: the printer's limits per printer and material (calibration.py), used by the smart settings
   (lib/detect.js) instead of the fixed 55° and 20 mm. No profile value; at most OVERHANG_MAX is kept.
+- shrink (K2): a cross made here (100 × 100 mm, 10 mm high), the user measures X, Y and Z with a caliper and types
+  the values in. Result: `filament_shrink` (XY) and `filament_shrinkage_compensation_z` in %, Orca's meaning
+  (98 % if 100 mm come out as 98 mm), taking the profile's current value into account.
 
 The process overrides are the ones of Orca's GUI calibration (Plater.cpp, OrcaSlicer 2.3.1), the G-code
 commands the ones of its GCodeWriter. Orca's CLI has no calibration mode, so Plateful does it here.
@@ -39,12 +42,15 @@ from pathlib import Path
 from .. import config
 from . import gcode, scene, sinking
 
-KINDS = ("flow", "pa", "temp", "retract", "retract_speed", "mvs", "overhang", "fit")
+KINDS = ("flow", "pa", "temp", "retract", "retract_speed", "mvs", "overhang", "fit", "shrink")
 # recommended order (Orca, Ellis): temperature, flow, pressure advance, then retraction, then max volumetric speed;
-# then overhangs and bridges (they depend on cooling and flow), fit last (it measures the result of all the others)
-ORDER = ("temp", "flow", "pa", "retract", "retract_speed", "mvs", "overhang", "fit")
+# then overhangs and bridges (they depend on cooling and flow), fit and shrink last (they measure the result of all
+# the others)
+ORDER = ("temp", "flow", "pa", "retract", "retract_speed", "mvs", "overhang", "fit", "shrink")
 # offered, but not part of the "next test" path
 OPTIONAL = ("retract_speed",)
+# evaluated by typing in measured values (caliper) instead of tapping a field or band
+MEASURED = ("shrink",)
 # tests with one value per height (a tower to tap); flow is a plate of fields
 TOWERS = ("pa", "temp", "retract", "retract_speed", "mvs")
 
@@ -68,6 +74,13 @@ BRIDGE_LENGTHS = (10, 20, 30, 40, 50)       # mm
 BRIDGE_PILLAR = (4.0, 6.0, 6.0)             # pillar: width, height, depth; the deck is the top BRIDGE_DECK mm
 BRIDGE_DECK = 1.2
 OVERHANG_GAP = 3.0                          # between fins and between bridges
+# the measuring cross for shrinkage: arms of SHRINK_ARM width, SHRINK_SIZE long in x and y, SHRINK_HEIGHT high;
+# a notch in the end of the +X arm marks X
+SHRINK_SIZE = 100.0
+SHRINK_ARM = 10.0
+SHRINK_HEIGHT = 10.0
+SHRINK_LIMIT = 3.0             # % a measured value may differ from the nominal one (typing errors)
+SHRINK_RANGE = (90.0, 110.0)   # % the profile value may end up at
 
 # nozzle temperature span per material (hot → cold), 5 °C per block
 TEMP_RANGES = {"PLA": (230, 190), "PETG": (260, 230), "ABS": (270, 240), "ASA": (270, 240), "TPU": (240, 210)}
@@ -102,7 +115,7 @@ MVS_SEGMENTS = 120
 # rough time and filament per test on a 0.4 mm nozzle (shown before slicing; the slice says exactly)
 ESTIMATE = {"flow": (30, 15), "pa": (20, 12), "temp": (55, 17),  # measured on U1/P1S (default range)
             "retract": (12, 1), "retract_speed": (8, 1), "mvs": (15, 7),  # K1: U1/P1S slices, PLA
-            "fit": (15, 3),  # K2: U1/P1S slices, PLA
+            "fit": (15, 3), "shrink": (20, 10),  # K2: U1/P1S slices, PLA
             "overhang": (30, 8)}  # K3: U1/P1S slices, PLA (24 and 32 min)
 
 FLAVORS = ("klipper", "bambu", "marlin", "prusa", "reprap")
@@ -132,7 +145,7 @@ def model_path(kind: str, fine: bool = False) -> Path:
 
 
 def available(kind: str) -> bool:
-    if kind in ("mvs", "overhang"):
+    if kind in ("mvs", "overhang", "shrink"):
         return True  # made here
     return model_path(kind).is_file()
 
@@ -194,7 +207,7 @@ def default_params(kind: str, material: str, bowden: bool = False, ctx: dict | N
     ctx = ctx or {}
     if kind == "flow":
         return {"fine": False}
-    if kind in ("fit", "overhang"):
+    if kind in ("fit", "overhang", "shrink"):
         return {}  # nothing to adjust
     if kind == "pa":
         start, end, step = PA_DEFAULTS[bool(bowden)]
@@ -234,7 +247,7 @@ def clean_params(kind: str, raw: dict | None, material: str, bowden: bool = Fals
     try:
         if kind == "flow":
             p["fine"] = bool(raw.get("fine", p["fine"]))
-        elif kind in ("fit", "overhang"):
+        elif kind in ("fit", "overhang", "shrink"):
             pass
         elif kind == "pa":
             _range(p, raw, 4)
@@ -305,7 +318,17 @@ def prepare(kind: str, p: dict, machine: dict, fil: dict) -> dict:
     elif kind == "mvs":
         p["lh"], p["lw"] = mvs_layer(machine)
         p["flow"] = round(_num(fil.get("filament_flow_ratio"), 1.0) or 1.0, 4)
+    elif kind == "shrink":
+        # the values the test prints with: the result builds on them
+        p["xy"] = shrink_value(fil.get("filament_shrink"))
+        p["z"] = shrink_value(fil.get("filament_shrinkage_compensation_z"))
     return p
+
+
+def shrink_value(raw) -> float:
+    """Profile value "99.5%" → 99.5; missing or "nil" → 100 (no compensation)."""
+    v = _num(raw, 100.0)
+    return round(v, 2) if SHRINK_RANGE[0] / 2 < v <= SHRINK_RANGE[1] * 2 else 100.0
 
 
 def context(machine: dict) -> dict:
@@ -601,6 +624,28 @@ def bridge_profile(length: float) -> list[tuple[float, float]]:
             (2 * w + length, h), (0.0, h)]
 
 
+def shrink_outline(size: float = SHRINK_SIZE, arm: float = SHRINK_ARM) -> list[tuple[float, float]]:
+    """The cross around (0, 0), counter-clockwise, with a V notch in the end of the +X arm. Star-shaped around the
+    centre, so a fan from it triangulates it."""
+    a, h = size / 2, arm / 2
+    n = min(1.5, h / 3)
+    return [(a, -h), (a, -n), (a - n, 0.0), (a, n), (a, h), (h, h), (h, a), (-h, a), (-h, h), (-a, h), (-a, -h),
+            (-h, -h), (-h, -a), (h, -a), (h, -h)]
+
+
+def prism_mesh(outline: list[tuple[float, float]], height: float) -> str:
+    """Closed prism of a star-shaped outline (counter-clockwise around (0, 0)), from z 0 to height."""
+    n = len(outline)
+    verts = [(x, y, 0.0) for x, y in outline] + [(x, y, height) for x, y in outline]
+    verts += [(0.0, 0.0, 0.0), (0.0, 0.0, height)]
+    cb, ct = 2 * n, 2 * n + 1
+    tris = []
+    for i in range(n):
+        j = (i + 1) % n
+        tris += [(i, j, n + j), (i, n + j, n + i), (cb, j, i), (ct, n + i, n + j)]
+    return _mesh_xml(verts, tris)
+
+
 def _mesh_xml(verts, tris) -> str:
     vx = "".join(f'<vertex x="{x:.4f}" y="{y:.4f}" z="{z:.4f}"/>' for x, y, z in verts)
     tx = "".join(f'<triangle v1="{a}" v2="{b}" v3="{c}"/>' for a, b, c in tris)
@@ -656,6 +701,14 @@ def build_overhang(dst: Path, center: tuple[float, float]) -> dict:
         items.append(f'<item objectid="{i + 1}" transform="1 0 0 0 1 0 0 0 1 {ox:.4f} {oy:.4f} 0"/>')
     _write(dst, _model_xml("".join(res), "".join(items)))
     return {"fins": fins, "bridges": bridges, "size": [round(width, 2), round(depth, 2)], "max_angle": OVERHANG_MAX}
+def build_shrink(dst: Path, center: tuple[float, float]) -> dict:
+    """The measuring cross, centred. → layout: the nominal sizes to measure."""
+    mesh = prism_mesh(shrink_outline(), SHRINK_HEIGHT)
+    tf = f"1 0 0 0 1 0 0 0 1 {center[0]:.4f} {center[1]:.4f} 0"
+    model = _model_xml(f'<object id="1" name="Shrinkage cross" type="model">{mesh}</object>',
+                       f'<item objectid="1" transform="{tf}"/>')
+    _write(dst, model)
+    return {"measure": {"x": SHRINK_SIZE, "y": SHRINK_SIZE, "z": SHRINK_HEIGHT}, "arm": SHRINK_ARM}
 
 
 def build(kind: str, dst: Path, machine: dict, p: dict) -> dict:
@@ -664,6 +717,8 @@ def build(kind: str, dst: Path, machine: dict, p: dict) -> dict:
         return build_overhang(dst, center)
     if kind == "fit":
         return build_fit(dst, center)
+    if kind == "shrink":
+        return build_shrink(dst, center)
     if kind == "flow":
         return build_flow(dst, center, p.get("fine", False), _num(machine.get("nozzle_diameter"), 0.4))
     if kind == "pa":
@@ -719,6 +774,10 @@ MVS_PROCESS = {
 OVERHANG_PROCESS = {"enable_support": 0, "brim_type": "outer_only", "brim_width": 3, "brim_object_gap": 0}
 # the fit test measures holes as they come out: no compensation of the profile (a model gets its own value)
 FIT_PROCESS = {"xy_hole_compensation": 0, "xy_contour_compensation": 0, "brim_type": "no_brim"}
+# the fit test measures holes as they come out: no compensation of the profile (a model gets its own value)
+FIT_PROCESS = {"xy_hole_compensation": 0, "xy_contour_compensation": 0, "brim_type": "no_brim"}
+# the cross: nothing that changes its outline (a brim would be in the way of the caliper)
+SHRINK_PROCESS = {"xy_hole_compensation": 0, "xy_contour_compensation": 0, "brim_type": "no_brim"}
 TEMP_PROCESS = {
     "brim_type": "outer_only", "brim_width": 5, "brim_object_gap": 0, "alternate_extra_wall": 0,
     "seam_slope_type": "none",
@@ -791,8 +850,8 @@ def apply(calib: dict, inp: Path, process: dict, fils: list[dict], machine: dict
     elif kind == "overhang":
         for k, v in OVERHANG_PROCESS.items():
             _set(process, k, v)
-    elif kind == "fit":
-        for k, v in FIT_PROCESS.items():
+    elif kind in ("fit", "shrink"):
+        for k, v in (FIT_PROCESS if kind == "fit" else SHRINK_PROCESS).items():
             _set(process, k, v)
     elif kind == "temp":
         for k, v in TEMP_PROCESS.items():
@@ -1027,6 +1086,8 @@ def result(kind: str, layout: dict, choice: int, base: dict) -> dict:
             raise CalibError("choice_invalid")
         v = round(float(h["clearance"]), 2)
         return {"value": v, "values": {"xy_hole_compensation": v}}
+    if kind in MEASURED:
+        raise CalibError("choice_invalid")
     b = next((x for x in layout.get("bands") or [] if x["n"] == choice), None)
     if not b:
         raise CalibError("choice_invalid")
@@ -1046,3 +1107,35 @@ def result(kind: str, layout: dict, choice: int, base: dict) -> dict:
     t = int(b["value"])
     return {"value": t, "values": {"nozzle_temperature": t, "nozzle_temperature_initial_layer": t + 5}}
 
+
+def measured(layout: dict, p: dict, m: dict) -> dict:
+    """shrink: measured sizes {"x", "y", "z" (optional)} in mm → {"value": XY %, "values": {Orca key: %}}.
+    A value more than SHRINK_LIMIT % off the nominal size is taken for a typing error. The test printed with the
+    profile's values p["xy"], p["z"]; Orca scales by 100 / value, so the new value is old × measured / nominal."""
+    nominal = layout.get("measure") or {}
+    if not nominal:
+        raise CalibError("choice_invalid")
+    ratio = {}
+    for k in ("x", "y", "z"):
+        v = m.get(k)
+        if v is None or v == "":
+            if k == "z":
+                continue
+            raise CalibError("measure_missing")
+        try:
+            v = float(v)
+        except (TypeError, ValueError):
+            raise CalibError("measure_missing") from None
+        r = v / float(nominal[k])
+        if not (1 - SHRINK_LIMIT / 100 <= r <= 1 + SHRINK_LIMIT / 100):
+            raise CalibError(f"measure_range_{k}")
+        ratio[k] = r
+    out = {}
+    xy = float(p.get("xy") or 100) * (ratio["x"] + ratio["y"]) / 2
+    out["filament_shrink"] = round(xy, 1)
+    if "z" in ratio:
+        out["filament_shrinkage_compensation_z"] = round(float(p.get("z") or 100) * ratio["z"], 1)
+    for v in out.values():
+        if not SHRINK_RANGE[0] <= v <= SHRINK_RANGE[1]:
+            raise CalibError("measure_range")
+    return {"value": out["filament_shrink"], "values": out}

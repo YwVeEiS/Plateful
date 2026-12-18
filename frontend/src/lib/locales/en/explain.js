@@ -279,6 +279,18 @@ export default {
         effect: 'Faster: fewer strings. Too fast: the extruder may grind the filament.',
         example: 'Direct drive usually 30 to 40 mm/s.',
       },
+      filament_shrink: {
+        what: 'Some materials shrink as they cool down. This value says how big a part still is afterwards. Plateful prints it a bit bigger to make up for it.',
+        when: 'For ASA, ABS, PA and PC when sizes must be exact. The shrinkage test under Calibrate measures the value.',
+        effect: 'Lower: the part is printed a bit bigger. 100 % means no compensation.',
+        example: 'ABS often 99.3 to 99.6 %, PLA 100 %.',
+      },
+      filament_shrinkage_compensation_z: {
+        what: 'Like shrinkage compensation XY, but for the height of the part.',
+        when: 'Only when the height must be exact too. The shrinkage test measures it as well.',
+        effect: 'Lower: the part is printed a bit taller. 100 % means no compensation.',
+        example: 'Usually 100 %, for ABS sometimes 99.5 %.',
+      },
       // Other
       enable_prime_tower: {
         what: 'A small tower next to the model. At every color change the printer first prints a bit there until the new color comes out clean.',

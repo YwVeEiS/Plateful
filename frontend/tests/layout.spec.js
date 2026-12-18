@@ -45,6 +45,7 @@ const PAGES = [
   '/more/calibrate/4',
   '/more/calibrate/5',
   '/more/calibrate/6',
+  '/more/calibrate/7',
   '/more/calibrate/8',
   '/more/calibrate/10',
   '/more/calibrate/11',

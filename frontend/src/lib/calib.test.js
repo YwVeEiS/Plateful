@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatValue, percent, bandValue, bandHeight, flowView, towerBands, changes, nextTest, RANGE_INPUT, clearance, fitView, overhangView, flowCaliDefault } from './calib.js';
+import { formatValue, percent, bandValue, bandHeight, flowView, towerBands, changes, nextTest, RANGE_INPUT, clearance, fitView, overhangView, flowCaliDefault, measureBody } from './calib.js';
 
 test('values as the user reads them', () => {
   assert.equal(formatValue('filament_flow_ratio', 0.98), '0.98');
@@ -58,7 +58,9 @@ test('retraction and max volumetric speed (K1)', () => {
   assert.equal(nextTest(tests, 'retract_speed'), 'mvs');
 });
 
-test('fit (K2)', () => {
+test('fit and shrinkage (K2)', () => {
+  assert.equal(formatValue('filament_shrink', 99.5), '99.5 %');
+  assert.equal(formatValue('filament_shrinkage_compensation_z', 100), '100 %');
   assert.equal(formatValue('xy_hole_compensation', 0.05), '0.05 mm');
   assert.equal(clearance(0), '0 mm');
   assert.equal(clearance(0.2), '0.2 mm');
@@ -70,9 +72,12 @@ test('fit (K2)', () => {
   assert.equal(v.holes[0].points.split(' ')[0], '11,6.9'); // a corner to the right (r = 6 / √3)
   assert.ok(v.holes[1].r > v.holes[0].r);
   assert.deepEqual(fitView(null).holes, []);
-  const tests = ['mvs', 'fit'].map((kind) => ({ kind, available: true }));
+  assert.deepEqual(measureBody({ x: '99,4', y: 100, z: '' }), { x: 99.4, y: 100, z: null });
+  assert.ok(Number.isNaN(measureBody({ x: 'abc' }).x));
+  const tests = ['mvs', 'fit', 'shrink'].map((kind) => ({ kind, available: true }));
+  assert.equal(nextTest(tests, 'fit'), 'shrink');
+  assert.equal(nextTest(tests, 'shrink'), null);
   assert.equal(nextTest(tests, 'mvs'), 'fit');
-  assert.equal(nextTest(tests, 'fit'), null);
 });
 
 test('overhang test (K3): values and drawings', () => {

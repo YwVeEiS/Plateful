@@ -98,13 +98,14 @@ const profile = (id, kind) => ({
 // guided calibration (feature 3): 1 = flow test to evaluate (field picked), 2 = PA tower with many bands,
 // 3 = applied, 4 = sliced (layer preview and print button), 5 = max volumetric speed with a band picked (K1),
 // 6 = fit test with a hole picked, 8 = fit saved (K2), 10 = overhang test with fin and bridge picked (70°, kept
-// as 65°), 11 = overhang test with only a fin, 12 = limits saved (K3)
+// as 65°), 11 = overhang test with only a fin, 12 = limits saved (K3), 7 = shrinkage measured (K2)
 const flowFields = Array.from({ length: 9 }, (_, i) => ({
   n: i + 1, id: i + 1, name: `${LONG}_${i}`, offset: (i - 4) * 0.01,
   box: [40 + (i % 3) * 35, 160 - Math.floor(i / 3) * 35, 70 + (i % 3) * 35, 190 - Math.floor(i / 3) * 35],
 }));
 const calibValues = { filament_flow_ratio: 0.98, pressure_advance: 0.04, enable_pressure_advance: true, nozzle_temperature: 215, nozzle_temperature_initial_layer: 220,
-  filament_retraction_length: 0.8, filament_retraction_speed: 30, filament_max_volumetric_speed: 21 };
+  filament_retraction_length: 0.8, filament_retraction_speed: 30, filament_max_volumetric_speed: 21,
+  filament_shrink: 100, filament_shrinkage_compensation_z: 100 };
 const calibration = (id, kind, status, extra = {}) => ({
   id, printer_id: 1, tool: 0, kind, material: 'PLA', params: {}, flavor: 'klipper', experimental: false,
   layout: kind === 'flow' ? { fields: flowFields, bed_box: [40, 55, 140, 190] }
@@ -113,6 +114,7 @@ const calibration = (id, kind, status, extra = {}) => ({
     : kind === 'overhang' ? { max_angle: 65, size: [157.42, 42],
       fins: [30, 35, 40, 45, 50, 55, 60, 65, 70].map((a, i) => ({ n: i + 1, angle: a, base: 5, height: 8, box: [0, 0, 1, 1] })),
       bridges: [10, 20, 30, 40, 50].map((l, i) => ({ n: i + 1, length: l, pillar: 4, height: 6, deck: 1.2, box: [0, 0, 1, 1] })) }
+    : kind === 'shrink' ? { measure: { x: 100, y: 100, z: 10 }, arm: 10 }
     : { bands: Array.from({ length: 41 }, (_, i) => ({ n: i + 1, z0: i, z1: i + 1, value: Math.round(i * 0.002 * 1000) / 1000 })), height: 41, size: [70, 70] },
   base: { ref: 'sys:Generic PLA', name: LONG, own: false, values: calibValues },
   file_id: 9, slice_id: id === 4 ? 77 : null, job_id: null, status, choice: null, value: null, profile_id: null,
@@ -228,7 +230,8 @@ const answers = {
     tool: { index: 0, label: 'T1', type: 'PLA', color: '#FF3B30', empty: false },
     material: 'PLA', profile: { name: LONG, own: false }, values: calibValues,
     tests: [calibTests('temp', 55, 17), calibTests('flow', 30, 15), calibTests('pa', 20, 12), calibTests('retract', 12, 1),
-      calibTests('retract_speed', 8, 1), calibTests('mvs', 15, 7), calibTests('overhang', 30, 8), calibTests('fit', 15, 3)], latest: {},
+      calibTests('retract_speed', 8, 1), calibTests('mvs', 15, 7), calibTests('overhang', 30, 8), calibTests('fit', 15, 3),
+      { ...calibTests('shrink', 20, 10), measured: true }], latest: {},
     overhang_limits: { printer_id: 1, material: 'PLA', overhang_angle: 55, bridge_length: 40, calibration_id: 12, updated_at: now },
     fit: { printer_id: 1, material: 'PLA', clearance: 0.2, calibration_id: 8, updated_at: now },
   },
@@ -242,6 +245,8 @@ const answers = {
   '/calibrations/4': calibration(4, 'temp', 'sliced'),
   '/calibrations/5': calibration(5, 'mvs', 'printed', { choice: 30, result: { filament_max_volumetric_speed: 21.5 } }),
   '/calibrations/6': calibration(6, 'fit', 'printed', { choice: 4, result: { xy_hole_compensation: 0.2 } }),
+  '/calibrations/7': calibration(7, 'shrink', 'printed', { choice: 1, measured: { x: 99.4, y: 99.6, z: 9.9 },
+    result: { filament_shrink: 99.5, filament_shrinkage_compensation_z: 99 } }),
   '/calibrations/8': calibration(8, 'fit', 'applied', { choice: 4, result: { xy_hole_compensation: 0.2 },
     applied: { name: null, created: true, old: { xy_hole_compensation: null }, new: { xy_hole_compensation: 0.2 } } }),
   '/calibrations/10': calibration(10, 'overhang', 'printed', { choice: 9, picks: { fin: 9, bridge: 4 },

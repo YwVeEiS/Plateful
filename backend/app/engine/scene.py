@@ -426,6 +426,33 @@ def edit_project(src: Path, dst: Path, edit: list[dict]) -> None:
                 zout.writestr(info, data)
 
 
+def scale_project(src: Path, dst: Path, sx: float, sz: float) -> None:
+    """Shrinkage compensation: every build item scaled in world x and y by sx and in z by sz, around its own position
+    in x/y and from the bed up in z (3MF transforms are row vectors: the columns are world x, y, z)."""
+    with zipfile.ZipFile(src) as zin:
+        text = zin.read(_MODEL).decode("utf-8")
+        build = _BUILD.search(text)
+        if not build:
+            raise EditError("edit_invalid")
+
+        def one(m: re.Match) -> str:
+            it = m.group(0)
+            t = _transform(it)
+            for i in (0, 1, 3, 4, 6, 7):
+                t[i] *= sx
+            for i in (2, 5, 8):
+                t[i] *= sz
+            t[11] *= sz
+            it = re.sub(r'\s+transform="[^"]*"', "", it)
+            return re.sub(r"(<item\b)", rf'\1 transform="{_fmt(t)}"', it, count=1)
+
+        items = _ITEM.sub(one, build.group(2))
+        text = text[:build.start(2)] + items + text[build.end(2):]
+        with zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as zout:
+            for info in zin.infolist():
+                zout.writestr(info, text.encode("utf-8") if info.filename == _MODEL else zin.read(info.filename))
+
+
 def _one_plate(xml: str) -> str:
     """Only one plate without fixed object assignment (then everything is on plate 1), without assembly view."""
     plates = list(re.finditer(r"<plate>.*?</plate>", xml, re.S))
