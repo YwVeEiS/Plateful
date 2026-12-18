@@ -112,7 +112,7 @@ class PrusaLinkAdapter(Adapter):
             busy = self.state["status"] in ("printing", "paused", "preparing")
             try:
                 await asyncio.wait_for(self._wake.wait(), 2 if busy else (5 if self._fails < 3 else 15))
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 pass
             self._wake.clear()
 

@@ -107,6 +107,7 @@ def test_dns_servers_file(tmp_path):
 def test_crash_on_another_plate_slices_the_wanted_one_alone(tmp_path, monkeypatch):
     """Orca crashes on a plate that isn't wanted (seen with a Bambu Studio 2.4 project): try the wanted plate alone."""
     import asyncio
+
     from app.engine import slicer
 
     calls = []
@@ -140,6 +141,7 @@ def test_crash_on_another_plate_slices_the_wanted_one_alone(tmp_path, monkeypatc
 def test_bambu_print_file_names_the_printer_model(tmp_path):
     """Orca's CLI leaves printer_model_id empty, the X1C then warns "not sliced for this printer"."""
     import zipfile
+
     from app.engine import slicer
     def result(model):
         src = tmp_path / f"{model}.gcode.3mf"
@@ -156,6 +158,7 @@ def test_bambu_print_file_names_the_printer_model(tmp_path):
 def test_bambu_print_file_holds_only_the_wanted_plate(tmp_path):
     """Orca slices all plates; the printer would start the first G-code in the file, so only the wanted one."""
     import zipfile
+
     from app.engine import gcode, slicer
     src = tmp_path / "result.gcode.3mf"
     with zipfile.ZipFile(src, "w") as z:

@@ -59,7 +59,7 @@ class Feed:
         async with self._cond:
             try:
                 await asyncio.wait_for(self._cond.wait_for(lambda: self.seq > after_seq or self.error), timeout)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 raise CameraError("camera_timeout") from None
         if self.seq > after_seq and self.frame:
             return self.frame

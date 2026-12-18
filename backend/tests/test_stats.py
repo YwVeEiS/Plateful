@@ -171,7 +171,7 @@ def _seed_many(n: int = 400):
         files = [conn.execute("INSERT INTO files(user_id, name, ext, size, sha256, deleted_at) VALUES (1, ?, '.3mf', 1, 'x', ?)",
                               (f"m{i}.3mf", "2026-01-01" if i % 4 == 0 else None)).lastrowid for i in range(12)]
         slices = []
-        for i in range(40):
+        for _i in range(40):
             k = rnd.randint(1, 3)
             res = {"seconds": rnd.randint(600, 30000), "grams": [round(rnd.uniform(0, 120), 2) for _ in range(k)],
                    "filament_types": [rnd.choice(["PLA", "petg", "ASA"]) for _ in range(k)],
@@ -180,7 +180,7 @@ def _seed_many(n: int = 400):
                                         "VALUES (?, 1, ?, 'm', 'done', ?)",
                                         (rnd.choice(files), printers[0], json.dumps(res))).lastrowid, res))
         (config.DATA_DIR / "history").mkdir(parents=True, exist_ok=True)
-        for i in range(n):
+        for _i in range(n):
             sid, res = rnd.choice(slices)
             status = rnd.choices(["done", "failed", "cancelled"], [8, 1, 1])[0]
             day = rnd.randint(0, 700)

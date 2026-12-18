@@ -20,8 +20,8 @@ from ..engine.catalog import BAMBU_MODEL_CODES
 from . import anycubic, mdns, moonraker, prusalink
 
 SSDP_PORT = 2021
-MSEARCH = ("M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1990\r\nMAN: \"ssdp:discover\"\r\n"
-           "MX: 3\r\nST: urn:bambulab-com:device:3dprinter:1\r\n\r\n").encode()
+MSEARCH = (b"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1990\r\nMAN: \"ssdp:discover\"\r\n"
+           b"MX: 3\r\nST: urn:bambulab-com:device:3dprinter:1\r\n\r\n")
 
 
 def local_ip() -> str | None:
@@ -81,7 +81,7 @@ async def bambu_ssdp(seconds: float = 6) -> list[dict]:
         while time.time() < end:
             try:
                 data, (addr, _) = s.recvfrom(4096)
-            except (socket.timeout, OSError):
+            except (TimeoutError, OSError):
                 continue
             hit = _parse_ssdp(data, addr)
             if hit and hit["serial"]:
@@ -104,7 +104,7 @@ async def _scan(port: int, probe) -> list[dict]:
             try:
                 _, w = await asyncio.wait_for(asyncio.open_connection(host, port), timeout=0.6)
                 w.close()
-            except (OSError, asyncio.TimeoutError):
+            except (TimeoutError, OSError):
                 return None
         return await probe(host, port)
 

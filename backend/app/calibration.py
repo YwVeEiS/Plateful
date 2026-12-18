@@ -22,10 +22,10 @@ import json
 import logging
 import shutil
 import sqlite3
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from typing import Literal
 
 from . import config, db, printing, push, tuning  # printing first: its job listener runs before ours
 from .auth import current_user

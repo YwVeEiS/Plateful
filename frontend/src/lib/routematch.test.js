@@ -70,7 +70,11 @@ test('Seitenregister: Wunschkonten bekommen nur ausgewählte Seiten', async () =
   // routes.js loads the pages through lib/lazy.svelte.js (Svelte runes), so read the paths as text
   const { readFileSync } = await import('node:fs');
   const src = readFileSync(new URL('../pages/routes.js', import.meta.url), 'utf8');
-  const open = [...src.matchAll(/\{ path: '([^']+)'[^\n]*requester: true/g)].map((m) => m[1]).sort();
+  // one route per match: from its path up to the next path, on one line or spread over several
+  const open = [...src.matchAll(/path: '([^']+)'((?:(?!path: ')[\s\S])*)/g)]
+    .filter((m) => /requester: true/.test(m[2]))
+    .map((m) => m[1])
+    .sort();
   assert.deepEqual(open, ['/library', '/more', '/more/about', '/more/account', '/more/accounts', '/more/appearance',
     '/more/hints', '/more/notifications', '/print', '/search', '/wishes']);
 });

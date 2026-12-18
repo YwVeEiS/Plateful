@@ -9,7 +9,6 @@ from app import auth, db, live, wishes
 
 from .test_family import _job, _requester, _upload
 
-
 # --- Hub: slow clients don't hold up the others -------------------------------------------------------
 
 class _Client:

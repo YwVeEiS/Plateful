@@ -43,6 +43,7 @@ def main() -> None:
     android_dns.install_from_env()
 
     import uvicorn
+
     from app.main import app
 
     uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning", ws="websockets-sansio")

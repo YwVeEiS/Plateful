@@ -142,6 +142,7 @@ def test_prepare_keeps_default_support_filament(models, tmp_path):
     """Bambu Studio's `*_filament = 0` ("default"): walls and infill need ≥ 1 in Orca, the supports keep 0.
     Support in filament 1 meant a filament change and a purge on every layer (31 h instead of 3.5 h)."""
     import json
+
     from app.engine import files3d
     src = tmp_path / "bambu.3mf"
     with zipfile.ZipFile(models / "3DBenchy.3mf") as z:

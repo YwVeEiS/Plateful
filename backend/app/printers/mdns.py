@@ -153,7 +153,7 @@ def query(seconds: float = 2.5) -> list[dict]:
                 sent += 1
             try:
                 data, _ = s.recvfrom(9000)
-            except (socket.timeout, OSError):
+            except (TimeoutError, OSError):
                 continue
             try:
                 parts.append(parse_response(data))

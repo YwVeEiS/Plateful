@@ -12,7 +12,6 @@ import asyncio
 import ftplib
 import hashlib
 import json
-from urllib.parse import quote
 import logging
 import re
 import ssl
@@ -20,6 +19,7 @@ import threading
 import time
 import zipfile
 from pathlib import Path
+from urllib.parse import quote
 
 import paho.mqtt.client as mqtt
 
@@ -169,7 +169,7 @@ class BambuAdapter(Adapter):
         while True:
             try:
                 await asyncio.wait_for(self._dirty.wait(), timeout=30)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 pass
             self._dirty.clear()
             if self.connected and time.time() - self._last_push > PUSHALL_EVERY:

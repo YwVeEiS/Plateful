@@ -70,7 +70,7 @@ def required_hrc(f: dict) -> int:
 def abrasive(filaments: list[dict], machine: dict, ntype: str | None) -> list[int]:
     """Indexes of filaments that need a harder nozzle than the printer has."""
     hrc = machine_hrc(machine, ntype)
-    return [i for i, f in enumerate(filaments) if (need := required_hrc(f or {})) > max(hrc, _NORMAL)]
+    return [i for i, f in enumerate(filaments) if required_hrc(f or {}) > max(hrc, _NORMAL)]
 
 
 def _flat(lib, m: dict) -> dict:

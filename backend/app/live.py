@@ -101,7 +101,7 @@ async def live(ws: WebSocket):
                 msg = await asyncio.wait_for(ws.receive_text(), timeout=HEARTBEAT)
                 if msg == "ping":
                     await ws.send_text("pong")
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 await ws.send_json({"type": "heartbeat"})
     except WebSocketDisconnect:
         pass

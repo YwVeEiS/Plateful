@@ -71,7 +71,7 @@ test('every topic and Klipper key has texts in de and en, and matches the backen
     for (const k of TOPICS) assert.ok(d.report.topic[k]?.s1, `topic ${k}`);
     for (const k of KLIPPER) assert.ok(d.report.klipper[k]?.text && d.report.klipper[k]?.s1, `klipper ${k}`);
   }
-  for (const k of KLIPPER) assert.ok(backend.includes(`("${k}"`), `backend knows ${k}`);
+  for (const k of KLIPPER) assert.ok(new RegExp(`\\(\\s*"${k}"`).test(backend), `backend knows ${k}`);
   for (const k of TOPICS) assert.ok(backend.includes(`"${k}"`), `backend topic ${k}`);
   assert.deepEqual(Object.keys(de.report).sort(), Object.keys(en.report).sort());
 });

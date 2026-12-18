@@ -59,7 +59,7 @@ PRUSA = ";LAYER_CHANGE\r\n;Z:0.2\r\nG1 X1 E1\r\n;LAYER_CHANGE\r\n;Z:1.2\r\nG1 X2
 
 
 def _cmds(text: str) -> list[str]:
-    return [l.split(" ;")[0] for l in text.splitlines() if "Plateful calibration" in l]
+    return [ln.split(" ;")[0] for ln in text.splitlines() if "Plateful calibration" in ln]
 
 
 def test_pa_commands_per_flavor():
@@ -520,7 +520,7 @@ G1 E1.234 F1800
 
 
 def _moves(text: str) -> list[str]:
-    return [l for l in text.splitlines() if re.match(r"G1 E-?[\d.]+( F\d+)?$", l)]
+    return [ln for ln in text.splitlines() if re.match(r"G1 E-?[\d.]+( F\d+)?$", ln)]
 
 
 def test_retraction_length_per_height():
@@ -532,7 +532,7 @@ def test_retraction_length_per_height():
                             "G1 E-0.1 F1800", "G1 E0.1 F1800", "G1 E-0.3 F1800", "G1 E0.3",
                             "G1 E-2 F1800", "G1 E-0.8 F1800"]
     assert "G1 E-0.8 F1800 ; start G-code" in text and "1.234" not in text
-    assert [l for l in text.splitlines() if "Plateful calibration" in l] == [
+    assert [ln for ln in text.splitlines() if "Plateful calibration" in ln] == [
         "; Plateful calibration: retraction length 0.0 mm", "; Plateful calibration: retraction length 0.1 mm",
         "; Plateful calibration: retraction length 0.3 mm", "; Plateful calibration: retraction length 2.0 mm"]
     assert n == 4

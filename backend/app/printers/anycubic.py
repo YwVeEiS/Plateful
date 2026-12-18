@@ -361,7 +361,7 @@ class AnycubicAdapter(Adapter):
                 next_poll = now + POLL_EVERY
             try:
                 topic, payload = await asyncio.wait_for(self._inbox.get(), 1.0)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 topic = None
             if topic == "__disconnect__":
                 raise ConnectionError("broker connection lost")
@@ -593,7 +593,7 @@ class AnycubicAdapter(Adapter):
         try:
             self.publish("video", "startCapture", None)
             await asyncio.wait_for(self._video_wait, 5)
-        except (asyncio.TimeoutError, PrinterError):
+        except (TimeoutError, PrinterError):
             pass
         finally:
             self._video_wait = None
@@ -708,7 +708,7 @@ class AnycubicAdapter(Adapter):
             try:
                 self.publish("print", "start", data)
                 answer = await asyncio.wait_for(self._start_wait, START_TIMEOUT)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 answer = None
             finally:
                 self._start_wait = None

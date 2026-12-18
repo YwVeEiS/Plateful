@@ -17,7 +17,7 @@ import logging
 import re
 import shutil
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -247,7 +247,7 @@ def _ts(text: str | None) -> float | None:
     if not text:
         return None
     try:
-        return datetime.strptime(text[:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc).timestamp()
+        return datetime.strptime(text[:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=UTC).timestamp()
     except ValueError:
         return None
 
@@ -368,7 +368,7 @@ async def archive(printer_id: int, it: dict, job: dict | None) -> int:
             await _prepare(printer_id, name)
             cached.replace(tmp)
         seconds = await _probe_seconds(tmp)
-        recorded = iso(datetime.fromtimestamp(it["modified"], timezone.utc)) if it.get("modified") else None
+        recorded = iso(datetime.fromtimestamp(it["modified"], UTC)) if it.get("modified") else None
         if job and job.get("started_at"):
             recorded = job["started_at"]
         conn = db.connect()

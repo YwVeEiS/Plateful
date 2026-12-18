@@ -20,7 +20,7 @@ const en = await dict(baseEn, 'en');
 
 const backend = readFileSync(new URL('../../../backend/app/samples.py', import.meta.url), 'utf8');
 const catalog = backend.match(/^CATALOG = \(([\s\S]*?)\n\)/m)[1];
-const entries = [...catalog.matchAll(/Sample\("([\w-]+)"([\s\S]*?)\),?(?=\n    Sample\(|$)/g)].map((m) => ({
+const entries = [...catalog.matchAll(/Sample\(\s*"([\w-]+)"([\s\S]*?)\),?(?=\n    Sample\(|$)/g)].map((m) => ({
   id: m[1],
   learn: /learn=True/.test(m[2]),
   next: /next="/.test(m[2]),

@@ -331,8 +331,12 @@ def _blobs(ctx, detail):
 
 def _zits(ctx, detail):
     p = "zits"
-    seam = lambda: (None if ctx["values"].get("seam_position") == "back" else  # noqa: E731
-                    _adv(ctx, p, "zits.seam", "seam_position", "back", "why_seam"))
+
+    def seam():
+        if ctx["values"].get("seam_position") == "back":
+            return None
+        return _adv(ctx, p, "zits.seam", "seam_position", "back", "why_seam")
+
     return _first(seam, lambda: _flow(ctx, p, "zits.flow", -0.03, "why_flow_down")), ["dry"]
 
 

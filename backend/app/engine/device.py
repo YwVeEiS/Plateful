@@ -18,11 +18,11 @@ unknown file names with device_zip_invalid), and the web app fetches the full pa
 from __future__ import annotations
 
 import asyncio
-import logging
 import hashlib
 import hmac
 import io
 import json
+import logging
 import re
 import shutil
 import time
@@ -75,7 +75,7 @@ def runner(set_slice):
         try:
             await set_slice(int(w.name), status="device")
             res = await asyncio.wait_for(fut, DEVICE_TIMEOUT)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             raise slicer.SliceError("device_timeout") from None
         finally:
             _waits.pop(w.name, None)

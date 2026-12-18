@@ -507,7 +507,7 @@ async def _orca(cmd: list[str], workdir: Path) -> tuple[int | None, str]:
         env={**os.environ, "HOME": str(workdir)})
     try:
         out, _ = await asyncio.wait_for(proc.communicate(), timeout=config.SLICE_TIMEOUT)
-    except asyncio.TimeoutError:
+    except TimeoutError:
         proc.kill()
         await proc.wait()
         raise SliceError("slice_timeout") from None
@@ -527,8 +527,8 @@ def _engine_error(job: SliceJob, logtext: str) -> str:
                 return str(d["error_string"])
         except ValueError:
             pass
-    lines = [l for l in logtext.splitlines() if "error" in l.lower() and "voronoi" not in l.lower()
-             and "run found error" not in l.lower()]  # the CLI's closing line says nothing
+    lines = [ln for ln in logtext.splitlines() if "error" in ln.lower() and "voronoi" not in ln.lower()
+             and "run found error" not in ln.lower()]  # the CLI's closing line says nothing
     return lines[-1][-300:] if lines else ""
 
 

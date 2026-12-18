@@ -71,7 +71,7 @@ def stl_size(path: Path) -> list[float] | None:
                 return [round(hi[j] - lo[j], 2) for j in range(3)]
         lo = [float("inf")] * 3
         hi = [float("-inf")] * 3
-        with open(path, "r", errors="ignore") as fh:
+        with open(path, errors="ignore") as fh:
             for line in fh:
                 line = line.strip()
                 if line.startswith("vertex"):

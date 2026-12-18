@@ -8,7 +8,6 @@ import pytest
 
 from app import config, userprofiles
 from app.engine import slicer
-from tests.conftest import setup_admin
 
 APP_PROFILES = Path("/Applications/Snapmaker Orca.app/Contents/Resources/profiles")
 needs_profiles = pytest.mark.skipif(not APP_PROFILES.is_dir(), reason="Orca-Profile fehlen")

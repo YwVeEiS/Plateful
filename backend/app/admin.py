@@ -1,6 +1,6 @@
 """Admin: invitations, users and settings of the installation."""
-import secrets
 import re
+import secrets
 import sqlite3
 from datetime import timedelta
 from typing import Literal

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import re
 import threading
-from typing import Callable
+from collections.abc import Callable
 
 from .profiles import Library, ProfileError, first_value
 

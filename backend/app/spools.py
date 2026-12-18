@@ -195,7 +195,7 @@ def loaded_where() -> dict[int, list[dict]]:
                 out.setdefault(int(sid), []).append({"printer_id": p["id"], "printer": p["name"],
                                                      "tool": t["index"], "label": t.get("label"),
                                                      "card": bool(t.get("card_uid") or t.get("uuid"))})
-    for sid, places in out.items():
+    for places in out.values():
         # A spool sits in one place only. If a printer reports it more than once (old assignment in the U1),
         # the slot that reads its chip wins.
         for pid in {x["printer_id"] for x in places}:

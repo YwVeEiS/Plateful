@@ -209,7 +209,7 @@ class MoonrakerAdapter(Adapter):
             # poll again right after a control command (_wake), otherwise on schedule
             try:
                 await asyncio.wait_for(self._wake.wait(), self._interval())
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 pass
             self._wake.clear()
 
@@ -270,7 +270,7 @@ class MoonrakerAdapter(Adapter):
             wait = max(0.0, self._applied_at + self._interval() - time.monotonic())
             try:
                 raw = await asyncio.wait_for(ws.recv(), wait)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 self._wake.clear()
                 await self._apply(force=True)
                 continue

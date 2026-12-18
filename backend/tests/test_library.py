@@ -41,7 +41,8 @@ def test_list_search_sort(client, admin):
     a = _upload(client, "Becher.stl")
     b = _upload(client, "Haken_100%.stl", 12)
     c = _upload(client, "Zahnrad.stl", 14)
-    names = lambda **q: [f["name"] for f in client.get("/api/files", params=q).json()["files"]]
+    def names(**q):
+        return [f["name"] for f in client.get("/api/files", params=q).json()["files"]]
     assert names(sort="added") == ["Zahnrad.stl", "Haken_100%.stl", "Becher.stl"]
     assert names(sort="name") == ["Becher.stl", "Haken_100%.stl", "Zahnrad.stl"]
     assert names(q="haken") == ["Haken_100%.stl"]
@@ -117,7 +118,8 @@ def test_favorite_and_filters(client, admin):
     assert r.status_code == 200 and r.json()["favorite"] is True and r.json()["name"] == "Haken.stl"
     _printed(a["id"])
     _printed(c["id"], status="cancelled")  # cancelled before it ran: not printed
-    names = lambda **q: sorted(f["name"] for f in client.get("/api/files", params=q).json()["files"])
+    def names(**q):
+        return sorted(f["name"] for f in client.get("/api/files", params=q).json()["files"])
     assert names(filter="all") == ["Becher.stl", "Haken.stl", "Zahnrad.stl"]
     assert names(filter="favorites") == ["Haken.stl"]
     assert names(filter="printed") == ["Becher.stl"]
@@ -137,7 +139,8 @@ def test_search_material_and_printer(client, admin):
     _upload(client, "Zahnrad.stl", 14)
     _printed(a["id"], printer="Werkstatt", types=("PETG", "TPU"))
     _printed(b["id"], printer="Keller", types=("PLA",))
-    names = lambda q, **kw: sorted(f["name"] for f in client.get("/api/files", params={"q": q, **kw}).json()["files"])
+    def names(q, **kw):
+        return sorted(f["name"] for f in client.get("/api/files", params={"q": q, **kw}).json()["files"])
     assert names("tpu") == ["Becher.stl"]
     assert names("PLA") == ["Haken.stl"]
     assert names("keller") == ["Haken.stl"]

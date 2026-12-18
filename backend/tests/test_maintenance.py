@@ -24,7 +24,7 @@ def _jobs(pid, sid, n, hours=1.0, status="done", day="2026-11-01"):
     conn = db.connect()
     ids = []
     try:
-        for i in range(n):
+        for _i in range(n):
             ids.append(conn.execute(
                 "INSERT INTO jobs(slice_id, printer_id, user_id, name, status, started_at, finished_at) "
                 "VALUES (?, ?, 1, 'x', ?, ?, datetime(?, ?))",

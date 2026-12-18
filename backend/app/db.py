@@ -1,12 +1,13 @@
 """SQLite access and schema migrations."""
 import json
-import os
 import logging
+import os
 import re
 import sqlite3
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 from starlette.requests import HTTPConnection
 
