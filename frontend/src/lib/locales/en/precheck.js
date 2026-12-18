@@ -8,7 +8,7 @@ export default {
     hidden_one: '1 note hidden',
     hidden: '{n} notes hidden',
     show_all: 'Show again',
-    hidden_toast: 'Hidden. You can show it again under More › Appearance.',
+    hidden_toast: 'Hidden. You can show it again under More › Help & notes.',
     settings_header: 'Notes after slicing',
     settings_on: 'Show notes before printing',
     settings_footer: "Tips on build plate, material, supports and more. Real problems like a nozzle that is too soft or a spool that won't last always show. Applies to your account on all devices.",

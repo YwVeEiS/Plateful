@@ -1,7 +1,7 @@
 // Notes after slicing (pre-print check, B3) per account: switched off entirely, or single ones hidden with
 // "Don't show again". Kept in the account settings (`precheck`, `precheck_hidden`), so it applies on every device.
 // Sticky notes (nozzle too soft, spool may run out) are real problems and always show.
-// Pure functions; components/PreCheck.svelte and pages/more/Appearance.svelte apply them via setSetting.
+// Pure functions; components/PreCheck.svelte and pages/more/Hints.svelte apply them via setSetting.
 
 export const HIDDEN_MAX = 200; // as the server keeps them (backend/app/auth.py)
 export const LEGACY_KEY = 'plateful-precheck-hidden'; // before: hidden per browser

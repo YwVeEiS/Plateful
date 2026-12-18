@@ -123,14 +123,14 @@ test('pre-check: Orca\'s own warnings after slicing, the nozzle note cannot be h
   await expect(page.locator('.summary .err')).toHaveCount(0);
 });
 
-test('pre-check: notes switched off in Appearance, real problems still show', async ({ page }) => {
+test('pre-check: notes switched off in Help & notes, real problems still show', async ({ page }) => {
   const slice = {
     id: 77, status: 'done', printer_id: 3, file_id: 1, params: { plate: 1 },
     result: { seconds: 900, grams_total: 4.2, layers: 120, height: 24, warnings: [{ code: 'nozzle_too_soft', filaments: [0], hrc: 0 }] },
   };
   const account = {};
   await mockApi(page, { slice, account });
-  await page.goto('/#/more/appearance');
+  await page.goto('/#/more/hints');
   const sw = page.getByRole('switch', { name: 'Hinweise vor dem Druck zeigen' });
   await expect(sw).toHaveAttribute('aria-checked', 'true');
   await sw.click();
@@ -147,7 +147,7 @@ test('pre-check: notes switched off in Appearance, real problems still show', as
   await expect(card(page).locator('.foot')).toHaveCount(0);
 });
 
-test('pre-check: "Show hidden notes again" in Appearance; notes hidden in this browser move to the account', async ({ page }) => {
+test('pre-check: "Show hidden notes again" in Help & notes; notes hidden in this browser move to the account', async ({ page }) => {
   const account = { precheck_hidden: ['ams:TPU'] };
   await mockApi(page, { account });
   await page.addInitScript(() => localStorage.setItem('plateful-precheck-hidden', '["damp:TPU"]'));
@@ -157,7 +157,7 @@ test('pre-check: "Show hidden notes again" in Appearance; notes hidden in this b
   await expect(note(page, 'ams:TPU')).toHaveCount(0);
   await expect.poll(() => account.precheck_hidden).toEqual(['ams:TPU', 'damp:TPU']);
 
-  await page.goto('/#/more/appearance');
+  await page.goto('/#/more/hints');
   const row = page.getByRole('button', { name: /Ausgeblendete wieder zeigen/ });
   await expect(row).toContainText('2');
   await row.click();

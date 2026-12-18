@@ -27,6 +27,7 @@ const Profiles = lazy(() => import('./more/Profiles.svelte'));
 const ProfileEdit = lazy(() => import('./more/ProfileEdit.svelte'));
 const Calibrate = lazy(() => import('./more/Calibrate.svelte'));
 const Appearance = lazy(() => import('./more/Appearance.svelte'));
+const Hints = lazy(() => import('./more/Hints.svelte'));
 const Users = lazy(() => import('./more/Users.svelte'));
 const Instance = lazy(() => import('./more/Instance.svelte'));
 const About = lazy(() => import('./more/About.svelte'));
@@ -37,34 +38,38 @@ const Queue = lazy(() => import('./Queue.svelte'));
 
 /** Groups on the More page, in this order (header: locale key, none = without header). */
 export const moreGroups = [
-  { id: 'you', header: 'more.section_you' },
-  { id: 'workshop', header: 'more.section_workshop' },
+  { id: 'print', header: 'more.section_print' },
+  { id: 'material', header: 'more.section_material' },
+  { id: 'learn', header: 'more.section_learn' },
+  { id: 'settings', header: 'more.section_settings' },
+  { id: 'connections', header: 'more.section_connections' },
   { id: 'admin', header: 'more.section_admin' },
   { id: 'end' },
 ];
 
 export const routes = [
-  { path: '/', component: Printers, more: { group: 'workshop', order: 10, icon: 'printer', tint: '#30b0c7', label: 'more.printers' } },
+  { path: '/', component: Printers, more: { group: 'print', order: 10, icon: 'printer', tint: '#30b0c7', label: 'more.printers' } },
   { path: '/print', component: Print, requester: true },
   { path: '/printer/:id', component: PrinterDetail, props: (p) => ({ printerId: Number(p.id) }), key: (p) => p.id },
   { path: '/search', component: Search, key: (p, q) => `${q.q}|${q.order}`, requester: true },
   { path: '/library', component: Library, requester: true },
   { path: '/wishes', component: Wishes, requester: true },
-  { path: '/queue', component: Queue, key: (p, q) => q.start || '', more: { group: 'workshop', order: 15, icon: 'layers', tint: '#5856d6', label: 'more.queue' } },
+  { path: '/queue', component: Queue, key: (p, q) => q.start || '', more: { group: 'print', order: 20, icon: 'layers', tint: '#5856d6', label: 'more.queue' } },
   { path: '/more', component: More, requester: true },
-  { path: '/setup', component: Onboarding, role: 'admin', more: { group: 'admin', order: 5, icon: 'sparkles', tint: '#ff2d55', label: 'more.onboarding' } },
+  { path: '/setup', component: Onboarding, role: 'admin', more: { group: 'admin', order: 30, icon: 'sparkles', tint: '#ff2d55', label: 'more.onboarding' } },
   { path: '/more/account', component: Account, requester: true },
-  { path: '/more/appearance', component: Appearance, requester: true, more: { group: 'you', order: 10, icon: 'paintbrush', tint: '#5856d6', label: 'more.appearance' } },
-  { path: '/more/notifications', component: Notifications, requester: true, more: { group: 'you', order: 20, icon: 'bell', tint: '#ff3b30', label: 'more.notifications' } },
-  { path: '/more/tokens', component: Tokens, more: { group: 'you', order: 30, icon: 'key', tint: '#ff9500', label: 'more.tokens' } },
-  { path: '/more/accounts', component: Accounts, requester: true, more: { group: 'you', order: 40, icon: 'link', tint: '#00ae42', label: 'more.accounts' } },
-  { path: '/more/spools', component: Spools, more: { group: 'workshop', order: 20, icon: 'spool', tint: '#ff9500', label: 'more.spools' } },
-  { path: '/more/materials', component: lazy(() => import('./more/Materials.svelte')), props: (p, q) => ({ focus: q.m || '' }), key: (p, q) => q.m || '', more: { group: 'workshop', order: 25, icon: 'bulb', tint: '#ffcc00', label: 'more.materials' } },
-  { path: '/more/stats', component: Stats, more: { group: 'workshop', order: 30, icon: 'gauge', tint: '#af52de', label: 'more.stats' } },
-  { path: '/more/timelapses', component: Gallery, key: (p, q) => q.job || '', more: { group: 'workshop', order: 35, icon: 'camera', tint: '#ff2d55', label: 'more.timelapses' } },
-  { path: '/more/profiles', component: Profiles, more: { group: 'workshop', order: 40, icon: 'sliders', tint: '#34c759', label: 'more.profiles' } },
-  { path: '/more/calibrate', component: Calibrate, key: (p, q) => `${q.printer || ''}|${q.tool || ''}`, more: { group: 'workshop', order: 45, icon: 'scale', tint: '#5ac8fa', label: 'more.calibrate' } },
-  { path: '/more/learn', component: lazy(() => import('./more/Learn.svelte')), more: { group: 'workshop', order: 12, icon: 'sparkles', tint: '#ff2d55', label: 'more.learn' } },
+  { path: '/more/appearance', component: Appearance, requester: true, more: { group: 'settings', order: 10, icon: 'paintbrush', tint: '#5856d6', label: 'more.appearance' } },
+  { path: '/more/hints', component: Hints, requester: true, more: { group: 'settings', order: 20, icon: 'eye', tint: '#0a84ff', label: 'more.hints' } },
+  { path: '/more/notifications', component: Notifications, requester: true, more: { group: 'settings', order: 30, icon: 'bell', tint: '#ff3b30', label: 'more.notifications' } },
+  { path: '/more/tokens', component: Tokens, more: { group: 'connections', order: 20, icon: 'key', tint: '#ff9500', label: 'more.tokens' } },
+  { path: '/more/accounts', component: Accounts, requester: true, more: { group: 'connections', order: 10, icon: 'link', tint: '#00ae42', label: 'more.accounts' } },
+  { path: '/more/spools', component: Spools, more: { group: 'material', order: 10, icon: 'spool', tint: '#ff9500', label: 'more.spools' } },
+  { path: '/more/materials', component: lazy(() => import('./more/Materials.svelte')), props: (p, q) => ({ focus: q.m || '' }), key: (p, q) => q.m || '', more: { group: 'material', order: 20, icon: 'bulb', tint: '#ffcc00', label: 'more.materials' } },
+  { path: '/more/stats', component: Stats, more: { group: 'print', order: 40, icon: 'gauge', tint: '#af52de', label: 'more.stats' } },
+  { path: '/more/timelapses', component: Gallery, key: (p, q) => q.job || '', more: { group: 'print', order: 50, icon: 'camera', tint: '#ff2d55', label: 'more.timelapses' } },
+  { path: '/more/profiles', component: Profiles, more: { group: 'print', order: 30, icon: 'sliders', tint: '#34c759', label: 'more.profiles' } },
+  { path: '/more/calibrate', component: Calibrate, key: (p, q) => `${q.printer || ''}|${q.tool || ''}`, more: { group: 'learn', order: 20, icon: 'scale', tint: '#5ac8fa', label: 'more.calibrate' } },
+  { path: '/more/learn', component: lazy(() => import('./more/Learn.svelte')), more: { group: 'learn', order: 10, icon: 'sparkles', tint: '#ff2d55', label: 'more.learn' } },
   { path: '/more/calibrate/:id', component: Calibrate, props: (p) => ({ calibId: Number(p.id) }), key: (p) => p.id },
   { path: '/more/profiles/:id', component: ProfileEdit, props: (p) => ({ profileId: Number(p.id) }), key: (p) => p.id },
   { path: '/more/users', component: Users, role: 'admin', more: { group: 'admin', order: 10, icon: 'people', tint: '#007aff', label: 'more.users' } },
