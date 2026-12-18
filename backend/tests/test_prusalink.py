@@ -179,6 +179,7 @@ def test_prusa_models_use_prusalink(lib):  # noqa: F811
     assert catalog.model("orca:Voron 2.4 350 0.4 nozzle")["protocol"] == "moonraker"
 
 
+@needs_profiles
 def test_add_needs_password(client, admin, monkeypatch, lib):  # noqa: F811
     r = client.post("/api/printers", json={"name": "MK4S", "model": "orca:Prusa MK4S 0.4 nozzle", "host": "192.0.2.5"})
     assert r.status_code == 400 and r.json()["detail"]["code"] == "missing_password"
