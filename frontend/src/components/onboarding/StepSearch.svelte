@@ -17,7 +17,7 @@
   let error = $state('');
   let help = $state(false);
 
-  const ICON = { bambu: 'printer', moonraker: 'printer', prusalink: 'printer' };
+  const ICON = { bambu: 'printer', moonraker: 'printer', prusalink: 'printer', anycubic: 'printer' };
 
   async function search() {
     error = '';

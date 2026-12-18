@@ -43,6 +43,8 @@ test('Verbinden je Drucker', () => {
   assert.equal(connectKind({ protocol: 'bambu', lan_mode: false }), 'bambu_lan');
   assert.equal(connectKind({ protocol: 'bambu' }), 'bambu', 'von Hand: kein SSDP-Wert');
   assert.equal(connectKind({ protocol: 'prusalink' }), 'prusa');
+  assert.equal(connectKind({ protocol: 'anycubic', lan_mode: true }), 'anycubic');
+  assert.equal(connectKind({ protocol: 'anycubic', lan_mode: false }), 'anycubic_lan');
 });
 
 test('Zugangscode: 8 Zeichen', () => {

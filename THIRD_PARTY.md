@@ -51,7 +51,14 @@ checksums.
 | [Obico ML API](https://github.com/TheSpaghettiDetective/obico-server) | AGPL-3.0 | failure detection, not part of Plateful |
 | [Spoolman](https://github.com/Donkie/Spoolman) | MIT | spool management, not part of Plateful |
 
-Bambu Lab, Snapmaker, Printables, MakerWorld and Thingiverse are trademarks of their respective owners. Plateful is
+## Protocol knowledge
+
+| Source | License | Note |
+|---|---|---|
+| [anycubic_ha_local](https://github.com/chrisfore/anycubic_ha_local) | AGPL-3.0 | Anycubic LAN Mode: handshake, MQTT topics and messages, upload and print start, as documented in its `research/PROTOCOL-VALIDATED.md`; Plateful's `backend/app/printers/anycubic.py` follows this flow (own code) |
+| [anycubic-lan](https://github.com/Nino6689/anycubic-lan) (PyPI `anycubic-lan`) | MIT | protocol notes (`docs/PROTOCOL.md`): print start from the printer's storage, ACE slots, report shapes |
+
+Bambu Lab, Snapmaker, Anycubic, Printables, MakerWorld and Thingiverse are trademarks of their respective owners. Plateful is
 not affiliated with any of these companies.
 
 ## Test models

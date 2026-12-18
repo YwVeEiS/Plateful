@@ -37,6 +37,7 @@
   const label = $derived(form.model ? (picked?.id === form.model ? picked.label : modelLabel(form.model)) : '');
   const kind = $derived(connectKind({ protocol, lan_mode: hit.lan_mode }));
   const showLan = $derived(kind === 'bambu_lan' && !lanOk);
+  const showAnycubicLan = $derived(kind === 'anycubic_lan' && !lanOk);
   const needsCode = $derived(kind === 'bambu' || kind === 'bambu_lan');
 
   async function connect(e) {
@@ -65,7 +66,7 @@
   }
 </script>
 
-<h2 class="ob-title">{showLan ? t('onboarding.lan_title') : t('onboarding.connect_title')}</h2>
+<h2 class="ob-title">{showLan || showAnycubicLan ? t('onboarding.lan_title') : t('onboarding.connect_title')}</h2>
 
 {#if picking}
   <p class="ob-text">{t('onboarding.choose_model')}</p>
@@ -83,9 +84,19 @@
     <Button size="lg" full onclick={() => (lanOk = true)}>{t('onboarding.lan_done')}</Button>
     <Button kind="plain" full onclick={onback}>{t('common.back')}</Button>
   </div>
+{:else if showAnycubicLan}
+  <p class="ob-text">{t('anycubic.lan_text')}</p>
+  <ol class="steps">
+    {#each ['lan_1', 'lan_2', 'lan_3'] as k (k)}<li>{t(`anycubic.${k}`)}</li>{/each}
+  </ol>
+  <div class="ob-actions">
+    <Button size="lg" full onclick={() => (lanOk = true)}>{t('onboarding.lan_done')}</Button>
+    <Button kind="plain" full onclick={onback}>{t('common.back')}</Button>
+  </div>
 {:else}
   <p class="ob-text">
-    {kind === 'prusa' ? t('onboarding.connect_text_prusa') : needsCode ? t('onboarding.connect_text_bambu') : t('onboarding.connect_text_none')}
+    {kind === 'prusa' ? t('onboarding.connect_text_prusa') : needsCode ? t('onboarding.connect_text_bambu')
+      : kind.startsWith('anycubic') ? t('anycubic.connect_text') : t('onboarding.connect_text_none')}
   </p>
   <form onsubmit={connect}>
     <List header={t('onboarding.model')}>
@@ -112,7 +123,7 @@
     {#if error}<p class="ob-error" role="alert">{error}</p>{/if}
     <div class="ob-actions">
       <Button type="submit" size="lg" full busy={busy} disabled={!form.model}>{busy ? t('onboarding.connecting') : t('onboarding.connect')}</Button>
-      <Button kind="plain" full onclick={() => (kind === 'bambu_lan' ? (lanOk = false) : onback())}>{t('common.back')}</Button>
+      <Button kind="plain" full onclick={() => (kind === 'bambu_lan' || kind === 'anycubic_lan' ? (lanOk = false) : onback())}>{t('common.back')}</Button>
     </div>
   </form>
 {/if}

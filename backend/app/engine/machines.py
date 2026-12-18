@@ -204,10 +204,33 @@ def _vendor_of(lib: Library, machine: str) -> str | None:
     return hit[0] if hit else None
 
 
-def protocol_for(vendor: str) -> str:
+# Anycubic printers with LAN Mode in their original firmware (Kobra S1 / S1 Max, Kobra 3, 4, X); other Anycubic
+# printers (and these with Rinkhals, chosen when adding) are reached over Moonraker
+ANYCUBIC_LAN = ("Anycubic Kobra S1", "Anycubic Kobra 3", "Anycubic Kobra 4", "Anycubic Kobra X")
+
+
+def protocol_for(vendor: str, machine: str = "") -> str:
     """How Plateful talks to printers of this Orca vendor: Bambu over MQTT/FTPS, Prusa over PrusaLink,
-    everything else over Moonraker (Klipper)."""
+    Anycubic's LAN Mode printers over their own MQTT, everything else over Moonraker (Klipper)."""
+    if vendor == "Anycubic" and machine.startswith(ANYCUBIC_LAN):
+        return "anycubic"
     return {"BBL": "bambu", "Prusa": "prusalink"}.get(vendor, "moonraker")
+
+
+def _model_protocol(vendor: str, machine_name: str, flat: dict, label: str | None) -> str:
+    """protocol_for, plus imported printer profiles that name an Anycubic LAN printer (e.g. a Kobra S1 Max profile
+    from a newer Orca, which may inherit from a generic printer)."""
+    proto = protocol_for(vendor, machine_name)
+    if proto == "moonraker":
+        names = (str(first_value(flat.get("printer_model")) or ""), label or "")
+        if any(n.startswith(ANYCUBIC_LAN) for n in names):
+            return "anycubic"
+    return proto
+
+
+def protocols_for(protocol: str) -> tuple[str, ...]:
+    """Protocols a printer of this model may use: an Anycubic LAN printer can run Rinkhals (Klipper) instead."""
+    return ("anycubic", "moonraker") if protocol == "anycubic" else (protocol,)
 
 
 def machine_list(lib: Library) -> list[dict]:
@@ -226,7 +249,7 @@ def machine_list(lib: Library) -> list[dict]:
             out.append({
                 "id": ORCA + name, "label": name, "vendor": vendor,
                 "model": str(flat.get("printer_model") or name), "nozzle": nozzle,
-                "protocol": protocol_for(vendor),
+                "protocol": protocol_for(vendor, name),
             })
         out.sort(key=lambda x: (x["vendor"].lower(), x["model"].lower(), _num(x["nozzle"]) or 0))
         return out
@@ -317,7 +340,7 @@ def model_from_machine(lib: Library, model_id: str, machine_name: str, flat: dic
     nozzles = flat.get("nozzle_diameter") or ["0.4"]
     return {
         "label": label or machine_name,
-        "protocol": protocol_for(vendor),
+        "protocol": _model_protocol(vendor, machine_name, flat, label),
         "vendor": vendor,
         "machine": machine_name,
         "machine_flat": flat,

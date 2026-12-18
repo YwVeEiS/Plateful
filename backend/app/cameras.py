@@ -5,6 +5,8 @@ Quellen:
     bambu     JPEG stream of the P1/A1 camera on port 6000 (TLS, 80-byte sign-in)
     mjpeg     MJPEG stream (e.g. an additional webcam)
     rtsps     video stream (X1 camera on port 322), ffmpeg turns it into JPEG frames
+    flv       HTTP-FLV video stream (Anycubic, port 18088), also through ffmpeg; the source's optional
+              "wake"/"sleep" coroutines start and stop the printer's camera around it
 
 Without viewers the connection goes to sleep after IDLE_STOP seconds (the Bambu camera barely copes with
 several connections, the U1 camera shouldn't run all the time).
@@ -131,6 +133,8 @@ class Feed:
                 await self._run_mjpeg()
             elif kind == "rtsps":
                 await self._run_rtsps()
+            elif kind == "flv":
+                await self._run_flv()
             else:
                 await self._fail("camera_unavailable")
         except asyncio.CancelledError:
@@ -195,13 +199,29 @@ class Feed:
                         return
 
 
+    async def _run_flv(self) -> None:
+        wake, sleep = self.source.get("wake"), self.source.get("sleep")
+        if not shutil.which("ffmpeg"):
+            await self._fail("camera_needs_ffmpeg")
+            return
+        if wake:
+            await wake()
+        try:
+            await self._run_ffmpeg([])
+        finally:
+            if sleep:
+                await sleep()
+
     async def _run_rtsps(self) -> None:
+        await self._run_ffmpeg(["-rtsp_transport", "tcp"])
+
+    async def _run_ffmpeg(self, input_args: list[str]) -> None:
         ffmpeg = shutil.which("ffmpeg")
         if not ffmpeg:
             await self._fail("camera_needs_ffmpeg")
             return
         proc = await asyncio.create_subprocess_exec(
-            ffmpeg, "-hide_banner", "-loglevel", "error", "-rtsp_transport", "tcp",
+            ffmpeg, "-hide_banner", "-loglevel", "error", *input_args,
             "-i", self.source["url"], "-an", "-vf", f"fps={RTSP_FPS}", "-q:v", "6", "-f", "mjpeg", "pipe:1",
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
         try:

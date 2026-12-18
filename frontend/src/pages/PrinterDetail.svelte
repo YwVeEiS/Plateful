@@ -40,6 +40,9 @@
   const isBambu = $derived(printer?.protocol === 'bambu');
   // PrusaLink only offers status and print control: no jogging, temperatures, console or macros
   const canControl = $derived(printer?.protocol !== 'prusalink');
+  // Anycubic LAN Mode (experimental): temperatures, light, speed and fans, no jogging, console, macros or loading
+  const isAnycubic = $derived(printer?.protocol === 'anycubic');
+  const canJog = $derived(canControl && !isAnycubic);
   const cams = $derived(printer?.cameras ?? []);
   const history = $derived(
     store.jobs.filter((j) => j.printer_id === printerId && ['done', 'failed', 'cancelled'].includes(j.status)).slice(0, 10),
@@ -210,7 +213,7 @@
     await c.run();
   }
 
-  const speedOpts = $derived([1, 2, 3, 4].map((v) => ({ value: v, label: t(`detail.speed_${v}`) })));
+  const speedOpts = $derived((isAnycubic ? [1, 2, 3] : [1, 2, 3, 4]).map((v) => ({ value: v, label: t(`detail.speed_${v}`) })));
   const toolsForFilament = $derived((s.tools ?? []).filter((x) => x.index !== 254 || !x.empty));
 </script>
 
@@ -248,7 +251,10 @@
       </div>
 
       <div class="right">
-        {#if online && !busy && canControl}
+        {#if isAnycubic}
+          <p class="experimental">{t('anycubic.experimental')}</p>
+        {/if}
+        {#if online && !busy && canJog}
           <!-- Move axes: always open, at the very top; hidden during a print -->
           <List header={t('detail.axes')}>
             <div class="pad axes">
@@ -302,7 +308,7 @@
             </List>
           {/if}
 
-          {#if fanNames.length}
+          {#if fanNames.length && (busy || !isAnycubic)}
             <List header={t('detail.fans')}>
               {#each fanNames as f (f)}
                 <div class="fan">
@@ -330,10 +336,10 @@
                     {#if !tl.empty && spoolStore.configured && !tl.uuid && !tl.card_uid}
                       <Button kind="gray" size="sm" onclick={() => (assignFor = tl)}>{t('spools.assign')}</Button>
                     {/if}
-                    {#if !tl.empty}
+                    {#if !tl.empty && !isAnycubic}
                       <Button kind="secondary" size="sm" busy={pending === `fil-load-${tl.index}`} onclick={() => filament('load', tl)}>{t('detail.load')}</Button>
                     {/if}
-                    {#if !isBambu && !tl.empty}
+                    {#if !isBambu && !isAnycubic && !tl.empty}
                       <Button kind="gray" size="sm" busy={pending === `fil-unload-${tl.index}`} onclick={() => filament('unload', tl)}>{t('detail.unload')}</Button>
                     {/if}
                   {/snippet}
@@ -345,13 +351,13 @@
             </List>
           {/if}
 
-          {#if canControl}
+          {#if canJog}
             <List>
               <Row icon="terminal" tint="#8e8e93" title={t('detail.expert')} onclick={() => (expert = !expert)} chevron={!expert} />
             </List>
           {/if}
 
-          {#if expert && canControl}
+          {#if expert && canJog}
             <List header={t('detail.console')} footer={isBambu ? t('detail.console_bambu') : ''}>
               {#if !isBambu}
                 <div class="console" bind:this={consoleEl}>
@@ -474,6 +480,15 @@
 <Timelapses {printerId} bind:open={showLapses} />
 
 <style>
+  .experimental {
+    margin: 0 0 12px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--fill);
+    color: var(--text-2);
+    font-size: 13px;
+  }
+
   .layout {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
