@@ -33,13 +33,24 @@ from pydantic import BaseModel, Field
 from python_multipart.multipart import MultipartParseError, MultipartParser, parse_options_header
 from starlette.requests import ClientDisconnect
 
-from . import config, db, push, spools, stats, userprofiles
-from .auth import current_user
+from . import calibration, config, db, hooks, push, stats, userprofiles
+from .auth import current_user, iso, now_utc
 from .db import get_app_settings, get_db, row, rows, transaction
 from .engine import catalog, device, files3d, layers, nozzle, objects, scene, slicer
+from .engine.catalog import filament_profiles  # noqa: F401  (printing.filament_profiles)
 from .live import hub
 from .printers.base import BUSY, PrinterError
 from .printers.manager import load_row, manager
+from .store import (
+    file_dir,
+    model_path,
+    pack_stl_later,
+    public_file,
+    stl_gz,
+    store_model,
+)
+from .store import own_file as _get_file
+from .store import own_slice as _get_slice
 
 log = logging.getLogger("plateful.printing")
 router = APIRouter(prefix="/api", tags=["printing"])
@@ -49,83 +60,7 @@ _job_tasks: dict[int, asyncio.Task] = {}
 
 
 def _now() -> str:
-    from .auth import iso, now_utc
-
     return iso(now_utc())
-
-
-# --- Files ----------------------------------------------------------------------------
-
-
-def file_dir(file_id: int) -> Path:
-    return config.FILES_DIR / str(file_id)
-
-
-def public_file(r: dict) -> dict:
-    return {
-        "id": r["id"],
-        "name": r["name"],
-        "ext": r["ext"],
-        "size": r["size"],
-        "analysis": json.loads(r["analysis"] or "{}"),
-        "created_at": r["created_at"],
-        "favorite": bool(r.get("favorite")),
-    }
-
-
-def _get_file(conn, file_id: int, user: dict) -> dict:
-    r = row(conn.execute("SELECT * FROM files WHERE id = ? AND deleted_at IS NULL", (file_id,)))
-    if not r or (r["user_id"] != user["id"] and user["role"] != "admin"):
-        raise HTTPException(404, {"code": "file_not_found"})
-    return r
-
-
-def model_path(r: dict) -> Path:
-    return file_dir(r["id"]) / f"model{r['ext']}"
-
-
-def _sha256(path: Path) -> tuple[str, int]:
-    h = hashlib.sha256()
-    size = 0
-    with open(path, "rb") as f:
-        while chunk := f.read(1024 * 1024):
-            h.update(chunk)
-            size += len(chunk)
-    return h.hexdigest(), size
-
-
-async def store_model(conn, user: dict, tmp: Path, name: str, digest: tuple[str, int] | None = None) -> dict:
-    """Take a fully downloaded file as a model (upload and open from link). Moves or deletes tmp.
-    digest: (sha256, size) when the caller already hashed the file while receiving it."""
-    ext = Path(name).suffix.lower()
-    if ext not in files3d.EXTENSIONS:
-        raise HTTPException(400, {"code": "file_type"})
-    if digest is None:
-        digest = await asyncio.to_thread(_sha256, tmp)  # large files must not block the event loop
-    digest, size = digest
-    same = row(
-        conn.execute(
-            "SELECT * FROM files WHERE user_id = ? AND sha256 = ? AND name = ? AND deleted_at IS NULL",
-            (user["id"], digest, name),
-        )
-    )
-    if same and model_path(same).exists():
-        return public_file(same)
-    try:
-        analysis = await asyncio.to_thread(files3d.analyze, tmp, name)
-    except files3d.FileError as e:
-        raise HTTPException(400, {"code": e.code}) from None
-    with transaction(conn):
-        cur = conn.execute(
-            "INSERT INTO files(user_id, name, ext, size, sha256, analysis) VALUES (?,?,?,?,?,?)",
-            (user["id"], name, ext, size, digest, json.dumps(analysis)),
-        )
-        fid = cur.lastrowid
-    file_dir(fid).mkdir(parents=True, exist_ok=True)
-    shutil.move(tmp, file_dir(fid) / f"model{ext}")
-    if ext == ".stl":
-        pack_stl_later(file_dir(fid) / f"model{ext}")
-    return public_file(row(conn.execute("SELECT * FROM files WHERE id = ?", (fid,))))
 
 
 # --- Streaming upload ------------------------------------------------------------------
@@ -376,55 +311,8 @@ async def get_model(
     return FileResponse(path, media_type=STL_TYPE, filename=r["name"], headers=headers)
 
 
-# Binary STL packs by 20-85 % (measured: organic models ~20-40 %, CAD parts 65-85 %), but gzip only manages
-# ~40-60 MB/s per core. Packed on every request, a large model would come slower over the LAN than unpacked.
-# So it is packed once in the background (after the upload, older files on their first request) and kept
-# next to the model; requests then only read a file.
+# STL models are served from a packed copy when there is one (store.py: stl_gz, pack_stl_later).
 STL_TYPE = "model/stl"
-STL_GZ_LEVEL = 6
-STL_GZ_MIN_SAVING = 0.1  # below that, don't keep a second copy
-_packing: set[Path] = set()
-
-
-def stl_gz(model: Path) -> Path | None:
-    """The packed copy of model, if it exists."""
-    gz = model.with_name(model.name + ".gz")
-    return gz if gz.is_file() else None
-
-
-def _pack_stl(model: Path) -> Path | None:
-    gz = model.with_name(model.name + ".gz")
-    skip = model.with_name(model.name + ".nogz")  # packing didn't pay off: don't try again
-    if gz.is_file() or skip.exists():
-        return stl_gz(model)
-    tmp = model.with_name(f"{model.name}.gz.{os.getpid()}.{threading.get_ident()}.tmp")
-    try:
-        with open(model, "rb") as src, gzip.GzipFile(tmp, "wb", compresslevel=STL_GZ_LEVEL, mtime=0) as out:
-            shutil.copyfileobj(src, out, 1024 * 1024)
-        if tmp.stat().st_size > model.stat().st_size * (1 - STL_GZ_MIN_SAVING):
-            skip.touch()
-            return None
-        tmp.replace(gz)
-        return gz
-    except OSError:  # file deleted meanwhile, disk full: then it stays unpacked
-        return None
-    finally:
-        tmp.unlink(missing_ok=True)
-
-
-def pack_stl_later(model: Path) -> None:
-    """Pack model in a worker thread, once at a time per file. Needs a running event loop."""
-    if model in _packing:
-        return
-    _packing.add(model)
-
-    async def run():
-        try:
-            await asyncio.to_thread(_pack_stl, model)
-        finally:
-            _packing.discard(model)
-
-    asyncio.get_running_loop().create_task(run())
 
 
 @router.get("/files/{file_id}/plates/{plate}.png")
@@ -652,38 +540,6 @@ def filament_colors(tools: list[dict], mapping: list[int], wanted: list[dict]) -
     return out
 
 
-def filament_profiles(model_id: str, tools: list[dict], mapping: list[int], wanted: list[dict]) -> list[str]:
-    """Filament profile per model filament from what is loaded in the mapped tool/slot."""
-    lib = slicer.library()
-    by_index = {t["index"]: t for t in tools}
-    out = []
-    allowed = None
-    for i, want in enumerate(wanted or [{}]):
-        t = by_index.get(mapping[i]) if i < len(mapping) else None
-        named = ((t or {}).get("profile") or {}).get("name") if not ((t or {}).get("profile") or {}).get("id") else None
-        if named:  # Orca profile set by hand for this slot (printers/slots.py)
-            if allowed is None:
-                allowed = {x["name"] for x in catalog.system_filaments(lib, catalog.model(model_id))}
-            if named in allowed:
-                out.append(named)
-                continue
-        material = (t or {}).get("type") or want.get("type") or "PLA"
-        try:
-            out.append(
-                catalog.pick_filament(
-                    lib,
-                    model_id,
-                    material,
-                    (t or {}).get("sub_type"),
-                    (t or {}).get("vendor"),
-                    (t or {}).get("bambu_id"),
-                )
-            )
-        except KeyError:
-            out.append(catalog.pick_filament(lib, model_id, "PLA"))
-    return out
-
-
 @router.get("/advanced")
 def advanced_fields(
     printer_id: int,
@@ -801,8 +657,6 @@ def _prepare_slice(
     test = None
     if f.get("kind") == "calibration":
         # calibration plate (calibration.py): its slot, its settings, nothing else
-        from . import calibration
-
         test = calibration.for_slice(conn, f, prow["id"])
         body = body.model_copy(
             update={
@@ -1073,8 +927,6 @@ async def _run_slice(
 
         res = await slicer.run(job, on_state, runner)
         if job.calib:  # calibration test: its commands per layer into the G-code
-            from . import calibration
-
             await asyncio.to_thread(calibration.postprocess, job, res)
         res["duration"] = took()
         await _set_slice(sid, status="done", result=json.dumps(res), finished_at=_now())
@@ -1135,13 +987,6 @@ async def _run_slice(
         _slice_tasks.pop(sid, None)
 
 
-def _get_slice(conn, sid: int, user: dict) -> dict:
-    r = row(conn.execute("SELECT * FROM slices WHERE id = ?", (sid,)))
-    if not r or (r["user_id"] != user["id"] and user["role"] != "admin"):
-        raise HTTPException(404, {"code": "slice_not_found"})
-    return r
-
-
 @router.get("/slices/{sid}")
 def get_slice(sid: int, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
     return public_slice(_get_slice(conn, sid, user))
@@ -1183,6 +1028,12 @@ def _device_slice(conn, sid: int, user: dict) -> Path:
 def device_job(sid: int, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
     w = _device_slice(conn, sid, user)
     return Response(device.job_zip(w), media_type="application/zip")
+
+
+@router.get("/slices/{sid}/device-job-lean")
+def device_job_lean(sid: int, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
+    """Server: the package without the meshes the device already has (device.job_zip_lean)."""
+    return Response(device.job_zip_lean(_device_slice(conn, sid, user)), media_type="application/zip")
 
 
 @router.post("/slices/{sid}/device-result")
@@ -1930,17 +1781,16 @@ async def on_printer_change(printer_id: int, prev: dict, cur: dict) -> None:
     for jid in changed:
         await _broadcast_job(jid)
     for jid, part in ended:
-        try:
-            stats.keep_thumb(jid, next(j["slice_id"] for j in done_rows if j["id"] == jid))
-        except Exception:  # noqa: BLE001
-            log.exception("Preview image for job %s", jid)
-        try:
-            await spools.record_job(jid, part)
-        except Exception:  # noqa: BLE001
-            log.exception("Usage for job %s", jid)
+        sid = next(j["slice_id"] for j in done_rows if j["id"] == jid)
+        await hooks.run(hooks.job_ended, jid, sid, part, what="job_ended")  # stats, spools
+
+
+async def _jobs_updated(printer_id: int, prev: dict, cur: dict) -> None:
+    await hooks.run(hooks.jobs_updated, printer_id, prev, cur, what="jobs_updated")  # calibration, maintenance
 
 
 manager.listeners.append(on_printer_change)
+manager.listeners.append(_jobs_updated)  # right after: the jobs are up to date
 
 
 # --- Cleanup --------------------------------------------------------------------------

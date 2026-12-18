@@ -469,6 +469,13 @@ answers (`frontend/tests/fixtures/`), no backend needed. It runs in Playwright's
 cd frontend && npm run test:layout
 ```
 
+Direction of the backend imports: infrastructure (`config`, `db`, `auth`, `live`, `hooks`) ← `engine/` and
+`printers/` ← services (spools, stats, calibration, …) ← `printing`, `dispatch`, `orders`, `importer`,
+`printers/api`. A module that has to react to one above it registers a callback in `app/hooks.py` (e.g. a job
+ended, an order changed) instead of importing it inside a function. `backend/tests/test_import_layers.py` checks the
+direction, that there are no import cycles and no app imports inside functions. Shared file and slice lookups are in
+`app/store.py`.
+
 Adding a printer model or a new printer system, and the printer capabilities the code asks for instead of the
 protocol: [docs/adding-a-printer.md](docs/adding-a-printer.md).
 

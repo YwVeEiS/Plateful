@@ -212,7 +212,7 @@ def _job(sid, pid, status, started):
 
 def test_feedback_and_next_print(client, admin, monkeypatch):
     monkeypatch.setattr(config, "ORCA_PROFILES", "/nonexistent")  # without profiles: typical values
-    monkeypatch.setattr(slicer, "_library", None)
+    monkeypatch.setattr("app.engine.library._library", None)
     pid, fid, sid, jid = _seed()
     assert client.get(f"/api/jobs/{jid}/feedback").json() == {"feedback": None, "learn": None}
     r = client.post(
@@ -270,7 +270,7 @@ def test_feedback_and_next_print(client, admin, monkeypatch):
 
 def test_feedback_rules_use_the_print(client, admin, monkeypatch):
     monkeypatch.setattr(config, "ORCA_PROFILES", "/nonexistent")
-    monkeypatch.setattr(slicer, "_library", None)
+    monkeypatch.setattr("app.engine.library._library", None)
     params = {
         "mapping": [2, 0],
         "plate_type": "smooth",
@@ -369,7 +369,7 @@ class FakeU1(Adapter):
 @needs_orca
 def test_profile_values_and_apply_to_profile(client, admin, monkeypatch):
     monkeypatch.setattr(config, "ORCA_PROFILES", str(APP_RES / "profiles"))
-    monkeypatch.setattr(slicer, "_library", None)
+    monkeypatch.setattr("app.engine.library._library", None)
     from app import printing
 
     name = printing.filament_profiles("snapmaker_u1", TOOLS, [0], [{}])[0]

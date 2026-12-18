@@ -17,10 +17,11 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from . import db
+from . import db, push
 from .auth import admin_user, current_user, iso, now_utc
 from .db import get_db, row, rows, transaction
 from .live import hub
+from .printers.manager import manager
 
 log = logging.getLogger("plateful.wishes")
 router = APIRouter(prefix="/api/wishes", tags=["wishes"])
@@ -58,8 +59,6 @@ MAX_COPIES = 20
 
 def loaded_colors() -> list[dict]:
     """Colours loaded in all printers, merged: only colour and material, no printer names."""
-    from .printers.manager import manager
-
     seen: dict[tuple[str, str], dict] = {}
     for pid in list(manager.rows):
         pub = manager.public(pid) or {}
@@ -104,8 +103,6 @@ def public_wish(r: dict, admin: bool = False) -> dict:
         "progress": None,
     }
     if r["status"] == "printing" and r.get("job_printer"):
-        from .printers.manager import manager
-
         st = (manager.public(r["job_printer"]) or {}).get("state") or {}
         if st.get("status") in ("printing", "paused", "preparing"):
             out["progress"] = st.get("progress")
@@ -141,11 +138,9 @@ def _admins(conn) -> list[int]:
 
 
 async def _notify(user_ids: list[int], title: str, body: str, wish_id: int) -> None:
-    from .push import notify
-
     for uid in user_ids:
         try:
-            await notify("wish", title, body, url="#/wishes", tag=f"wish-{wish_id}", user_id=uid)
+            await push.notify("wish", title, body, url="#/wishes", tag=f"wish-{wish_id}", user_id=uid)
         except Exception:  # noqa: BLE001 – a notification must not break the request
             log.exception("Notification for wish %s", wish_id)
 

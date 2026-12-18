@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from .. import config, db, push
+from .. import config, db, dispatch, push, userprofiles
 from ..auth import admin_user, current_user
 from ..cameras import CameraError, mjpeg_response_iter, relay
 from ..db import get_db, row, transaction
@@ -313,8 +313,6 @@ async def patch_printer(
         if lanes_changed and printer_id in manager.adapters:
             await manager.adapters[printer_id].settings_changed()
     if body.auto_start:
-        from .. import dispatch
-
         dispatch.kick()
     return manager.public(printer_id)
 
@@ -514,8 +512,6 @@ async def plate_cleared(
         conn.execute("UPDATE printers SET settings = ? WHERE id = ?", (json.dumps(settings), printer_id))
     manager.update_settings(printer_id, settings)
     await manager._send(printer_id)
-    from .. import dispatch
-
     dispatch.kick()  # an order may wait for this plate (queue across printers)
     return manager.public(printer_id)
 
@@ -535,7 +531,6 @@ class SlotIn(BaseModel):
 
 def _slot_profile(conn, prow: dict, body: SlotIn) -> tuple[dict | None, dict]:
     """→ (profile reference for the entry, info for the printer: temp_min/max, bambu_id)."""
-    from .. import userprofiles  # late: userprofiles pulls in the slicer
 
     if body.profile_id:
         flat, info = userprofiles.resolve(conn, body.profile_id, "filament", prow["model"])
@@ -554,16 +549,6 @@ def _slot_profile(conn, prow: dict, body: SlotIn) -> tuple[dict | None, dict]:
         "temp_max": first_value(flat.get("nozzle_temperature_range_high")),
         "bambu_id": str(flat.get("filament_id") or "") or None,
     }
-
-
-async def _save_slots(conn, printer_id: int, settings: dict) -> None:
-    with transaction(conn):
-        conn.execute("UPDATE printers SET settings = ? WHERE id = ?", (json.dumps(settings), printer_id))
-    manager.update_settings(printer_id, settings)
-    a = manager.adapters.get(printer_id)
-    if a:
-        await a.refresh_slots()
-    await manager._send(printer_id)
 
 
 @router.put("/printers/{printer_id}/slots/{index}")
@@ -603,7 +588,7 @@ async def set_slot(
             printer = e.code
     settings = prow["settings"]
     settings.setdefault("slots", {})[str(index)] = entry
-    await _save_slots(conn, printer_id, settings)
+    await manager.save_settings(conn, printer_id, settings)
     return {"printer": printer, "state": manager.public(printer_id)}
 
 
@@ -617,5 +602,5 @@ async def reset_slot(
         raise HTTPException(404, {"code": "printer_not_found"})
     settings = prow["settings"]
     (settings.get("slots") or {}).pop(str(index), None)
-    await _save_slots(conn, printer_id, settings)
+    await manager.save_settings(conn, printer_id, settings)
     return {"state": manager.public(printer_id)}

@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 
 from . import machines, scene
+from .library import library
 from .profiles import Library, ProfileError, first_value
 
 # Build plates as Plateful calls them → Orca name (`curr_bed_type`)
@@ -135,8 +136,6 @@ def machine_flat(m: dict) -> dict:
     """The model's resolved printer profile (generic models carry it, built-in ones are read from the library)."""
     if m.get("machine_flat"):
         return m["machine_flat"]
-    from .slicer import library  # slicer imports catalog
-
     return library().flat("machine", m["machine"], m["vendor"])
 
 
@@ -198,8 +197,6 @@ def model(model_id: str) -> dict:
     if isinstance(model_id, str) and model_id.startswith(machines.USER):
         return machines.user_model(model_id)
     if isinstance(model_id, str) and model_id.startswith(machines.ORCA):
-        from .slicer import library  # slicer imports catalog
-
         return machines.orca_model(library(), model_id)
     raise KeyError(model_id)
 
@@ -250,8 +247,6 @@ def system_filaments(lib: Library, m: dict) -> list[dict]:
 def fits(flat: dict, m: dict) -> bool:
     """Is a flat process/filament profile meant for this model?"""
     cp = flat.get("compatible_printers") or []
-    from .slicer import library  # slicer imports catalog
-
     if any(p in cp for p in library().printers_for(m["machine"])):
         return True
     if m.get("generic") and not cp:
@@ -796,3 +791,35 @@ def pick_filament(
         return (s, -len(c["name"]))
 
     return max(same_type, key=score)["name"]
+
+
+def filament_profiles(model_id: str, tools: list[dict], mapping: list[int], wanted: list[dict]) -> list[str]:
+    """Filament profile per model filament from what is loaded in the mapped tool/slot."""
+    lib = library()
+    by_index = {t["index"]: t for t in tools}
+    out = []
+    allowed = None
+    for i, want in enumerate(wanted or [{}]):
+        t = by_index.get(mapping[i]) if i < len(mapping) else None
+        named = ((t or {}).get("profile") or {}).get("name") if not ((t or {}).get("profile") or {}).get("id") else None
+        if named:  # Orca profile set by hand for this slot (printers/slots.py)
+            if allowed is None:
+                allowed = {x["name"] for x in system_filaments(lib, model(model_id))}
+            if named in allowed:
+                out.append(named)
+                continue
+        material = (t or {}).get("type") or want.get("type") or "PLA"
+        try:
+            out.append(
+                pick_filament(
+                    lib,
+                    model_id,
+                    material,
+                    (t or {}).get("sub_type"),
+                    (t or {}).get("vendor"),
+                    (t or {}).get("bambu_id"),
+                )
+            )
+        except KeyError:
+            out.append(pick_filament(lib, model_id, "PLA"))
+    return out

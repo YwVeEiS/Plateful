@@ -24,8 +24,8 @@ import sqlite3
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from . import samples, tuning, userprofiles
-from .auth import current_user
+from . import samples, store, tuning, userprofiles
+from .auth import current_user, iso, now_utc
 from .db import get_db, row, rows, transaction
 from .engine import catalog, slicer
 from .engine.profiles import first_value
@@ -89,8 +89,6 @@ MATERIAL_KEYS = (
 
 
 def _now() -> str:
-    from .auth import iso, now_utc
-
     return iso(now_utc())
 
 
@@ -697,18 +695,14 @@ async def apply_feedback(
 @router.get("/files/{file_id}/prefs")
 def get_prefs(file_id: int, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
     """Settings for the next print of a model (from the 'print failed' help), null when used up."""
-    from .printing import _get_file
-
-    r = _get_file(conn, file_id, user)
+    r = store.own_file(conn, file_id, user)
     return {"next": _next_active(conn, r["id"], _file_prefs(conn, r["id"]))}
 
 
 @router.delete("/files/{file_id}/prefs/next")
 def delete_next(file_id: int, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
     """'Undo': the next print uses the normal settings again."""
-    from .printing import _get_file
-
-    r = _get_file(conn, file_id, user)
+    r = store.own_file(conn, file_id, user)
     prefs = _file_prefs(conn, r["id"])
     prefs.pop("next", None)
     conn.execute("UPDATE files SET prefs = ? WHERE id = ?", (json.dumps(prefs), r["id"]))

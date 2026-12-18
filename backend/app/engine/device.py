@@ -31,11 +31,9 @@ import uuid
 import zipfile
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, HTTPException, Request, Response
 
 from .. import config
-from ..auth import current_user
-from ..db import get_db
 from . import slicer
 
 DEVICE_TIMEOUT = 900  # how long the server waits for the device
@@ -403,14 +401,6 @@ def _cors(request: Request) -> dict:
 def _error(status: int, detail, headers: dict) -> Response:
     """Error with CORS headers, otherwise the page only sees "Load failed"."""
     return Response(json.dumps({"detail": detail}), status_code=status, media_type="application/json", headers=headers)
-
-
-@router.get("/api/slices/{sid}/device-job-lean")
-def device_job_lean(sid: int, user: dict = Depends(current_user), conn=Depends(get_db)):
-    """Server: the package without the meshes the device already has (job_zip_lean)."""
-    from ..printing import _device_slice  # printing imports this module
-
-    return Response(job_zip_lean(_device_slice(conn, sid, user)), media_type="application/zip")
 
 
 @router.options("/api/device/slice")

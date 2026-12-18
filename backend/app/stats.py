@@ -18,9 +18,12 @@ import sqlite3
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
 
-from . import config
+from . import config, hooks, spools, store
 from .auth import current_user
 from .db import get_app_settings, get_db, row, rows
+from .engine import catalog
+from .printers.manager import manager
+from .troubleshoot import ratings
 
 router = APIRouter(prefix="/api", tags=["stats"])
 
@@ -29,6 +32,10 @@ ENDED = ("done", "failed", "cancelled")
 
 def thumbs_dir():
     return config.DATA_DIR / "history"
+
+
+async def _on_job_ended(job_id: int, slice_id: int, share: float) -> None:
+    keep_thumb(job_id, slice_id)
 
 
 def keep_thumb(job_id: int, slice_id: int) -> None:
@@ -98,8 +105,6 @@ def _fallback_usage(j: dict, per_kg: float) -> list[dict]:
 
 def power_w(model_id: str | None, settings: dict | str | None) -> int:
     """Power while printing: own value of the printer, otherwise the default of its model."""
-    from .engine import catalog
-
     if isinstance(settings, str):
         try:
             settings = json.loads(settings)
@@ -174,8 +179,6 @@ def _public(j: dict, usage: list[dict], watts: float = 0, per_kwh: float = 0, ra
 
 def _collect(conn, where: str, args: list, limit: int | None = None, full: bool = True) -> list[dict]:
     """Jobs with usage and costs; `full=False` leaves out preview image, error and planned time (statistics)."""
-    from .troubleshoot import ratings
-
     settings = get_app_settings(conn)
     per_kg = settings.get("price_per_kg") or 0
     per_kwh = settings.get("price_per_kwh") or 0
@@ -360,16 +363,11 @@ def stats(
 @router.get("/slices/{sid}/cost")
 async def slice_cost(sid: int, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
     """Estimated filament cost of a slice result: price of the spool in the mapped slot, otherwise the default price."""
-    from .printing import _get_slice
-
-    return await estimate(conn, _get_slice(conn, sid, user))
+    return await estimate(conn, store.own_slice(conn, sid, user))
 
 
 async def estimate(conn, s: dict) -> dict:
     """Cost and spools running low for a slice row (also used before starting on its own)."""
-    from . import spools
-    from .printers.manager import manager
-
     settings = get_app_settings(conn)
     res = json.loads(s["result"] or "{}")
     params = json.loads(s["params"] or "{}")
@@ -441,3 +439,6 @@ async def estimate(conn, s: dict) -> dict:
         "power_w": watts,
         "cost_total": round(total + e_cost, 2),
     }
+
+
+hooks.job_ended.append(_on_job_ended)

@@ -14,6 +14,7 @@ import os
 import re
 import sqlite3
 import time
+from collections.abc import Callable
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -21,9 +22,12 @@ from pydantic import BaseModel, Field
 from . import config, db
 from .auth import current_user
 from .db import get_db, rows, transaction
+from .printers.manager import manager
 
 log = logging.getLogger("plateful.push")
 router = APIRouter(prefix="/api/push", tags=["push"])
+# URL of a sample frame of the failure detection for the test notification; set by detect.py (which imports push)
+sample_image: Callable[[], str] | None = None
 
 KEY_FILE = config.DATA_DIR / "vapid.pem"
 SUBJECT = os.environ.get("PLATEFUL_PUSH_SUBJECT", "mailto:plateful@example.com")
@@ -131,8 +135,6 @@ async def test(body: TestIn | None = None, user: dict = Depends(current_user)):
     if body and body.image:
         if user["role"] != "admin":
             raise HTTPException(403, {"code": "admin_only"})
-        from .detect import image_url
-
         post = "/api/push/test/action"
         n = await notify(
             "test",
@@ -141,7 +143,7 @@ async def test(body: TestIn | None = None, user: dict = Depends(current_user)):
             url="#/",
             tag="test-detect",
             user_id=user["id"],
-            image=image_url(0),
+            image=sample_image() if sample_image else None,
             actions=[
                 {"action": "resume", "title": "Weiterdrucken (Fehlalarm)", "post": post, "body": {"then": "resume"}},
                 {"action": "cancel", "title": "Abbrechen", "post": post, "body": {"then": "cancel"}},
@@ -177,7 +179,7 @@ async def test_action(body: TestActionIn, user: dict = Depends(current_user)):
 
 
 def _send_one(sub: dict, payload: str) -> int:
-    from pywebpush import WebPushException, webpush
+    from pywebpush import WebPushException, webpush  # optional: not on the device (requirements-device.txt)
 
     try:
         webpush(
@@ -257,8 +259,6 @@ async def notify(
 
 
 def printer_name(printer_id: int) -> str:
-    from .printers.manager import manager
-
     return (manager.rows.get(printer_id) or {}).get("name") or "Drucker"
 
 
@@ -391,8 +391,6 @@ def refill_text(r: dict) -> str:
 
 
 async def on_printer_change(printer_id: int, prev: dict, cur: dict) -> None:
-    from .printers.manager import manager
-
     was, now = prev.get("status"), cur.get("status")
     refill = cur.get("stage") == "refilling" and prev.get("stage") != "refilling" and was and was != "offline"
     if not refill and (not was or was == now):

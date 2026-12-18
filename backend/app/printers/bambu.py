@@ -10,6 +10,7 @@ upload send close_notify (otherwise the X1 reports "426"), but wait only briefly
 from __future__ import annotations
 
 import asyncio
+import datetime as dt
 import ftplib
 import hashlib
 import json
@@ -671,8 +672,6 @@ _MONTHS = {
 
 def parse_list(lines: list[str]) -> list[dict]:
     """Unix LIST lines of the Bambu FTP: [{"name", "size", "dir", "modified"}]."""
-    import datetime as dt
-
     out = []
     now = dt.datetime.now()
     for ln in lines:
@@ -704,8 +703,6 @@ def parse_list(lines: list[str]) -> list[dict]:
 
 def _video_time(name: str) -> float | None:
     """video_2026-11-28_16-47-00.avi → Unix time."""
-    import datetime as dt
-
     m = re.search(r"(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})-(\d{2})", name)
     if not m:
         return None

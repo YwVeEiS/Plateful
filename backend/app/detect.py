@@ -163,6 +163,9 @@ def image_url(hit: int | str, now: float | None = None) -> str:
     return f"/api/detect/hits/{hit}.jpg?exp={exp}&sig={_sig(str(hit), exp)}"
 
 
+push.sample_image = lambda: image_url(0)
+
+
 def check_sig(hit: str, exp: int, sig: str, now: float | None = None) -> bool:
     return exp >= (now or time.time()) and hmac.compare_digest(_sig(hit, exp), sig or "")
 

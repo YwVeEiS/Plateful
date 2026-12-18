@@ -20,11 +20,10 @@ import sqlite3
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from . import db, push
+from . import db, hooks, push
 from .auth import admin_user, current_user, iso, now_utc
 from .db import get_db, row, rows, transaction
 from .engine import catalog
-from .printers.manager import manager
 
 log = logging.getLogger("plateful.maintenance")
 router = APIRouter(prefix="/api/printers", tags=["maintenance"])
@@ -186,7 +185,7 @@ def reminder_text(tasks: list[str]) -> str:
 
 
 async def on_printer_change(printer_id: int, prev: dict, cur: dict) -> None:
-    # after printing.on_printer_change (registered earlier), so the ended job already counts
+    # a jobs_updated hook: after printing.on_printer_change, so the ended job already counts
     if prev.get("status") not in BUSY or cur.get("status") in BUSY or cur.get("status") == "offline":
         return
     tasks = due_unnotified(printer_id)
@@ -194,4 +193,4 @@ async def on_printer_change(printer_id: int, prev: dict, cur: dict) -> None:
         await push.notify_printer("maintenance", printer_id, "Wartung fällig", reminder_text(tasks))
 
 
-manager.listeners.append(on_printer_change)
+hooks.jobs_updated.append(on_printer_change)

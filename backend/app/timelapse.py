@@ -20,6 +20,7 @@ import shutil
 import time
 from datetime import UTC, datetime
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse, Response
@@ -169,8 +170,6 @@ def _status(printer_id: int, name: str) -> dict:
 
 
 def _q(name: str) -> str:
-    from urllib.parse import quote
-
     return quote(name, safe="")
 
 
