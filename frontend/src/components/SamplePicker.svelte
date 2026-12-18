@@ -7,11 +7,14 @@
   import { post } from '../lib/api.js';
   import { go } from '../lib/router.svelte.js';
   import { toast } from '../lib/ui.svelte.js';
+  import { sampleGroups, watchKey } from '../lib/learnmodels.js';
 
   let { open = $bindable(false), models = [] } = $props();
 
   let busy = $state(null); // id being taken
   let noThumb = $state({});
+  // B9: models marked "learn" come first, in the group "For learning", with what to watch for
+  const groups = $derived(sampleGroups(models));
 
   async function take(m) {
     if (busy) return;
@@ -28,10 +31,10 @@
   }
 </script>
 
-<Sheet bind:open title={t('samples.title')}>
-  <p class="hint caption">{t('samples.hint')}</p>
+{#snippet grid(list, learn)}
+  {#if list.length}
   <ul class="grid">
-    {#each models as m (m.id)}
+    {#each list as m (m.id)}
       <li>
         <button type="button" class="card" onclick={() => take(m)} disabled={!!busy} aria-busy={busy === m.id}>
           <span class="thumb">
@@ -45,18 +48,50 @@
           <span class="text">
             <span class="name">{m.title}</span>
             <span class="desc">{t(`samples.desc.${m.id}`)}</span>
+            {#if learn}<span class="watch"><b>{t('learnmodels.watch_label')}</b> {t(watchKey(m.id))}</span>{/if}
             <span class="src">{m.source} · {m.license || t('samples.unknown_license')}</span>
           </span>
         </button>
       </li>
     {/each}
   </ul>
+  {/if}
+{/snippet}
+
+<Sheet bind:open title={t('samples.title')}>
+  <p class="hint caption">{t('samples.hint')}</p>
+  {#if groups.learn.length}
+    <h3 class="group">{t('learnmodels.group')}</h3>
+    <p class="hint caption">{t('learnmodels.group_text')}</p>
+    {@render grid(groups.learn, true)}
+    {#if groups.other.length}<h3 class="group">{t('learnmodels.more')}</h3>{/if}
+  {/if}
+  {@render grid(groups.other, false)}
 </Sheet>
 
 <style>
   .hint {
     color: var(--text-2);
     margin: 0 0 14px;
+  }
+  .group {
+    font-size: 15px;
+    font-weight: 600;
+    margin: 18px 0 6px;
+  }
+  .group:first-of-type {
+    margin-top: 0;
+  }
+  .grid + .group {
+    margin-top: 20px;
+  }
+  .watch {
+    font-size: 13px;
+    color: var(--text-2);
+  }
+  .watch b {
+    font-weight: 600;
+    color: var(--text);
   }
   .grid {
     list-style: none;

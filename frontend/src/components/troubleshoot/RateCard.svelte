@@ -8,6 +8,7 @@
   import { t, errorText } from '../../lib/i18n.svelte.js';
   import { get, post } from '../../lib/api.js';
   import { toast } from '../../lib/ui.svelte.js';
+  import { checkKey, nextKey, nextHref } from '../../lib/learnmodels.js';
 
   let { job = null } = $props();
 
@@ -24,19 +25,23 @@
   let checked = $state(null);
   let open = $state(false);
   let busy = $state(false);
+  let learn = $state(null); // B9: {id, title, next} when the job printed a learning model
 
   $effect(() => {
     const id = job?.id;
     if (!id || checked === id) return;
     checked = id;
     rated = null;
+    learn = null;
     if (hiddenIds().includes(id)) {
       rated = id;
       return;
     }
     get(`/jobs/${id}/feedback`)
       .then((r) => {
-        if (r.feedback && checked === id) rated = id;
+        if (checked !== id) return;
+        if (r.feedback) rated = id;
+        learn = r.learn ?? null;
       })
       .catch(() => null);
   });
@@ -67,10 +72,16 @@
   <List header={job.status === 'done' ? t('trouble.rate_title') : t('trouble.title')}>
     <div class="card">
       <p>{job.status === 'done' ? t('trouble.card_done', { name: job.name }) : t('trouble.card_failed')}</p>
+      {#if learn && job.status === 'done'}
+        <p class="learn"><b>{t('learnmodels.check_label', { name: learn.title })}</b> {t(checkKey(learn.id))}</p>
+      {/if}
       <div class="acts">
         {#if job.status === 'done'}
           <Button kind="secondary" size="sm" {busy} onclick={good}><Icon name="check" size={15} stroke={2.4} />{t('trouble.rate_good')}</Button>
           <Button kind="gray" size="sm" onclick={() => (open = true)}>{t('trouble.rate_bad')}</Button>
+          {#if learn?.next}
+            <Button kind="gray" size="sm" href={nextHref(learn, job)}>{t(nextKey(learn.id))}</Button>
+          {/if}
         {:else}
           <Button kind="secondary" size="sm" onclick={() => (open = true)}><Icon name="bulb" size={15} stroke={2.2} />{t('trouble.open')}</Button>
           <Button kind="gray" size="sm" onclick={hide}>{t('trouble.dismiss')}</Button>
@@ -89,6 +100,14 @@
   .card p {
     margin: 0 0 10px;
     overflow-wrap: anywhere;
+  }
+  .card p.learn {
+    font-size: 14px;
+    color: var(--text-2);
+  }
+  .learn b {
+    font-weight: 600;
+    color: var(--text);
   }
   .acts {
     display: flex;
