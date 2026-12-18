@@ -275,6 +275,7 @@ def compatible(lib: Library, kind: str, machine_name: str, machine_flat: dict) -
     """Process or filament profiles Orca would offer for this printer."""
     def make():
         own, universal = [], []
+        printers = lib.printers_for(machine_name)
         for name in lib.names(kind):
             try:
                 d = lib.flat(kind, name)
@@ -282,7 +283,7 @@ def compatible(lib: Library, kind: str, machine_name: str, machine_flat: dict) -
                 continue
             cp = d.get("compatible_printers") or []
             if cp:
-                if machine_name in cp:
+                if any(p in cp for p in printers):
                     own.append(name)
                 continue
             cond = d.get("compatible_printers_condition") or ""

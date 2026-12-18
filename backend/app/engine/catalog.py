@@ -178,7 +178,8 @@ def system_filaments(lib: Library, m: dict) -> list[dict]:
 def fits(flat: dict, m: dict) -> bool:
     """Is a flat process/filament profile meant for this model?"""
     cp = flat.get("compatible_printers") or []
-    if m["machine"] in cp:
+    from .slicer import library  # slicer imports catalog
+    if any(p in cp for p in library().printers_for(m["machine"])):
         return True
     if m.get("generic") and not cp:
         cond = flat.get("compatible_printers_condition") or ""

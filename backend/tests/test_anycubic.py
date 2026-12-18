@@ -122,8 +122,9 @@ def test_handshake_lan_mode_off(fake):
 def test_probe(fake):
     found = asyncio.run(anycubic.probe("192.0.2.10"))
     assert found["protocol"] == "anycubic" and found["name"] == "Anycubic Kobra S1 Max"
-    assert found["model"] is None and found["serial"] == "SERIAL1"  # no S1 Max profile in Orca 2.4.1
+    assert found["model"] == "orca:Anycubic Kobra S1 Max 0.4 nozzle" and found["serial"] == "SERIAL1"
     assert anycubic.model_for(20025) == "orca:Anycubic Kobra S1 0.4 nozzle"
+    assert anycubic.model_for("20029") == "orca:Anycubic Kobra S1 Max 0.4 nozzle"
 
 
 def test_idle_state_and_temps():
@@ -365,3 +366,22 @@ def test_probe_tool_decrypts_and_hides():
         assert secret not in text
     assert out["urls"]["rtspUrl"] == "http://<ip>:18088/flv"
     assert out["project"] == {"filename": ".3mf_temp/<file1>.gcode", "progress": 5}
+
+
+
+@needs_profiles
+def test_kobra_s1_max_is_built_in(lib):  # noqa: F811
+    m = catalog.model("orca:Anycubic Kobra S1 Max 0.4 nozzle")
+    assert m["protocol"] == "anycubic" and m["vendor"] == "Anycubic"
+    flat = m["machine_flat"]
+    assert flat["printable_area"] == ["0x0", "350x0", "350x350", "0x350"] and flat["printable_height"] == "350"
+    assert flat["printer_model"] == "Anycubic Kobra S1 Max" and flat["nozzle_type"] == "hardened_steel"
+    # a value Orca 2.4.1 / 2.4.2 refuse stays out, the S1's is kept
+    assert "printer_flush_multiplier" not in flat and flat["retraction_distances_when_cut"] == ["18"]
+    # the S1's process and filament profiles
+    assert m["quality"]["standard"] == "0.20mm Standard @Anycubic Kobra S1 0.4 nozzle"
+    assert "Anycubic PLA @Anycubic Kobra S1 0.4 nozzle" in [f["name"] for f in catalog.system_filaments(lib, m)]
+    assert any(x["id"] == "orca:Anycubic Kobra S1 Max 0.4 nozzle" and x["protocol"] == "anycubic"
+               for x in machines.machine_list(lib))
+    # the crashing wipe_tower_extruder is dropped from the flattened process
+    assert "wipe_tower_extruder" not in lib.flat("process", m["quality"]["standard"])

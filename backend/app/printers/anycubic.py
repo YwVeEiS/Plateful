@@ -221,8 +221,9 @@ async def handshake(host: str) -> dict:
 
 
 def model_for(model_id) -> str | None:
-    """Orca machine profile for a model id (only the ones Orca 2.4.1 has; the S1 Max needs an imported profile)."""
-    name = {"20024": "Anycubic Kobra 3", "20025": "Anycubic Kobra S1"}.get(str(model_id))
+    """Machine profile for a model id (the ones Orca has, the S1 Max from Plateful's extra profiles)."""
+    name = {"20024": "Anycubic Kobra 3", "20025": "Anycubic Kobra S1",
+            "20029": "Anycubic Kobra S1 Max"}.get(str(model_id))
     return f"orca:{name} 0.4 nozzle" if name else None
 
 

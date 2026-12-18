@@ -52,6 +52,7 @@ fi
   --collect-data argon2 --copy-metadata fastapi \
   --exclude-module pywebpush --exclude-module py_vapid \
   --add-data "$ROOT/backend/app/migrations:app/migrations" \
+  --add-data "$ROOT/backend/app/profiles_extra:app/profiles_extra" \
   "$ROOT/backend/local_main.py"
 mv "$HERE/build/dist/plateful-server" "$DIST/server"
 
