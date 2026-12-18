@@ -258,13 +258,29 @@
   );
   const smartAdhesion = $derived(smart ? (smart.adhesion === 'on' || warpType ? 'on' : 'auto') : null);
   const smartOff = $derived(creatorPossible && useCreator);
+  // the printer's own overhang and bridge limits for the material of the first slot (calibration K3), else the
+  // fixed ones of lib/detect.js
+  let limits = $state(null);
+  const limitsKey = $derived.by(() => {
+    const m = tools.find((x) => x.index === mapping[0])?.type;
+    return printerId && m ? JSON.stringify([printerId, m]) : '';
+  });
+  $effect(() => {
+    const key = limitsKey;
+    limits = null;
+    if (!key) return;
+    const [p, m] = JSON.parse(key);
+    get(`/calibrations/limits?printer_id=${p}&material=${encodeURIComponent(m)}`)
+      .then((r) => key === limitsKey && (limits = r.match ?? null))
+      .catch(() => {});
+  });
   let detectTimer = null;
   function runDetect() {
     clearTimeout(detectTimer);
     detectTimer = setTimeout(async () => {
       if (!viewer || editing || painting) return;
       try {
-        smart = await viewer.detect();
+        smart = await viewer.detect(limits);
       } catch (e) {
         console.warn('detect', e);
         smart = null;
@@ -275,6 +291,7 @@
   $effect(() => {
     edit;
     extraEdits;
+    limits;
     if (!editing && !painting && viewerSettled) untrack(runDetect);
   });
   $effect(() => {
@@ -295,7 +312,7 @@
   async function autoOrient() {
     if (file?.ext === '.3mf' || edit || fromSlice) return;
     try {
-      const r = await viewer?.orientBest({ all: true, strict: true });
+      const r = await viewer?.orientBest({ all: true, strict: true, limits });
       oriented = r?.turned ? r : null;
     } catch (e) {
       console.warn('orient', e);
@@ -317,6 +334,7 @@
     const out = [t(sup)];
     if (warpType) out.push(t('smart.brim_warp', { type: warpType }));
     else if (smart.adhesion === 'on') out.push(t('smart.brim_small'));
+    if (limits) out.push(t('smart.limits', { a: `${Math.round(limits.overhang_angle)}°`, b: `${Math.round(limits.bridge_length)} mm` }));
     return out.join(' ');
   });
 

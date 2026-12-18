@@ -1,5 +1,8 @@
 // Calibration K3: overhangs and bridges → personal limits for the smart settings.
 export default {
+  smart: {
+    limits: 'Using your limits from the overhang test ({a} overhang, {b} bridge).',
+  },
   calib: {
     overhang_fins: 'Overhangs (angle from vertical)',
     overhang_bridges: 'Bridges (length)',
