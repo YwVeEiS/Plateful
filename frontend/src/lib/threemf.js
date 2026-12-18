@@ -50,7 +50,11 @@ function extruders(text) {
 }
 
 const PAINT_ATTRS = { color: 'paint_color', supports: 'paint_supports', seam: 'paint_seam' };
-const LEGACY = { color: 'slic3rpe:mmu_segmentation', supports: 'slic3rpe:custom_supports', seam: 'slic3rpe:custom_seam' };
+const LEGACY = {
+  color: 'slic3rpe:mmu_segmentation',
+  supports: 'slic3rpe:custom_supports',
+  seam: 'slic3rpe:custom_seam',
+};
 
 // Orca subdivision tree (hex, reversed order) → most common state by area (roughly)
 export function decodePaint(code) {
@@ -241,7 +245,10 @@ export function read3mf(buf, { items = null } = {}) {
     let m;
     while ((m = cre.exec(body))) {
       const p = attr(m[1], 'path', true) || path;
-      node.children.push({ m: m12(attr(m[1], 'transform')), node: build(p, attr(m[1], 'objectid'), extruder, depth + 1) });
+      node.children.push({
+        m: m12(attr(m[1], 'transform')),
+        node: build(p, attr(m[1], 'objectid'), extruder, depth + 1),
+      });
     }
     return node;
   }

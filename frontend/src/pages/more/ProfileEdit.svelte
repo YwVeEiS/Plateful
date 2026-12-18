@@ -87,7 +87,13 @@
   }
 </script>
 
-<Page title={p?.name ?? t('profiles.title')} subtitle={p ? t(`profiles.${p.kind}`) : ''} backTo="/more/profiles" backLabel={t('profiles.title')} narrow>
+<Page
+  title={p?.name ?? t('profiles.title')}
+  subtitle={p ? t(`profiles.${p.kind}`) : ''}
+  backTo="/more/profiles"
+  backLabel={t('profiles.title')}
+  narrow
+>
   {#if error}
     <p class="note">{errorText(error)}</p>
   {:else if p}
@@ -112,12 +118,25 @@
     {#if p.kind === 'machine'}
       <p class="note">{t('profiles.machine_hint')}</p>
     {:else}
-      <FieldList groups={GROUPS[p.kind]} fields={p.fields} defaults={p.defaults} bind:values {label} {groupLabel} disabled={!p.editable} onset={save} />
+      <FieldList
+        groups={GROUPS[p.kind]}
+        fields={p.fields}
+        defaults={p.defaults}
+        bind:values
+        {label}
+        {groupLabel}
+        disabled={!p.editable}
+        onset={save}
+      />
     {/if}
 
     {#if p.other.length}
       <List footer={showOther ? t('profiles.other_hint') : ''}>
-        <Row title={t('profiles.other', { n: p.other.length })} onclick={() => (showOther = !showOther)} chevron={!showOther} />
+        <Row
+          title={t('profiles.other', { n: p.other.length })}
+          onclick={() => (showOther = !showOther)}
+          chevron={!showOther}
+        />
         {#if showOther}
           <p class="keys">{p.other.join(', ')}</p>
         {/if}

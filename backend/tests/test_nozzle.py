@@ -20,9 +20,14 @@ def test_effective_type():
 
 
 def test_abrasive():
-    fils = [{"required_nozzle_HRC": ["3"]}, {"required_nozzle_HRC": ["40"]}, {},
-            {"required_nozzle_HRC": ["3"], "filament_type": ["PA-CF"]}, {"name": "Generic PETG-GF @System"},
-            {"filament_type": ["PLA"], "name": "Fancy PLA CFX"}]
+    fils = [
+        {"required_nozzle_HRC": ["3"]},
+        {"required_nozzle_HRC": ["40"]},
+        {},
+        {"required_nozzle_HRC": ["3"], "filament_type": ["PA-CF"]},
+        {"name": "Generic PETG-GF @System"},
+        {"filament_type": ["PLA"], "name": "Fancy PLA CFX"},
+    ]
     assert nozzle.abrasive(fils, {"nozzle_type": ["brass"]}, None) == [1, 3, 4]
     assert nozzle.abrasive(fils, {"nozzle_type": ["brass"]}, "hardened_steel") == []
     assert nozzle.abrasive(fils, {"nozzle_type": ["stainless_steel"]}, None) == [1, 3, 4]

@@ -36,7 +36,8 @@ export function startPrinters() {
   if (started) return;
   started = true;
   onLive((msg) => {
-    if (msg.type === 'hello' && store.loaded) loadPrinters(); // fetch fresh after reconnecting
+    if (msg.type === 'hello' && store.loaded)
+      loadPrinters(); // fetch fresh after reconnecting
     else if (msg.type === 'printer') upsertPrinter(msg.printer);
     else if (msg.type === 'printer_removed') store.printers = store.printers.filter((p) => p.id !== msg.id);
     else if (msg.type === 'job') upsertJob(msg.job);
@@ -78,7 +79,13 @@ export async function refreshCatalog() {
 // every printer model the slicer knows, for the model picker (loaded on first use)
 let machines = null;
 export function loadMachines() {
-  if (!machines) machines = get('/catalog/machines').then((r) => r.machines).catch((e) => { machines = null; throw e; });
+  if (!machines)
+    machines = get('/catalog/machines')
+      .then((r) => r.machines)
+      .catch((e) => {
+        machines = null;
+        throw e;
+      });
   return machines;
 }
 
@@ -87,7 +94,10 @@ export function loadMachines() {
 export function samePrinter(model, creator) {
   const m = store.catalog?.models?.[model];
   if (!creator || !m) return true;
-  const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const norm = (s) =>
+    String(s || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, '');
   const c = norm(creator);
   return [m.label, m.machine].some((n) => norm(n) && (c.startsWith(norm(n)) || norm(n).startsWith(c)));
 }

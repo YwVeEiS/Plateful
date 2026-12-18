@@ -20,7 +20,8 @@
     <div class="text">
       <strong>{t('wishes.banner', { name: wish.from })}</strong>
       <span class="sub">
-        {#if wish.copies > 1}{t('wishes.copies_n', { n: wish.copies })} · {/if}
+        {#if wish.copies > 1}{t('wishes.copies_n', { n: wish.copies })} ·
+        {/if}
         {#if wish.colors.length}
           {#each wish.colors as c, i (i)}<i style:background={c.color} title={c.material}></i>{/each}
         {:else}

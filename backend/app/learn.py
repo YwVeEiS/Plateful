@@ -10,6 +10,7 @@ Read-only on jobs, slices, files, calibrations and print_feedback. The only thin
 A new calibration (K2 fit/shrink …) is one entry in CALIB_STEPS; its label and text come from the calib locale
 (`calib.kind.<kind>`, `calib.explain.<kind>`).
 """
+
 from __future__ import annotations
 
 import json
@@ -36,14 +37,36 @@ CALIB_STEPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("overhang", APPLIED),
 )
 # steps in order; calibration steps are "calib_<kind>"
-STEPS: tuple[str, ...] = ("printer", "test_print", *(f"calib_{k}" for k, _ in CALIB_STEPS),
-                          "own_model", "supports", "brim", "multicolor", "rated_good")
-GROUPS = {"printer": "start", "test_print": "start", "own_model": "practice", "supports": "practice",
-          "brim": "practice", "multicolor": "practice", "rated_good": "practice",
-          **{f"calib_{k}": "calibrate" for k, _ in CALIB_STEPS}}
+STEPS: tuple[str, ...] = (
+    "printer",
+    "test_print",
+    *(f"calib_{k}" for k, _ in CALIB_STEPS),
+    "own_model",
+    "supports",
+    "brim",
+    "multicolor",
+    "rated_good",
+)
+GROUPS = {
+    "printer": "start",
+    "test_print": "start",
+    "own_model": "practice",
+    "supports": "practice",
+    "brim": "practice",
+    "multicolor": "practice",
+    "rated_good": "practice",
+    **{f"calib_{k}": "calibrate" for k, _ in CALIB_STEPS},
+}
 # where the button of an open step leads (hash route of the web app); calibration: More → Calibrate
-ACTIONS = {"printer": "/setup", "test_print": "/print?samples=1", "own_model": "/print", "supports": "/print",
-           "brim": "/print", "multicolor": "/print", "rated_good": "/more/stats"}
+ACTIONS = {
+    "printer": "/setup",
+    "test_print": "/print?samples=1",
+    "own_model": "/print",
+    "supports": "/print",
+    "brim": "/print",
+    "multicolor": "/print",
+    "rated_good": "/more/stats",
+}
 # test prints for "test print": the small test models that come with Plateful
 TEST_SAMPLES = ("orca-cube", "voron-cube", "benchy", "fdmtest")
 # how many finished jobs are looked at (newest first): enough for the ticks, cheap on a big history
@@ -78,10 +101,13 @@ def job_facts(conn, user_id: int) -> dict:
     test_names = {s.file for s in samples.CATALOG if s.id in TEST_SAMPLES}
     other_samples = {s.file for s in samples.CATALOG} - test_names
     facts = dict.fromkeys(("test_print", "own_model", "supports", "brim", "multicolor"), False)
-    for r in rows(conn.execute(
+    for r in rows(
+        conn.execute(
             "SELECT s.params, f.name, f.kind FROM jobs j JOIN slices s ON s.id = j.slice_id "
             "JOIN files f ON f.id = s.file_id WHERE j.user_id = ? AND j.status = 'done' ORDER BY j.id DESC LIMIT ?",
-            (user_id, JOB_SCAN))):
+            (user_id, JOB_SCAN),
+        )
+    ):
         if r["kind"] == "calibration":
             continue
         p = _json(r["params"])
@@ -106,19 +132,28 @@ def calib_results(conn, user_id: int) -> dict:
     """Newest finished calibration per kind of the account: {kind: {printer_id, printer, tool, material, values}}."""
     out: dict = {}
     kinds = {k: st for k, st in CALIB_STEPS}
-    for r in rows(conn.execute(
+    for r in rows(
+        conn.execute(
             "SELECT c.kind, c.status, c.printer_id, c.tool, c.material, c.value, c.params, p.name AS printer "
             "FROM calibrations c LEFT JOIN printers p ON p.id = c.printer_id "
-            "WHERE c.user_id = ? ORDER BY c.updated_at DESC, c.id DESC", (user_id,))):
+            "WHERE c.user_id = ? ORDER BY c.updated_at DESC, c.id DESC",
+            (user_id,),
+        )
+    ):
         k = r["kind"]
         if k in out or k not in kinds or r["status"] not in kinds[k]:
             continue
         params = _json(r["params"])
         applied = params.get("applied") if isinstance(params.get("applied"), dict) else {}
         values = applied.get("new") or params.get("result") or {}
-        out[k] = {"printer_id": r["printer_id"], "printer": r["printer"] or "", "tool": r["tool"],
-                  "material": r["material"], "value": r["value"],
-                  "values": values if isinstance(values, dict) else {}}
+        out[k] = {
+            "printer_id": r["printer_id"],
+            "printer": r["printer"] or "",
+            "tool": r["tool"],
+            "material": r["material"],
+            "value": r["value"],
+            "values": values if isinstance(values, dict) else {},
+        }
     return out
 
 
@@ -127,8 +162,12 @@ def slot_calibrations(conn) -> list[dict]:
     result goes into the slot's profile, which all accounts print with)."""
     done: dict[tuple[int, int, str], list[str]] = {}
     kinds = {k: st for k, st in CALIB_STEPS}
-    for r in rows(conn.execute("SELECT DISTINCT printer_id, tool, UPPER(material) AS material, kind, status "
-                               "FROM calibrations WHERE status != 'discarded'")):
+    for r in rows(
+        conn.execute(
+            "SELECT DISTINCT printer_id, tool, UPPER(material) AS material, kind, status "
+            "FROM calibrations WHERE status != 'discarded'"
+        )
+    ):
         if r["kind"] in kinds and r["status"] in kinds[r["kind"]]:
             lst = done.setdefault((r["printer_id"], r["tool"], r["material"]), [])
             if r["kind"] not in lst:
@@ -144,10 +183,17 @@ def slot_calibrations(conn) -> list[dict]:
                 continue
             material = str(t["type"]).upper()
             got = done.get((p["id"], t["index"], material), [])
-            out.append({"printer_id": p["id"], "printer": p["name"], "tool": t["index"],
-                        "label": str(t.get("label") or t["index"] + 1),
-                        "material": material, "color": t.get("color"),
-                        "done": sorted(got, key=order.index)})
+            out.append(
+                {
+                    "printer_id": p["id"],
+                    "printer": p["name"],
+                    "tool": t["index"],
+                    "label": str(t.get("label") or t["index"] + 1),
+                    "material": material,
+                    "color": t.get("color"),
+                    "done": sorted(got, key=order.index),
+                }
+            )
     return out
 
 
@@ -155,12 +201,16 @@ def overview(conn, user: dict) -> dict:
     state = clean_state(_settings(user).get("learn"))
     facts = job_facts(conn, user["id"])
     results = calib_results(conn, user["id"])
-    rated = conn.execute("SELECT 1 FROM print_feedback WHERE user_id = ? AND rating = 'good' LIMIT 1",
-                         (user["id"],)).fetchone() is not None
+    rated = (
+        conn.execute(
+            "SELECT 1 FROM print_feedback WHERE user_id = ? AND rating = 'good' LIMIT 1", (user["id"],)
+        ).fetchone()
+        is not None
+    )
     has_printer = bool(manager.rows)
     steps = []
     for sid in STEPS:
-        kind = sid[len("calib_"):] if sid.startswith("calib_") else None
+        kind = sid[len("calib_") :] if sid.startswith("calib_") else None
         if sid == "printer":
             done = has_printer
         elif sid == "rated_good":
@@ -172,14 +222,27 @@ def overview(conn, user: dict) -> dict:
         action = "/more/calibrate" if kind else ACTIONS[sid]
         if sid == "printer" and user["role"] != "admin":
             action = None  # only admins add printers
-        steps.append({"id": sid, "group": GROUPS[sid], "kind": kind, "done": done,
-                      "skipped": not done and sid in state["skipped"], "action": action,
-                      "result": results.get(kind) if kind else None})
+        steps.append(
+            {
+                "id": sid,
+                "group": GROUPS[sid],
+                "kind": kind,
+                "done": done,
+                "skipped": not done and sid in state["skipped"],
+                "action": action,
+                "result": results.get(kind) if kind else None,
+            }
+        )
     open_ = [s for s in steps if not s["done"] and not s["skipped"]]
-    return {"hidden": state["hidden"], "skipped": state["skipped"], "steps": steps,
-            "done": sum(1 for s in steps if s["done"]), "total": len(steps),
-            "next": open_[0]["id"] if open_ else None,
-            "slots": slot_calibrations(conn) if has_printer else []}
+    return {
+        "hidden": state["hidden"],
+        "skipped": state["skipped"],
+        "steps": steps,
+        "done": sum(1 for s in steps if s["done"]),
+        "total": len(steps),
+        "next": open_[0]["id"] if open_ else None,
+        "slots": slot_calibrations(conn) if has_printer else [],
+    }
 
 
 @router.get("")

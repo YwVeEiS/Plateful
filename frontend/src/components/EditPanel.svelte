@@ -4,7 +4,19 @@
   import PartsPanel from './PartsPanel.svelte';
   import Icon from './Icon.svelte';
 
-  let { start = 'rotate', viewer, info = {}, outside = false, changed = false, plates = 1, project = false, oncut, cutting = false, filaments = 1, mixes = 0 } = $props();
+  let {
+    start = 'rotate',
+    viewer,
+    info = {},
+    outside = false,
+    changed = false,
+    plates = 1,
+    project = false,
+    oncut,
+    cutting = false,
+    filaments = 1,
+    mixes = 0,
+  } = $props();
 
   let tool = $state(start); // rotate | size | place | copies | cut | parts (start: tab "More …" came from)
   let cutZ = $state(null); // mm above the bottom
@@ -95,7 +107,12 @@
   <!-- what is chosen and what can be done with it: always in view, whatever tool is open -->
   <div class="selbar">
     {#if info?.count > 1}
-      <select class="pick" value={info?.selected ?? -1} onchange={(e) => act('select', Number(e.currentTarget.value))} aria-label={t('edit.pick')}>
+      <select
+        class="pick"
+        value={info?.selected ?? -1}
+        onchange={(e) => act('select', Number(e.currentTarget.value))}
+        aria-label={t('edit.pick')}
+      >
         <option value={-1}>{t('edit.all', { n: info.count })}</option>
         {#each info.objects ?? [] as name, i (i)}
           <option value={i}>{i + 1} · {name || t('edit.object_n', { n: i + 1 })}</option>
@@ -104,10 +121,24 @@
     {:else}
       <span class="pick one">{info?.objects?.[0] || t('edit.object_n', { n: 1 })}</span>
     {/if}
-    <button type="button" class="icon" onclick={() => act('undo')} disabled={!info?.canUndo} aria-label={t('edit.undo')} title={t('edit.undo')}>
+    <button
+      type="button"
+      class="icon"
+      onclick={() => act('undo')}
+      disabled={!info?.canUndo}
+      aria-label={t('edit.undo')}
+      title={t('edit.undo')}
+    >
       <Icon name="undo" size={18} stroke={2} />
     </button>
-    <button type="button" class="icon redo" onclick={() => act('redo')} disabled={!info?.canRedo} aria-label={t('edit.redo')} title={t('edit.redo')}>
+    <button
+      type="button"
+      class="icon redo"
+      onclick={() => act('redo')}
+      disabled={!info?.canRedo}
+      aria-label={t('edit.redo')}
+      title={t('edit.redo')}
+    >
       <Icon name="undo" size={18} stroke={2} />
     </button>
   </div>
@@ -126,7 +157,9 @@
     </button>
   </div>
   <p class="hint">
-    {#if flat}{t('edit.flat_hint')}{:else if info?.count > 1 && !sel}{t('edit.select_hint')}{:else}{t('edit.drag_hint')}{/if}
+    {#if flat}{t('edit.flat_hint')}{:else if info?.count > 1 && !sel}{t('edit.select_hint')}{:else}{t(
+        'edit.drag_hint',
+      )}{/if}
   </p>
 
   <div class="tools tabs">
@@ -135,7 +168,9 @@
     <button type="button" class:on={tool === 'place'} onclick={() => (tool = 'place')}>{t('edit.place')}</button>
     <button type="button" class:on={tool === 'copies'} onclick={() => (tool = 'copies')}>{t('edit.copies_tab')}</button>
     <button type="button" class:on={tool === 'parts'} onclick={() => (tool = 'parts')}>{t('parts.tool')}</button>
-    {#if oncut}<button type="button" class:on={tool === 'cut'} onclick={() => (tool = 'cut')}>{t('cut.tool')}</button>{/if}
+    {#if oncut}<button type="button" class:on={tool === 'cut'} onclick={() => (tool = 'cut')}>
+        {t('cut.tool')}
+      </button>{/if}
   </div>
 
   {#if tool === 'rotate'}
@@ -145,7 +180,9 @@
         <span class="ax">{t(`edit.rot_${ax}`)}</span>
         <div class="steps">
           {#each [-90, -15, 15, 90] as d (d)}
-            <button type="button" class="chip" onclick={() => act('rotate', ax, d)}>{d > 0 ? '+' : '−'}{Math.abs(d)}°</button>
+            <button type="button" class="chip" onclick={() => act('rotate', ax, d)}>
+              {d > 0 ? '+' : '−'}{Math.abs(d)}°
+            </button>
           {/each}
         </div>
       {/each}
@@ -153,10 +190,52 @@
   {:else if tool === 'size'}
     {#if sel}
       <div class="fields">
-        <label>{t('edit.scale')}<span class="in"><input type="number" inputmode="decimal" min="1" step="1" value={info.uniform === false ? '' : fmt(info.scale, 1).replace(',', '.')} placeholder="–" onchange={(e) => setScale(e.currentTarget.value)} /><small>%</small></span></label>
-        <label>{t('edit.width')}<span class="in"><input type="number" inputmode="decimal" step="0.1" value={fmt(info.w).replace(',', '.')} onchange={(e) => setSize('w', e.currentTarget.value)} /><small>mm</small></span></label>
-        <label>{t('edit.depth')}<span class="in"><input type="number" inputmode="decimal" step="0.1" value={fmt(info.d).replace(',', '.')} onchange={(e) => setSize('d', e.currentTarget.value)} /><small>mm</small></span></label>
-        <label>{t('edit.height')}<span class="in"><input type="number" inputmode="decimal" step="0.1" value={fmt(info.h).replace(',', '.')} onchange={(e) => setSize('h', e.currentTarget.value)} /><small>mm</small></span></label>
+        <label>
+          {t('edit.scale')}<span class="in">
+            <input
+              type="number"
+              inputmode="decimal"
+              min="1"
+              step="1"
+              value={info.uniform === false ? '' : fmt(info.scale, 1).replace(',', '.')}
+              placeholder="–"
+              onchange={(e) => setScale(e.currentTarget.value)}
+            /><small>%</small>
+          </span>
+        </label>
+        <label>
+          {t('edit.width')}<span class="in">
+            <input
+              type="number"
+              inputmode="decimal"
+              step="0.1"
+              value={fmt(info.w).replace(',', '.')}
+              onchange={(e) => setSize('w', e.currentTarget.value)}
+            /><small>mm</small>
+          </span>
+        </label>
+        <label>
+          {t('edit.depth')}<span class="in">
+            <input
+              type="number"
+              inputmode="decimal"
+              step="0.1"
+              value={fmt(info.d).replace(',', '.')}
+              onchange={(e) => setSize('d', e.currentTarget.value)}
+            /><small>mm</small>
+          </span>
+        </label>
+        <label>
+          {t('edit.height')}<span class="in">
+            <input
+              type="number"
+              inputmode="decimal"
+              step="0.1"
+              value={fmt(info.h).replace(',', '.')}
+              onchange={(e) => setSize('h', e.currentTarget.value)}
+            /><small>mm</small>
+          </span>
+        </label>
       </div>
       <label class="keep"><input type="checkbox" bind:checked={keep} />{t('edit.keep_ratio')}</label>
     {:else}
@@ -168,17 +247,47 @@
     {#if cutInfo && cutZ != null}
       <p class="hint">{t('cut.hint')}</p>
       <div class="cutrow">
-        <input type="range" min="0.2" max={Math.max(0.4, cutInfo.height - 0.2)} step="0.1" bind:value={cutZ} aria-label={t('cut.height')} />
-        <span class="in"><input type="number" inputmode="decimal" step="0.1" min="0.2" max={cutInfo.height} value={fmt(cutZ).replace(',', '.')}
-          onchange={(e) => { const n = num(e.currentTarget.value); if (n > 0 && n < cutInfo.height) cutZ = n; }} /><small>mm</small></span>
+        <input
+          type="range"
+          min="0.2"
+          max={Math.max(0.4, cutInfo.height - 0.2)}
+          step="0.1"
+          bind:value={cutZ}
+          aria-label={t('cut.height')}
+        />
+        <span class="in">
+          <input
+            type="number"
+            inputmode="decimal"
+            step="0.1"
+            min="0.2"
+            max={cutInfo.height}
+            value={fmt(cutZ).replace(',', '.')}
+            onchange={(e) => {
+              const n = num(e.currentTarget.value);
+              if (n > 0 && n < cutInfo.height) cutZ = n;
+            }}
+          /><small>mm</small>
+        </span>
       </div>
       <div class="tools">
-        <button type="button" class:on={keepPart === 'both'} onclick={() => (keepPart = 'both')}>{t('cut.keep_both')}</button>
-        <button type="button" class:on={keepPart === 'lower'} onclick={() => (keepPart = 'lower')}>{t('cut.keep_lower')}</button>
-        <button type="button" class:on={keepPart === 'upper'} onclick={() => (keepPart = 'upper')}>{t('cut.keep_upper')}</button>
+        <button type="button" class:on={keepPart === 'both'} onclick={() => (keepPart = 'both')}>
+          {t('cut.keep_both')}
+        </button>
+        <button type="button" class:on={keepPart === 'lower'} onclick={() => (keepPart = 'lower')}>
+          {t('cut.keep_lower')}
+        </button>
+        <button type="button" class:on={keepPart === 'upper'} onclick={() => (keepPart = 'upper')}>
+          {t('cut.keep_upper')}
+        </button>
       </div>
       {#if project}<p class="hint">{t('cut.project_hint')}</p>{/if}
-      <button type="button" class="wide on" disabled={cutting} onclick={() => oncut?.({ z: Number(cutZ), keep: keepPart })}>
+      <button
+        type="button"
+        class="wide on"
+        disabled={cutting}
+        onclick={() => oncut?.({ z: Number(cutZ), keep: keepPart })}
+      >
         {cutting ? t('cut.working') : t('cut.go')}
       </button>
     {:else}
@@ -187,19 +296,49 @@
   {:else if tool === 'copies'}
     <p class="hint">{t('edit.copies_hint')}</p>
     <div class="copies">
-      <label>{t('edit.copies')}<span class="in"><input type="number" inputmode="numeric" min="1" max="5000" step="1" bind:value={copies} /></span></label>
+      <label>
+        {t('edit.copies')}<span class="in">
+          <input type="number" inputmode="numeric" min="1" max="5000" step="1" bind:value={copies} />
+        </span>
+      </label>
       <button type="button" class="chip" onclick={fill} disabled={!info?.count}>{t('edit.fill')}</button>
     </div>
     {#if nofit}
       <p class="warn">{t('edit.fill_nofit')}</p>
     {:else if filled && plates > 1}
-      <p class="hint">{t('edit.fill_plates', { n: filled.plates.reduce((a, b) => a + b, 0), p: filled.plates.length, per: filled.perPlate })}</p>
+      <p class="hint">
+        {t('edit.fill_plates', {
+          n: filled.plates.reduce((a, b) => a + b, 0),
+          p: filled.plates.length,
+          per: filled.perPlate,
+        })}
+      </p>
     {/if}
   {:else}
     {#if sel}
       <div class="fields two">
-        <label>X<span class="in"><input type="number" inputmode="decimal" step="1" value={fmt(info.x).replace(',', '.')} onchange={(e) => setPos('x', e.currentTarget.value)} /><small>mm</small></span></label>
-        <label>Y<span class="in"><input type="number" inputmode="decimal" step="1" value={fmt(info.y).replace(',', '.')} onchange={(e) => setPos('y', e.currentTarget.value)} /><small>mm</small></span></label>
+        <label>
+          X<span class="in">
+            <input
+              type="number"
+              inputmode="decimal"
+              step="1"
+              value={fmt(info.x).replace(',', '.')}
+              onchange={(e) => setPos('x', e.currentTarget.value)}
+            /><small>mm</small>
+          </span>
+        </label>
+        <label>
+          Y<span class="in">
+            <input
+              type="number"
+              inputmode="decimal"
+              step="1"
+              value={fmt(info.y).replace(',', '.')}
+              onchange={(e) => setPos('y', e.currentTarget.value)}
+            /><small>mm</small>
+          </span>
+        </label>
       </div>
     {/if}
     <div class="row">

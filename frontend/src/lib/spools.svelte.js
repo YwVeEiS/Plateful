@@ -2,8 +2,17 @@
 import { get } from './api.js';
 import { onLive } from './live.svelte.js';
 
-export const spoolStore = $state({ loaded: false, loading: false, configured: false, reachable: true, error: null,
-  spools: [], currency: 'EUR', spoolman_url: '', price_per_kg: null });
+export const spoolStore = $state({
+  loaded: false,
+  loading: false,
+  configured: false,
+  reachable: true,
+  error: null,
+  spools: [],
+  currency: 'EUR',
+  spoolman_url: '',
+  price_per_kg: null,
+});
 
 let wanted = false;
 
@@ -13,9 +22,16 @@ export async function loadSpools() {
   spoolStore.loading = true;
   try {
     const r = await get('/spools');
-    Object.assign(spoolStore, { configured: r.configured, reachable: r.reachable !== false, error: r.error || null,
-      spools: r.spools || [], currency: r.currency || 'EUR', spoolman_url: r.spoolman_url || '',
-      price_per_kg: r.price_per_kg ?? null, loaded: true });
+    Object.assign(spoolStore, {
+      configured: r.configured,
+      reachable: r.reachable !== false,
+      error: r.error || null,
+      spools: r.spools || [],
+      currency: r.currency || 'EUR',
+      spoolman_url: r.spoolman_url || '',
+      price_per_kg: r.price_per_kg ?? null,
+      loaded: true,
+    });
   } catch (e) {
     spoolStore.error = e;
   } finally {

@@ -5,6 +5,7 @@ build volume). Bambu Studio and Orca only print the part above the bed anyway, s
 the bed plane and move everything below onto it. The mesh stays closed, the part above z = 0 stays exactly as it
 was, the part below becomes a flat sheet at z = 0 that no layer cuts.
 """
+
 from __future__ import annotations
 
 import re
@@ -17,17 +18,17 @@ ROOT = "3D/3dmodel.model"
 EPS = 1e-4
 
 _OBJ = re.compile(r'(<object\b[^>]*\bid="(\d+)"[^>]*>)(.*?)(</object>)', re.S)
-_COMP = re.compile(r'<component\b[^>]*?/>', re.S)
-_ITEM = re.compile(r'<item\b[^>]*?/>', re.S)
-_VERT = re.compile(r'<vertex\b[^>]*?/>')
-_TRI = re.compile(r'<triangle\b[^>]*?/>')
+_COMP = re.compile(r"<component\b[^>]*?/>", re.S)
+_ITEM = re.compile(r"<item\b[^>]*?/>", re.S)
+_VERT = re.compile(r"<vertex\b[^>]*?/>")
+_TRI = re.compile(r"<triangle\b[^>]*?/>")
 _PAINT = re.compile(r'\s(paint_color|paint_supports|paint_seam|slope_paint|fuzzy_skin)="([^"]*)"')
 
 
 def _split_attrs(tag: str) -> str:
     """Attributes for the pieces of a split triangle: its paint only if it's one colour (a subdivision tree
     doesn't fit the smaller triangles), everything else as it was."""
-    rest = re.sub(r'\s(v1|v2|v3)="[^"]*"', "", tag)[len("<triangle"):-2]
+    rest = re.sub(r'\s(v1|v2|v3)="[^"]*"', "", tag)[len("<triangle") : -2]
 
     def keep(m: re.Match) -> str:
         try:
@@ -35,6 +36,7 @@ def _split_attrs(tag: str) -> str:
         except scene.EditError:
             return ""
         return f' {m[1]}="{scene.encode_leaf(states.pop())}"' if len(states) == 1 and 0 not in states else ""
+
     return _PAINT.sub(keep, rest)
 
 
@@ -121,7 +123,7 @@ def flatten_mesh(mesh: str, m: list[float]) -> str | None:
             for k in range(3):
                 p[k] -= zs[n] * dz[k]
     vx = "".join(f'<vertex x="{x:.7g}" y="{y:.7g}" z="{z:.7g}"/>' for x, y, z in verts)
-    return f'<mesh><vertices>{vx}</vertices><triangles>{"".join(out)}</triangles></mesh>'
+    return f"<mesh><vertices>{vx}</vertices><triangles>{''.join(out)}</triangles></mesh>"
 
 
 def _model_path(path: str | None) -> str:
@@ -159,18 +161,21 @@ def flatten_project(src: Path, dst: Path) -> list[str]:
             if not obj or "<mesh" not in obj[3]:
                 continue
             body = obj[3]
-            mesh = re.search(r'<mesh>.*?</mesh>', body, re.S)
+            mesh = re.search(r"<mesh>.*?</mesh>", body, re.S)
             new = flatten_mesh(mesh[0], m) if mesh else None
             if new is None:
                 continue
-            body = body[:mesh.start()] + new + body[mesh.end():]
-            files[f] = xml[:obj.start()] + obj[1] + body + obj[4] + xml[obj.end():]
+            body = body[: mesh.start()] + new + body[mesh.end() :]
+            files[f] = xml[: obj.start()] + obj[1] + body + obj[4] + xml[obj.end() :]
             changed.append(f"{f}#{oid}")
         if not changed:
             return []
         with zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as zout:
             for info in z.infolist():
-                data = files[info.filename].encode() if info.filename in files and any(
-                    c.startswith(info.filename + "#") for c in changed) else z.read(info.filename)
+                data = (
+                    files[info.filename].encode()
+                    if info.filename in files and any(c.startswith(info.filename + "#") for c in changed)
+                    else z.read(info.filename)
+                )
                 zout.writestr(info, data)
     return changed

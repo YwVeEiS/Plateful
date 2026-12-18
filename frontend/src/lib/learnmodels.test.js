@@ -27,7 +27,10 @@ const entries = [...catalog.matchAll(/Sample\(\s*"([\w-]+)"([\s\S]*?)\),?(?=\n  
 }));
 
 test('Lernmodelle aus dem Backend gefunden', () => {
-  assert.deepEqual(entries.filter((e) => e.learn).map((e) => e.id), ['benchy', 'orca-cube', 'voron-cube', 'tolerance', 'stringhell']);
+  assert.deepEqual(
+    entries.filter((e) => e.learn).map((e) => e.id),
+    ['benchy', 'orca-cube', 'voron-cube', 'tolerance', 'stringhell'],
+  );
 });
 
 test('Texte für jedes Lernmodell in beiden Sprachen', () => {
@@ -42,10 +45,21 @@ test('Texte für jedes Lernmodell in beiden Sprachen', () => {
 });
 
 test('Gruppen im Picker', () => {
-  const models = [{ id: 'benchy', learn: true }, { id: 'bunny', learn: false }, { id: 'tolerance', learn: true }, { id: 'fdmtest' }];
+  const models = [
+    { id: 'benchy', learn: true },
+    { id: 'bunny', learn: false },
+    { id: 'tolerance', learn: true },
+    { id: 'fdmtest' },
+  ];
   const g = sampleGroups(models);
-  assert.deepEqual(g.learn.map((m) => m.id), ['benchy', 'tolerance']);
-  assert.deepEqual(g.other.map((m) => m.id), ['bunny', 'fdmtest']);
+  assert.deepEqual(
+    g.learn.map((m) => m.id),
+    ['benchy', 'tolerance'],
+  );
+  assert.deepEqual(
+    g.other.map((m) => m.id),
+    ['bunny', 'fdmtest'],
+  );
   assert.deepEqual(sampleGroups(null), { learn: [], other: [] });
 });
 

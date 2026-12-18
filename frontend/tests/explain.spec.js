@@ -28,7 +28,14 @@ const SIZES = {
 
 function profile(kind) {
   const base = answer('/profiles/1');
-  return { ...base, kind, fields: kind === 'process' ? PROCESS_FIELDS : FILAMENT_FIELDS, defaults: DEFAULTS, set: { wall_loops: 4 }, other: [] };
+  return {
+    ...base,
+    kind,
+    fields: kind === 'process' ? PROCESS_FIELDS : FILAMENT_FIELDS,
+    defaults: DEFAULTS,
+    set: { wall_loops: 4 },
+    other: [],
+  };
 }
 
 async function mockApi(page, { kind = 'process', theme = 'light', lang = 'de' } = {}) {
@@ -36,12 +43,15 @@ async function mockApi(page, { kind = 'process', theme = 'light', lang = 'de' } 
   await page.route('**/api/**', async (route) => {
     const path = new URL(route.request().url()).pathname.replace(/^\/api/, '');
     if (/\.(png|jpe?g)$/.test(path)) return route.fulfill({ status: 404, body: '' });
-    if (/^\/files\/\d+\/model$/.test(path)) return route.fulfill({ body: cubeStl(), contentType: 'application/octet-stream' });
+    if (/^\/files\/\d+\/model$/.test(path))
+      return route.fulfill({ body: cubeStl(), contentType: 'application/octet-stream' });
     if (route.request().method() !== 'GET') return route.fulfill({ json: {} });
     let json = answer(path);
     if (path === '/profiles/1') json = profile(kind);
     if (path === '/advanced') json = { fields: PROCESS_FIELDS, defaults: DEFAULTS, filament: 'PLA' };
-    const body = JSON.stringify(json).replaceAll('"theme":"light"', `"theme":"${theme}"`).replaceAll('"language":"de"', `"language":"${lang}"`);
+    const body = JSON.stringify(json)
+      .replaceAll('"theme":"light"', `"theme":"${theme}"`)
+      .replaceAll('"language":"de"', `"language":"${lang}"`);
     return route.fulfill({ contentType: 'application/json', body });
   });
 }
@@ -97,7 +107,12 @@ for (const [size, vp] of Object.entries(SIZES)) {
         await expect(sheet).toBeVisible();
         await expect(sheet.locator('.headline')).toContainText('Wände');
         await expect(sheet.locator('.group')).toHaveText('Wände und Füllung');
-        await expect(sheet.locator('h3')).toHaveText(['Was macht das?', 'Wann ändern?', 'Was passiert dann?', 'Beispiel']);
+        await expect(sheet.locator('h3')).toHaveText([
+          'Was macht das?',
+          'Wann ändern?',
+          'Was passiert dann?',
+          'Beispiel',
+        ]);
         await expect(sheet).toContainText('4–5 für Halter');
         const box = await sheet.locator('.sheet').boundingBox();
         expect(box.width).toBeLessThanOrEqual(vp.width);
@@ -127,7 +142,9 @@ for (const [size, vp] of Object.entries(SIZES)) {
       await page.goto('/#/more/profiles/1');
       for (const f of FILAMENT_FIELDS) await expect(page.locator(`[data-help="${f.key}"]`)).toHaveCount(1);
       await iconsBeforeInputs(page, FILAMENT_FIELDS);
-      await page.locator('[data-help="filament_max_volumetric_speed"]').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      await page
+        .locator('[data-help="filament_max_volumetric_speed"]')
+        .evaluate((el) => el.scrollIntoView({ block: 'center' }));
       await settled(page);
       await page.screenshot({ path: info.outputPath(`filament-${size}.png`) });
       await tapHelp(page, 'filament_max_volumetric_speed');
@@ -142,7 +159,12 @@ for (const [size, vp] of Object.entries(SIZES)) {
       await expect(help).toHaveAttribute('aria-label', 'About Walls');
       await tapHelp(page, await help.getAttribute('data-help'));
       const sheet = page.locator('dialog[open]');
-      await expect(sheet.locator('h3')).toHaveText(['What does it do?', 'When to change it?', 'What happens then?', 'Example']);
+      await expect(sheet.locator('h3')).toHaveText([
+        'What does it do?',
+        'When to change it?',
+        'What happens then?',
+        'Example',
+      ]);
       await expect(sheet).toContainText('4–5 for brackets');
     });
 
@@ -161,7 +183,7 @@ for (const [size, vp] of Object.entries(SIZES)) {
       await expect(sheet.locator('.headline')).toContainText('Schichthöhe');
       await expect(sheet).toContainText('0,2 mm passt fast immer');
       await settled(page);
-        await page.screenshot({ path: info.outputPath(`advanced-${size}.png`) });
+      await page.screenshot({ path: info.outputPath(`advanced-${size}.png`) });
     });
   });
 }

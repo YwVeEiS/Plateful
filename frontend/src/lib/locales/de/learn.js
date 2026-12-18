@@ -14,7 +14,8 @@ export default {
     all_done: 'Alles erledigt. Du kennst jetzt die wichtigsten Schritte.',
     open_all: 'Alle Schritte',
     hide: 'Ausblenden',
-    hide_text: 'Die Karte verschwindet von der Druckerseite. Unter Mehr → Erste Schritte kannst du sie wieder einschalten.',
+    hide_text:
+      'Die Karte verschwindet von der Druckerseite. Unter Mehr → Erste Schritte kannst du sie wieder einschalten.',
     show_card: 'Auf der Druckerseite zeigen',
     show_card_text: 'Gilt nur für dein Konto.',
     done: 'Erledigt',
@@ -28,7 +29,8 @@ export default {
       practice: 'Üben',
     },
     group_text: {
-      calibrate: 'In dieser Reihenfolge, je Material. Die Werte landen im eigenen Filamentprofil des Slots, nicht im Drucker.',
+      calibrate:
+        'In dieser Reihenfolge, je Material. Die Werte landen im eigenen Filamentprofil des Slots, nicht im Drucker.',
     },
     step: {
       printer: 'Drucker einrichten',

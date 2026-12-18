@@ -24,12 +24,22 @@
 <Page title={t('appearance.title')} backTo="/more" backLabel={t('more.title')} narrow>
   <List header={t('appearance.theme')}>
     <div class="pad">
-      <Segmented options={themes} value={s.theme} label={t('appearance.theme')} onchange={(v) => setSetting('theme', v)} />
+      <Segmented
+        options={themes}
+        value={s.theme}
+        label={t('appearance.theme')}
+        onchange={(v) => setSetting('theme', v)}
+      />
     </div>
   </List>
 
   <List header={t('appearance.accent')}>
-    <AccentPicker value={s.accent} allowDefault defaultAccent={session.app.accent} onchange={(v) => setSetting('accent', v)} />
+    <AccentPicker
+      value={s.accent}
+      allowDefault
+      defaultAccent={session.app.accent}
+      onchange={(v) => setSetting('accent', v)}
+    />
   </List>
 
   <List header={t('appearance.language')}>
@@ -41,7 +51,6 @@
       </Row>
     {/each}
   </List>
-
 </Page>
 
 <style>

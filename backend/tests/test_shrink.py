@@ -1,4 +1,5 @@
 """Shrinkage compensation (K2): Plateful scales the model itself, Orca's CLI only takes the values into its settings."""
+
 import json
 import re
 import struct
@@ -24,8 +25,20 @@ def lib(monkeypatch):
 
 def _cube(path: Path, s: float = 20.0) -> None:
     v = [(x, y, z) for x in (0, s) for y in (0, s) for z in (0, s)]
-    faces = [(0, 1, 3), (0, 3, 2), (4, 6, 7), (4, 7, 5), (0, 4, 5), (0, 5, 1), (2, 3, 7), (2, 7, 6), (0, 2, 6),
-             (0, 6, 4), (1, 5, 7), (1, 7, 3)]
+    faces = [
+        (0, 1, 3),
+        (0, 3, 2),
+        (4, 6, 7),
+        (4, 7, 5),
+        (0, 4, 5),
+        (0, 5, 1),
+        (2, 3, 7),
+        (2, 7, 6),
+        (0, 2, 6),
+        (0, 6, 4),
+        (1, 5, 7),
+        (1, 7, 3),
+    ]
     with open(path, "wb") as f:
         f.write(b"\0" * 80 + struct.pack("<I", len(faces)))
         for t in faces:
@@ -61,7 +74,11 @@ def test_scale_project_around_the_item(tmp_path):
     # a turned item: the world axes get the factors
     src = tmp_path / "a.3mf"
     with zipfile.ZipFile(src) as z:
-        text = z.read("3D/3dmodel.model").decode().replace('transform="1 0 0 0 1 0 0 0 1 135', 'transform="0 1 0 -1 0 0 0 0 1 135')
+        text = (
+            z.read("3D/3dmodel.model")
+            .decode()
+            .replace('transform="1 0 0 0 1 0 0 0 1 135', 'transform="0 1 0 -1 0 0 0 0 1 135')
+        )
     with zipfile.ZipFile(tmp_path / "c.3mf", "w") as z:
         z.writestr("3D/3dmodel.model", text)
     scene.scale_project(tmp_path / "c.3mf", tmp_path / "d.3mf", 2, 3)
@@ -74,8 +91,14 @@ def test_build_command_scales_stl(tmp_path, lib):
     _cube(src)
     fil = lib.flat("filament", "Generic PLA")
     fil["filament_shrink"] = ["98%"]
-    job = slicer.SliceJob(source=src, source_name="cube.stl", model_id="snapmaker_u1", workdir=tmp_path / "w",
-                          filaments=["Generic PLA"], filament_data=[fil])
+    job = slicer.SliceJob(
+        source=src,
+        source_name="cube.stl",
+        model_id="snapmaker_u1",
+        workdir=tmp_path / "w",
+        filaments=["Generic PLA"],
+        filament_data=[fil],
+    )
     job.workdir.mkdir()
     cmd = slicer.build_command(job)
     inp = Path(cmd[-1])
@@ -90,8 +113,9 @@ def test_build_command_scales_stl(tmp_path, lib):
 def test_build_command_without_shrink_keeps_stl(tmp_path, lib):
     src = tmp_path / "cube.stl"
     _cube(src)
-    job = slicer.SliceJob(source=src, source_name="cube.stl", model_id="snapmaker_u1", workdir=tmp_path / "w",
-                          filaments=["Generic PLA"])
+    job = slicer.SliceJob(
+        source=src, source_name="cube.stl", model_id="snapmaker_u1", workdir=tmp_path / "w", filaments=["Generic PLA"]
+    )
     job.workdir.mkdir()
     assert slicer.build_command(job)[-1].endswith("cube.stl")
 
@@ -104,8 +128,15 @@ def test_calibration_tests_keep_their_shape(tmp_path, lib, kind, scaled):
     calib.build("shrink", src, BED, {})
     fil = lib.flat("filament", "Generic PLA")
     fil["filament_shrink"] = ["99%"]
-    job = slicer.SliceJob(source=src, source_name="t.3mf", model_id="snapmaker_u1", workdir=tmp_path / "w",
-                          filaments=["Generic PLA"], filament_data=[fil], calib={"kind": kind, "params": {}})
+    job = slicer.SliceJob(
+        source=src,
+        source_name="t.3mf",
+        model_id="snapmaker_u1",
+        workdir=tmp_path / "w",
+        filaments=["Generic PLA"],
+        filament_data=[fil],
+        calib={"kind": kind, "params": {}},
+    )
     job.workdir.mkdir()
     t = _transforms(Path(slicer.build_command(job)[-1]))[0]
     assert t[0] == pytest.approx(100 / 99 if scaled else 1, abs=1e-5)

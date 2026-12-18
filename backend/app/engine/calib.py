@@ -30,6 +30,7 @@ profiles, like the test models in samples.py; a test is hidden when its model is
 The process overrides are the ones of Orca's GUI calibration (Plater.cpp, OrcaSlicer 2.3.1), the G-code
 commands the ones of its GCodeWriter. Orca's CLI has no calibration mode, so Plateful does it here.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -58,65 +59,85 @@ FLOW_MODELS = {False: "filament_flow/Orca-LinearFlow.3mf", True: "filament_flow/
 PA_MODEL = "pressure_advance/tower_with_seam.stl"
 TEMP_MODEL = "temperature_tower/temperature_tower.stl"
 RETRACT_MODEL = "retraction/retraction_tower.stl"
-FIT_MODEL = "OrcaToleranceTest.stl"   # in handy_models (config.ORCA_MODELS), like the test models
+FIT_MODEL = "OrcaToleranceTest.stl"  # in handy_models (config.ORCA_MODELS), like the test models
 
 # the tolerance test: hexagon holes along x (centre in model coordinates, width across flats) and the clearance per
 # side Orca writes next to each; the 6.0 mm pin stands in the last one. Bar: 58 × 14.4 × 6 mm.
-FIT_HOLES = ((-27.305, 6.0, 0.0), (-18.375, 6.1, 0.05), (-9.275, 6.2, 0.1), (0.0, 6.4, 0.2), (9.51, 6.6, 0.3),
-             (19.245, 6.8, 0.4))
+FIT_HOLES = (
+    (-27.305, 6.0, 0.0),
+    (-18.375, 6.1, 0.05),
+    (-9.275, 6.2, 0.1),
+    (0.0, 6.4, 0.2),
+    (9.51, 6.6, 0.3),
+    (19.245, 6.8, 0.4),
+)
 FIT_SIZE = (57.94, 14.4)
 
 # overhangs and bridges (K3): fins with the overhang angle from vertical, bridges between two pillars
-OVERHANG_ANGLES = tuple(range(30, 75, 5))   # 30 … 70°
-OVERHANG_MAX = 65                           # kept at most (a wrong pick would print without needed supports)
-OVERHANG_FIN = (5.0, 8.0, 8.0)              # fin: width on the bed, height, depth (mm)
-BRIDGE_LENGTHS = (10, 20, 30, 40, 50)       # mm
-BRIDGE_PILLAR = (4.0, 6.0, 6.0)             # pillar: width, height, depth; the deck is the top BRIDGE_DECK mm
+OVERHANG_ANGLES = tuple(range(30, 75, 5))  # 30 … 70°
+OVERHANG_MAX = 65  # kept at most (a wrong pick would print without needed supports)
+OVERHANG_FIN = (5.0, 8.0, 8.0)  # fin: width on the bed, height, depth (mm)
+BRIDGE_LENGTHS = (10, 20, 30, 40, 50)  # mm
+BRIDGE_PILLAR = (4.0, 6.0, 6.0)  # pillar: width, height, depth; the deck is the top BRIDGE_DECK mm
 BRIDGE_DECK = 1.2
-OVERHANG_GAP = 3.0                          # between fins and between bridges
+OVERHANG_GAP = 3.0  # between fins and between bridges
 # the measuring cross for shrinkage: arms of SHRINK_ARM width, SHRINK_SIZE long in x and y, SHRINK_HEIGHT high;
 # a notch in the end of the +X arm marks X
 SHRINK_SIZE = 100.0
 SHRINK_ARM = 10.0
 SHRINK_HEIGHT = 10.0
-SHRINK_LIMIT = 3.0             # % a measured value may differ from the nominal one (typing errors)
-SHRINK_RANGE = (90.0, 110.0)   # % the profile value may end up at
+SHRINK_LIMIT = 3.0  # % a measured value may differ from the nominal one (typing errors)
+SHRINK_RANGE = (90.0, 110.0)  # % the profile value may end up at
 
 # nozzle temperature span per material (hot → cold), 5 °C per block
 TEMP_RANGES = {"PLA": (230, 190), "PETG": (260, 230), "ABS": (270, 240), "ASA": (270, 240), "TPU": (240, 210)}
 TEMP_STEP = 5
 TEMP_BLOCK = 10.0
-TEMP_TOP = 350          # temperature of the tower's lowest block
+TEMP_TOP = 350  # temperature of the tower's lowest block
 TEMP_BLOCKS = 37
 
 # pressure advance: direct drive / bowden (Orca's defaults for the tower)
 PA_DEFAULTS = {False: (0.0, 0.1, 0.002), True: (0.0, 1.0, 0.02)}
-PA_MAX_HEIGHT = 60      # the tower's height in mm (one mm per step)
+PA_MAX_HEIGHT = 60  # the tower's height in mm (one mm per step)
 
 # retraction: length per step (direct drive / bowden), speed in mm/s; one step per mm above the 0.4 mm base
 RETRACT_BASE = 0.4
 RETRACT_DEFAULTS = {False: (0.0, 2.0, 0.1), True: (1.0, 6.0, 0.2)}
 RETRACT_MAX = {False: 4.0, True: 10.0}
-RETRACT_SPEED = (10, 40, 2)    # start, end (at most the printer's E speed), step
-RETRACT_MARK = 1.234           # length Orca slices with: only these moves are retractions of the test
+RETRACT_SPEED = (10, 40, 2)  # start, end (at most the printer's E speed), step
+RETRACT_MARK = 1.234  # length Orca slices with: only these moves are retractions of the test
 RETRACT_MAX_STEPS = 60
 
 # max volumetric speed (mm³/s) per material on a 0.4 mm nozzle: (start, end) and the upper limit the test may reach
 # (scaled with the nozzle's area); 0.5 mm³/s per mm of height
-MVS_RANGES = {"PLA": (10, 30, 40), "PETG": (6, 22, 30), "ABS": (8, 26, 35), "ASA": (8, 26, 35), "TPU": (2, 10, 15),
-              "PC": (6, 20, 28), "PA": (6, 20, 28)}
+MVS_RANGES = {
+    "PLA": (10, 30, 40),
+    "PETG": (6, 22, 30),
+    "ABS": (8, 26, 35),
+    "ASA": (8, 26, 35),
+    "TPU": (2, 10, 15),
+    "PC": (6, 20, 28),
+    "PA": (6, 20, 28),
+}
 MVS_OTHER = (6, 20, 28)
 MVS_STEP = 0.5
 MVS_MAX_HEIGHT = 80
-MVS_MARGIN = 0.85              # the result: 15 % below the first height where the wall gets matte or holes
-MVS_DIAMETER = 60.0            # the cylinder (spiral vase)
+MVS_MARGIN = 0.85  # the result: 15 % below the first height where the wall gets matte or holes
+MVS_DIAMETER = 60.0  # the cylinder (spiral vase)
 MVS_SEGMENTS = 120
 
 # rough time and filament per test on a 0.4 mm nozzle (shown before slicing; the slice says exactly)
-ESTIMATE = {"flow": (30, 15), "pa": (20, 12), "temp": (55, 17),  # measured on U1/P1S (default range)
-            "retract": (12, 1), "retract_speed": (8, 1), "mvs": (15, 7),  # K1: U1/P1S slices, PLA
-            "fit": (15, 3), "shrink": (20, 10),  # K2: U1/P1S slices, PLA
-            "overhang": (30, 8)}  # K3: U1/P1S slices, PLA (24 and 32 min)
+ESTIMATE = {
+    "flow": (30, 15),
+    "pa": (20, 12),
+    "temp": (55, 17),  # measured on U1/P1S (default range)
+    "retract": (12, 1),
+    "retract_speed": (8, 1),
+    "mvs": (15, 7),  # K1: U1/P1S slices, PLA
+    "fit": (15, 3),
+    "shrink": (20, 10),  # K2: U1/P1S slices, PLA
+    "overhang": (30, 8),
+}  # K3: U1/P1S slices, PLA (24 and 32 min)
 
 FLAVORS = ("klipper", "bambu", "marlin", "prusa", "reprap")
 
@@ -137,8 +158,13 @@ def models_dir() -> Path:
 def model_path(kind: str, fine: bool = False) -> Path:
     if kind == "fit":
         return models_dir() / FIT_MODEL
-    rel = {"flow": FLOW_MODELS[bool(fine)], "pa": PA_MODEL, "temp": TEMP_MODEL, "retract": RETRACT_MODEL,
-           "retract_speed": RETRACT_MODEL}.get(kind)
+    rel = {
+        "flow": FLOW_MODELS[bool(fine)],
+        "pa": PA_MODEL,
+        "temp": TEMP_MODEL,
+        "retract": RETRACT_MODEL,
+        "retract_speed": RETRACT_MODEL,
+    }.get(kind)
     if not rel:
         raise CalibError("calib_model_missing")
     return calib_dir() / rel
@@ -151,6 +177,7 @@ def available(kind: str) -> bool:
 
 
 # --- Printer → G-code flavor --------------------------------------------------------------
+
 
 def flavor(m: dict, machine: dict | None = None) -> str:
     """How pressure advance is set: klipper, bambu (M900 … L1000 M10), marlin (M900), prusa (M572), reprap."""
@@ -183,8 +210,10 @@ def _num(v, default: float) -> float:
 
 # --- Parameters --------------------------------------------------------------------------------
 
+
 def temp_range(material: str) -> tuple[int, int]:
     from ..printers import slots  # late: printers pulls in httpx
+
     base = slots.base_material(material)
     if base in TEMP_RANGES:
         return TEMP_RANGES[base]
@@ -195,6 +224,7 @@ def temp_range(material: str) -> tuple[int, int]:
 def mvs_range(material: str, nozzle: float = 0.4) -> tuple[float, float, float]:
     """(start, end, limit) in mm³/s for the material, scaled with the nozzle's area (0.4 mm = 1)."""
     from ..printers import slots  # late: printers pulls in httpx
+
     base = slots.base_material(material)
     start, end, limit = MVS_RANGES.get(base, MVS_OTHER)
     f = round((nozzle / 0.4) ** 2, 4) if nozzle > 0 else 1.0
@@ -338,18 +368,22 @@ def context(machine: dict) -> dict:
 
 # --- Writing the test plate -------------------------------------------------------------------
 
-_CT = ('<?xml version="1.0" encoding="UTF-8"?>'
-       '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
-       '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
-       '<Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>'
-       '<Default Extension="png" ContentType="image/png"/></Types>')
-_RELS = ('<?xml version="1.0" encoding="UTF-8"?>'
-         '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-         '<Relationship Target="/3D/3dmodel.model" Id="rel0" '
-         'Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>')
+_CT = (
+    '<?xml version="1.0" encoding="UTF-8"?>'
+    '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+    '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+    '<Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>'
+    '<Default Extension="png" ContentType="image/png"/></Types>'
+)
+_RELS = (
+    '<?xml version="1.0" encoding="UTF-8"?>'
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+    '<Relationship Target="/3D/3dmodel.model" Id="rel0" '
+    'Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>'
+)
 _OBJECT = re.compile(r'<object\b[^>]*\bid="(\d+)"[^>]*\bname="([^"]*)"[^>]*>(.*?)</object>', re.S)
 _VERTEX = re.compile(r'<vertex\s+x="([^"]+)"\s+y="([^"]+)"\s+z="([^"]+)"')
-_ITEM = re.compile(r'<item\b[^>]*?/>')
+_ITEM = re.compile(r"<item\b[^>]*?/>")
 
 
 def bed_center(machine: dict) -> tuple[float, float]:
@@ -376,16 +410,18 @@ def _write(dst: Path, model: str, extra: dict[str, bytes] | None = None) -> None
 
 
 def _model_xml(resources: str, items: str) -> str:
-    return ('<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" '
-            'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">'
-            f'<resources>{resources}</resources><build>{items}</build></model>')
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" '
+        'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">'
+        f"<resources>{resources}</resources><build>{items}</build></model>"
+    )
 
 
 def flow_offset(name: str) -> float | None:
     """Orca's patch name "flowrate_m0.015" → −0.015."""
     if not name.startswith("flowrate_"):
         return None
-    s = name[len("flowrate_"):]
+    s = name[len("flowrate_") :]
     if s.startswith("m"):
         s = "-" + s[1:]
     try:
@@ -430,11 +466,17 @@ def build_flow(dst: Path, center: tuple[float, float], fine: bool = False, nozzl
     # numbers as seen from the top: back row first, left to right
     for o in objs:
         b = o["box"]
-        o["box"] = [round(b[0] * xys + dx, 1), round(b[1] * xys + dy, 1), round(b[2] * xys + dx, 1),
-                    round(b[3] * xys + dy, 1)]
+        o["box"] = [
+            round(b[0] * xys + dx, 1),
+            round(b[1] * xys + dy, 1),
+            round(b[2] * xys + dx, 1),
+            round(b[3] * xys + dy, 1),
+        ]
     objs.sort(key=lambda o: (-round(o["box"][3]), o["box"][0]))
-    fields = [{"n": i + 1, "id": o["id"], "name": o["name"], "offset": o["offset"], "box": o["box"]}
-              for i, o in enumerate(objs)]
+    fields = [
+        {"n": i + 1, "id": o["id"], "name": o["name"], "offset": o["offset"], "box": o["box"]}
+        for i, o in enumerate(objs)
+    ]
     return {"fields": fields, "bed_box": [round(x0 + dx, 1), round(y0 + dy, 1), round(x1 + dx, 1), round(y1 + dy, 1)]}
 
 
@@ -465,8 +507,9 @@ def build_pa(dst: Path, center: tuple[float, float], p: dict) -> dict:
     sz = h / (max(zs_) - min(zs_))
     dx, dy = center[0] - (min(xs) + max(xs)) / 2, center[1] - (min(ys) + max(ys)) / 2
     tf = f"1 0 0 0 1 0 0 0 {sz:.6g} {dx:.4f} {dy:.4f} {-min(zs_) * sz:.4f}"
-    model = _model_xml(f'<object id="1" name="PA tower" type="model">{mesh}</object>',
-                       f'<item objectid="1" transform="{tf}"/>')
+    model = _model_xml(
+        f'<object id="1" name="PA tower" type="model">{mesh}</object>', f'<item objectid="1" transform="{tf}"/>'
+    )
     _write(dst, model)
     bands = [{"n": k + 1, "z0": k, "z1": k + 1, "value": round(p["start"] + k * p["step"], 4)} for k in range(h)]
     return {"bands": bands, "height": h, "size": [round(max(xs) - min(xs), 1), round(max(ys) - min(ys), 1)]}
@@ -475,7 +518,7 @@ def build_pa(dst: Path, center: tuple[float, float], p: dict) -> dict:
 def build_temp(dst: Path, center: tuple[float, float], p: dict) -> dict:
     """Temperature tower cut to the blocks of the range. → layout: bands (one per block) with temperature."""
     src = model_path("temp")
-    first = (TEMP_TOP - p["start"]) // TEMP_STEP          # block of the start temperature
+    first = (TEMP_TOP - p["start"]) // TEMP_STEP  # block of the start temperature
     n = temp_blocks(p)
     z_lo, z_hi = first * TEMP_BLOCK, (first + n) * TEMP_BLOCK
     mesh = cut_mesh(_mesh(src), z_lo, z_hi)
@@ -483,12 +526,20 @@ def build_temp(dst: Path, center: tuple[float, float], p: dict) -> dict:
     ys = [float(b) for _a, b, _c in _VERTEX.findall(mesh)]
     dx, dy = center[0] - (min(xs) + max(xs)) / 2, center[1] - (min(ys) + max(ys)) / 2
     tf = f"1 0 0 0 1 0 0 0 1 {dx:.4f} {dy:.4f} {-z_lo:.4f}"
-    model = _model_xml(f'<object id="1" name="Temperature tower" type="model">{mesh}</object>',
-                       f'<item objectid="1" transform="{tf}"/>')
+    model = _model_xml(
+        f'<object id="1" name="Temperature tower" type="model">{mesh}</object>',
+        f'<item objectid="1" transform="{tf}"/>',
+    )
     _write(dst, model)
-    bands = [{"n": k + 1, "z0": k * TEMP_BLOCK, "z1": (k + 1) * TEMP_BLOCK, "value": p["start"] - k * TEMP_STEP}
-             for k in range(n)]
-    return {"bands": bands, "height": n * TEMP_BLOCK, "size": [round(max(xs) - min(xs), 1), round(max(ys) - min(ys), 1)]}
+    bands = [
+        {"n": k + 1, "z0": k * TEMP_BLOCK, "z1": (k + 1) * TEMP_BLOCK, "value": p["start"] - k * TEMP_STEP}
+        for k in range(n)
+    ]
+    return {
+        "bands": bands,
+        "height": n * TEMP_BLOCK,
+        "size": [round(max(xs) - min(xs), 1), round(max(ys) - min(ys), 1)],
+    }
 
 
 def retract_height(p: dict) -> float:
@@ -505,21 +556,30 @@ def build_retract(dst: Path, center: tuple[float, float], p: dict) -> dict:
     zs = [float(c) for _a, _b, c in _VERTEX.findall(mesh)]
     dx, dy = center[0] - (min(xs) + max(xs)) / 2, center[1] - (min(ys) + max(ys)) / 2
     tf = f"1 0 0 0 1 0 0 0 1 {dx:.4f} {dy:.4f} {-min(zs):.4f}"
-    model = _model_xml(f'<object id="1" name="Retraction tower" type="model">{mesh}</object>',
-                       f'<item objectid="1" transform="{tf}"/>')
+    model = _model_xml(
+        f'<object id="1" name="Retraction tower" type="model">{mesh}</object>', f'<item objectid="1" transform="{tf}"/>'
+    )
     _write(dst, model)
     n = steps(p)
     digits = 3 if "step" in p and p["step"] < 1 else 1
-    bands = [{"n": k + 1, "z0": round(RETRACT_BASE + k, 1), "z1": round(RETRACT_BASE + k + 1, 1),
-              "value": round(min(p["start"] + k * p["step"], p["end"]), digits)} for k in range(n)]
+    bands = [
+        {
+            "n": k + 1,
+            "z0": round(RETRACT_BASE + k, 1),
+            "z1": round(RETRACT_BASE + k + 1, 1),
+            "value": round(min(p["start"] + k * p["step"], p["end"]), digits),
+        }
+        for k in range(n)
+    ]
     return {"bands": bands, "height": round(h, 1), "size": [round(max(xs) - min(xs), 1), round(max(ys) - min(ys), 1)]}
 
 
 def cylinder_mesh(d: float, h: float, segments: int = MVS_SEGMENTS) -> str:
     """Closed cylinder around (0, 0), from z 0 to h (outward normals)."""
     r = d / 2
-    ring = [(r * math.cos(2 * math.pi * i / segments), r * math.sin(2 * math.pi * i / segments))
-            for i in range(segments)]
+    ring = [
+        (r * math.cos(2 * math.pi * i / segments), r * math.sin(2 * math.pi * i / segments)) for i in range(segments)
+    ]
     verts = [(x, y, 0.0) for x, y in ring] + [(x, y, h) for x, y in ring] + [(0.0, 0.0, 0.0), (0.0, 0.0, h)]
     cb, ct = 2 * segments, 2 * segments + 1
     tris = []
@@ -536,11 +596,15 @@ def build_mvs(dst: Path, center: tuple[float, float], p: dict) -> dict:
     n = steps(p)
     mesh = cylinder_mesh(MVS_DIAMETER, n)
     tf = f"1 0 0 0 1 0 0 0 1 {center[0]:.4f} {center[1]:.4f} 0"
-    model = _model_xml(f'<object id="1" name="Max volumetric speed" type="model">{mesh}</object>',
-                       f'<item objectid="1" transform="{tf}"/>')
+    model = _model_xml(
+        f'<object id="1" name="Max volumetric speed" type="model">{mesh}</object>',
+        f'<item objectid="1" transform="{tf}"/>',
+    )
     _write(dst, model)
-    bands = [{"n": k + 1, "z0": k, "z1": k + 1, "value": round(min(p["start"] + k * p["step"], p["end"]), 2)}
-             for k in range(n)]
+    bands = [
+        {"n": k + 1, "z0": k, "z1": k + 1, "value": round(min(p["start"] + k * p["step"], p["end"]), 2)}
+        for k in range(n)
+    ]
     return {"bands": bands, "height": n, "size": [MVS_DIAMETER, MVS_DIAMETER]}
 
 
@@ -556,11 +620,14 @@ def build_fit(dst: Path, center: tuple[float, float]) -> dict:
         raise CalibError("calib_model_missing")  # another model than the one the holes were measured on
     dx, dy = center[0] - (min(xs) + max(xs)) / 2, center[1] - (min(ys) + max(ys)) / 2
     tf = f"1 0 0 0 1 0 0 0 1 {dx:.4f} {dy:.4f} {-min(zs):.4f}"
-    model = _model_xml(f'<object id="1" name="Tolerance test" type="model">{mesh}</object>',
-                       f'<item objectid="1" transform="{tf}"/>')
+    model = _model_xml(
+        f'<object id="1" name="Tolerance test" type="model">{mesh}</object>', f'<item objectid="1" transform="{tf}"/>'
+    )
     _write(dst, model)
-    holes = [{"n": i + 1, "clearance": c, "x": round(x - min(xs), 2), "y": round(-min(ys), 2), "af": af}
-             for i, (x, af, c) in enumerate(FIT_HOLES)]
+    holes = [
+        {"n": i + 1, "clearance": c, "x": round(x - min(xs), 2), "y": round(-min(ys), 2), "af": af}
+        for i, (x, af, c) in enumerate(FIT_HOLES)
+    ]
     return {"holes": holes, "bar": [round(w, 2), round(h, 2)], "pin": len(FIT_HOLES)}
 
 
@@ -594,15 +661,16 @@ def _ear_clip(poly: list[tuple[float, float]]) -> list[tuple[int, int, int]]:
     return out
 
 
-def prism(poly: list[tuple[float, float]], depth: float, x0: float = 0.0, y0: float = 0.0
-          ) -> tuple[list[tuple[float, float, float]], list[tuple[int, int, int]]]:
+def prism(
+    poly: list[tuple[float, float]], depth: float, x0: float = 0.0, y0: float = 0.0
+) -> tuple[list[tuple[float, float, float]], list[tuple[int, int, int]]]:
     """A closed solid: the profile poly in the x-z plane (counter-clockwise seen from the front, −y), from y0 to
     y0 + depth, moved by x0. → (vertices, triangles with outward normals)."""
     n = len(poly)
     verts = [(x0 + x, y0, z) for x, z in poly] + [(x0 + x, y0 + depth, z) for x, z in poly]
     tris = []
     for a, b, c in _ear_clip(poly):
-        tris.append((a, b, c))              # front (y0): normal −y
+        tris.append((a, b, c))  # front (y0): normal −y
         tris.append((n + a, n + c, n + b))  # back: normal +y
     for i in range(n):
         j = (i + 1) % n
@@ -620,8 +688,16 @@ def bridge_profile(length: float) -> list[tuple[float, float]]:
     """Profile of a bridge: two pillars, the deck between them at the top."""
     w, h, _d = BRIDGE_PILLAR
     lo = h - BRIDGE_DECK
-    return [(0.0, 0.0), (w, 0.0), (w, lo), (w + length, lo), (w + length, 0.0), (2 * w + length, 0.0),
-            (2 * w + length, h), (0.0, h)]
+    return [
+        (0.0, 0.0),
+        (w, 0.0),
+        (w, lo),
+        (w + length, lo),
+        (w + length, 0.0),
+        (2 * w + length, 0.0),
+        (2 * w + length, h),
+        (0.0, h),
+    ]
 
 
 def shrink_outline(size: float = SHRINK_SIZE, arm: float = SHRINK_ARM) -> list[tuple[float, float]]:
@@ -629,8 +705,23 @@ def shrink_outline(size: float = SHRINK_SIZE, arm: float = SHRINK_ARM) -> list[t
     centre, so a fan from it triangulates it."""
     a, h = size / 2, arm / 2
     n = min(1.5, h / 3)
-    return [(a, -h), (a, -n), (a - n, 0.0), (a, n), (a, h), (h, h), (h, a), (-h, a), (-h, h), (-a, h), (-a, -h),
-            (-h, -h), (-h, -a), (h, -a), (h, -h)]
+    return [
+        (a, -h),
+        (a, -n),
+        (a - n, 0.0),
+        (a, n),
+        (a, h),
+        (h, h),
+        (h, a),
+        (-h, a),
+        (-h, h),
+        (-a, h),
+        (-a, -h),
+        (-h, -h),
+        (-h, -a),
+        (h, -a),
+        (h, -h),
+    ]
 
 
 def prism_mesh(outline: list[tuple[float, float]], height: float) -> str:
@@ -670,8 +761,15 @@ def build_overhang(dst: Path, center: tuple[float, float]) -> dict:
             prof = overhang_fin(a)
             w = max(px for px, _ in prof)
             parts.append((f"Overhang {a}", prof, fd, x, y))
-            fins.append({"n": len(fins) + 1, "angle": a, "box": [round(x, 2), round(y, 2), round(x + w, 2), round(y + fd, 2)],
-                         "base": fw, "height": fh})
+            fins.append(
+                {
+                    "n": len(fins) + 1,
+                    "angle": a,
+                    "box": [round(x, 2), round(y, 2), round(x + w, 2), round(y + fd, 2)],
+                    "base": fw,
+                    "height": fh,
+                }
+            )
             x += w + gap
         row_w.append(x - gap)
     fins_w = max(row_w)
@@ -681,9 +779,16 @@ def build_overhang(dst: Path, center: tuple[float, float]) -> dict:
         y = (len(BRIDGE_LENGTHS) - 1 - k) * (bd + gap)  # shortest at the back
         prof = bridge_profile(length)
         parts.append((f"Bridge {length}", prof, bd, bx, y))
-        bridges.append({"n": k + 1, "length": length,
-                        "box": [round(bx, 2), round(y, 2), round(bx + 2 * bw + length, 2), round(y + bd, 2)],
-                        "pillar": bw, "height": bh, "deck": BRIDGE_DECK})
+        bridges.append(
+            {
+                "n": k + 1,
+                "length": length,
+                "box": [round(bx, 2), round(y, 2), round(bx + 2 * bw + length, 2), round(y + bd, 2)],
+                "pillar": bw,
+                "height": bh,
+                "deck": BRIDGE_DECK,
+            }
+        )
     width = bx + 2 * bw + max(BRIDGE_LENGTHS)
     depth = max(fins_d, len(BRIDGE_LENGTHS) * bd + (len(BRIDGE_LENGTHS) - 1) * gap)
     # fins centred in depth next to the bridges
@@ -701,12 +806,15 @@ def build_overhang(dst: Path, center: tuple[float, float]) -> dict:
         items.append(f'<item objectid="{i + 1}" transform="1 0 0 0 1 0 0 0 1 {ox:.4f} {oy:.4f} 0"/>')
     _write(dst, _model_xml("".join(res), "".join(items)))
     return {"fins": fins, "bridges": bridges, "size": [round(width, 2), round(depth, 2)], "max_angle": OVERHANG_MAX}
+
+
 def build_shrink(dst: Path, center: tuple[float, float]) -> dict:
     """The measuring cross, centred. → layout: the nominal sizes to measure."""
     mesh = prism_mesh(shrink_outline(), SHRINK_HEIGHT)
     tf = f"1 0 0 0 1 0 0 0 1 {center[0]:.4f} {center[1]:.4f} 0"
-    model = _model_xml(f'<object id="1" name="Shrinkage cross" type="model">{mesh}</object>',
-                       f'<item objectid="1" transform="{tf}"/>')
+    model = _model_xml(
+        f'<object id="1" name="Shrinkage cross" type="model">{mesh}</object>', f'<item objectid="1" transform="{tf}"/>'
+    )
     _write(dst, model)
     return {"measure": {"x": SHRINK_SIZE, "y": SHRINK_SIZE, "z": SHRINK_HEIGHT}, "arm": SHRINK_ARM}
 
@@ -732,6 +840,7 @@ def build(kind: str, dst: Path, machine: dict, p: dict) -> dict:
 
 # --- Slicer overrides --------------------------------------------------------------------------
 
+
 def _set(d: dict, key: str, value) -> None:
     """Set a value; lists (per filament / per extruder) get it in every entry."""
     value = str(value)
@@ -745,28 +854,68 @@ def _flow_mm3_per_mm(width: float, height: float) -> float:
 
 
 FLOW_PROCESS = {
-    "wall_loops": 1, "only_one_wall_top": 1, "thick_internal_bridges": 0, "enable_extra_bridge_layer": "disabled",
-    "internal_bridge_density": "100%", "sparse_infill_density": "35%", "min_width_top_surface": "100%",
-    "bottom_shell_layers": 2, "top_shell_layers": 5, "top_shell_thickness": 0, "bottom_shell_thickness": 0,
-    "detect_thin_wall": 1, "filter_out_gap_fill": 0, "sparse_infill_pattern": "zig-zag",
-    "top_surface_pattern": "archimedeanchords", "top_solid_infill_flow_ratio": 1, "infill_direction": 45,
-    "solid_infill_direction": 135, "align_infill_direction_to_model": 1, "ironing_type": "no ironing",
-    "seam_slope_type": "none", "gap_fill_target": "nowhere", "max_volumetric_extrusion_rate_slope": 0,
-    "calib_flowrate_topinfill_special_order": 1, "alternate_extra_wall": 0, "reduce_crossing_wall": 1,
+    "wall_loops": 1,
+    "only_one_wall_top": 1,
+    "thick_internal_bridges": 0,
+    "enable_extra_bridge_layer": "disabled",
+    "internal_bridge_density": "100%",
+    "sparse_infill_density": "35%",
+    "min_width_top_surface": "100%",
+    "bottom_shell_layers": 2,
+    "top_shell_layers": 5,
+    "top_shell_thickness": 0,
+    "bottom_shell_thickness": 0,
+    "detect_thin_wall": 1,
+    "filter_out_gap_fill": 0,
+    "sparse_infill_pattern": "zig-zag",
+    "top_surface_pattern": "archimedeanchords",
+    "top_solid_infill_flow_ratio": 1,
+    "infill_direction": 45,
+    "solid_infill_direction": 135,
+    "align_infill_direction_to_model": 1,
+    "ironing_type": "no ironing",
+    "seam_slope_type": "none",
+    "gap_fill_target": "nowhere",
+    "max_volumetric_extrusion_rate_slope": 0,
+    "calib_flowrate_topinfill_special_order": 1,
+    "alternate_extra_wall": 0,
+    "reduce_crossing_wall": 1,
 }
 PA_PROCESS = {
-    "alternate_extra_wall": 0, "seam_position": "back", "wall_loops": 2, "top_shell_layers": 0,
-    "bottom_shell_layers": 0, "sparse_infill_density": "0%", "brim_type": "brim_ears", "brim_object_gap": 0,
-    "brim_ears_max_angle": 135, "brim_width": 6, "seam_slope_type": "none", "max_volumetric_extrusion_rate_slope": 0,
+    "alternate_extra_wall": 0,
+    "seam_position": "back",
+    "wall_loops": 2,
+    "top_shell_layers": 0,
+    "bottom_shell_layers": 0,
+    "sparse_infill_density": "0%",
+    "brim_type": "brim_ears",
+    "brim_object_gap": 0,
+    "brim_ears_max_angle": 135,
+    "brim_width": 6,
+    "seam_slope_type": "none",
+    "max_volumetric_extrusion_rate_slope": 0,
 }
 RETRACT_PROCESS = {
-    "wall_loops": 2, "top_shell_layers": 0, "bottom_shell_layers": 3, "sparse_infill_density": "0%",
-    "alternate_extra_wall": 0, "seam_slope_type": "none",
+    "wall_loops": 2,
+    "top_shell_layers": 0,
+    "bottom_shell_layers": 3,
+    "sparse_infill_density": "0%",
+    "alternate_extra_wall": 0,
+    "seam_slope_type": "none",
 }
 MVS_PROCESS = {
-    "wall_loops": 1, "top_shell_layers": 0, "bottom_shell_layers": 1, "sparse_infill_density": "0%",
-    "spiral_mode": 1, "enable_overhang_speed": 0, "overhang_reverse": 0, "brim_type": "outer_and_inner",
-    "brim_width": 3, "brim_object_gap": 0, "seam_slope_type": "none", "max_volumetric_extrusion_rate_slope": 0,
+    "wall_loops": 1,
+    "top_shell_layers": 0,
+    "bottom_shell_layers": 1,
+    "sparse_infill_density": "0%",
+    "spiral_mode": 1,
+    "enable_overhang_speed": 0,
+    "overhang_reverse": 0,
+    "brim_type": "outer_and_inner",
+    "brim_width": 3,
+    "brim_object_gap": 0,
+    "seam_slope_type": "none",
+    "max_volumetric_extrusion_rate_slope": 0,
     "alternate_extra_wall": 0,
 }
 # overhangs and bridges: no supports (that is the test), a brim so the thin fins stay on the bed; overhang and bridge
@@ -779,7 +928,10 @@ FIT_PROCESS = {"xy_hole_compensation": 0, "xy_contour_compensation": 0, "brim_ty
 # the cross: nothing that changes its outline (a brim would be in the way of the caliper)
 SHRINK_PROCESS = {"xy_hole_compensation": 0, "xy_contour_compensation": 0, "brim_type": "no_brim"}
 TEMP_PROCESS = {
-    "brim_type": "outer_only", "brim_width": 5, "brim_object_gap": 0, "alternate_extra_wall": 0,
+    "brim_type": "outer_only",
+    "brim_width": 5,
+    "brim_object_gap": 0,
+    "alternate_extra_wall": 0,
     "seam_slope_type": "none",
 }
 
@@ -877,15 +1029,20 @@ def flow_ratios(inp: Path, cur: float) -> None:
             f'    <metadata key="extruder" value="1"/>\n'
             f'    <metadata key="print_flow_ratio" value="{ratio:.6f}"/>\n'
             f'    <part id="1" subtype="normal_part">\n      <metadata key="name" value="{name}"/>\n'
-            '      <metadata key="matrix" value="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1"/>\n    </part>\n  </object>\n')
-    cfg = ('<?xml version="1.0" encoding="UTF-8"?>\n<config>\n' + "".join(blocks)
-           + '  <plate>\n    <metadata key="plater_id" value="1"/>\n  </plate>\n  <assemble>\n  </assemble>\n</config>\n')
+            '      <metadata key="matrix" value="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1"/>\n    </part>\n  </object>\n'
+        )
+    cfg = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n<config>\n'
+        + "".join(blocks)
+        + '  <plate>\n    <metadata key="plater_id" value="1"/>\n  </plate>\n  <assemble>\n  </assemble>\n</config>\n'
+    )
     tmp = inp.with_suffix(".calib.3mf")
     gcode.rewrite_3mf(inp, tmp, {"Metadata/model_settings.config": cfg.encode()})
     tmp.replace(inp)
 
 
 # --- G-code after slicing ------------------------------------------------------------------------
+
 
 def pa_command(fl: str, value: float) -> str:
     v = f"{value:.4f}".rstrip("0").rstrip(".") if value else "0"
@@ -996,8 +1153,13 @@ def insert(data: bytes, kind: str, p: dict, fl: str) -> tuple[bytes, int]:
     for line in data.splitlines(keepends=True):
         s = line.strip()
         if rewrite and cur is not None:
-            new = (_retract_line(line, s, kind, cur, p) if kind != "mvs"
-                   else None if first_layer else _speed_line(line, s, feed))
+            new = (
+                _retract_line(line, s, kind, cur, p)
+                if kind != "mvs"
+                else None
+                if first_layer
+                else _speed_line(line, s, feed)
+            )
             if new is not None:
                 line = new
         out.append(line)
@@ -1018,8 +1180,7 @@ def insert(data: bytes, kind: str, p: dict, fl: str) -> tuple[bytes, int]:
             cur = v
             if v != last:
                 last = v
-                cmd = (pa_command(fl, v) if kind == "pa" else temp_command(v) if kind == "temp"
-                       else comment(kind, v))
+                cmd = pa_command(fl, v) if kind == "pa" else temp_command(v) if kind == "temp" else comment(kind, v)
                 nl = b"\r\n" if line.endswith(b"\r\n") else b"\n"
                 out.append(cmd.encode() + nl)
                 count += 1
@@ -1059,6 +1220,7 @@ def postprocess(workdir: Path, output: str, kind: str, p: dict, fl: str) -> int:
 
 
 # --- Results ---------------------------------------------------------------------------------------
+
 
 def overhang_result(layout: dict, fin: int, bridge: int) -> dict:
     """K3: the last clean fin and the longest clean bridge (1-based) → {"value": angle, "values": {…}}. The angle

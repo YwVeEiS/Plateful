@@ -69,8 +69,12 @@
           <span class="mtext">
             <span>{t('materials.plates')}</span>
             <small>{plateNames(f.plates.good)}</small>
-            {#if f.plates.glue.length}<small>{t('materials.plates_glue', { plates: plateNames(f.plates.glue) })}</small>{/if}
-            {#if f.plates.avoid.length}<small class="avoid">{t('materials.plates_avoid', { plates: plateNames(f.plates.avoid) })}</small>{/if}
+            {#if f.plates.glue.length}<small>
+                {t('materials.plates_glue', { plates: plateNames(f.plates.glue) })}
+              </small>{/if}
+            {#if f.plates.avoid.length}<small class="avoid">
+                {t('materials.plates_avoid', { plates: plateNames(f.plates.avoid) })}
+              </small>{/if}
           </span>
         </Row>
         <Row>
@@ -82,7 +86,9 @@
             <span>{t('materials.dry')}</span>
             <small>{t(`materials.dry_${f.dryNeed}`)}</small>
           </span>
-          {#snippet trailing()}<span class="val">{t('materials.dry_value', { temp: f.dry[0], hours: f.dry[1] })}</span>{/snippet}
+          {#snippet trailing()}<span class="val">
+              {t('materials.dry_value', { temp: f.dry[0], hours: f.dry[1] })}
+            </span>{/snippet}
         </Row>
         <Row>
           <span class="mtext"><span>{t('materials.ams')}</span></span>

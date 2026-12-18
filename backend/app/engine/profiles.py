@@ -4,6 +4,7 @@ The CLI needs flat profiles: Plateful resolves `inherits` itself (first in the v
 then in all others, e.g. OrcaFilamentLibrary), removes the UTF-8 BOM of some files
 and clears entries the CLI crashes on (see PLAN, M0 results).
 """
+
 from __future__ import annotations
 
 import json
@@ -18,8 +19,13 @@ KINDS = ("machine", "process", "filament")
 # 2.4.2, still dropped for installs on 2.4.1),
 # Orca doesn't know the Bambu Studio values `*_filament = 0` ("default").
 DROP_KEYS = {"wipe_tower_filament", "wipe_tower_extruder"}
-FILAMENT_INDEX_KEYS = ("solid_infill_filament", "sparse_infill_filament", "wall_filament",
-                       "support_filament", "support_interface_filament")
+FILAMENT_INDEX_KEYS = (
+    "solid_infill_filament",
+    "sparse_infill_filament",
+    "wall_filament",
+    "support_filament",
+    "support_interface_filament",
+)
 
 
 class ProfileError(Exception):
@@ -63,8 +69,9 @@ class Library:
                     self._index = idx
         return self._index
 
-    def _read(self, idx: dict[str, dict[str, tuple[str, dict]]], old_names: list, root: Path,
-              extra: bool = False) -> None:
+    def _read(
+        self, idx: dict[str, dict[str, tuple[str, dict]]], old_names: list, root: Path, extra: bool = False
+    ) -> None:
         for vendor in sorted(os.listdir(root)):
             vdir = root / vendor
             if not vdir.is_dir():
@@ -134,6 +141,7 @@ class Library:
     def flat(self, kind: str, name: str, vendor: str | None = None) -> dict:
         key = (kind, name, vendor or "")
         if key not in self._flat:
+
             def resolve(n: str, chain: list[str]) -> dict:
                 if n in chain:
                     raise ProfileError(f"Circular reference in profiles: {' → '.join(chain + [n])}")

@@ -17,9 +17,38 @@
 
   let { printerId, tool = $bindable(null) } = $props();
 
-  const MATERIALS = ['PLA', 'PETG', 'ABS', 'ASA', 'TPU', 'PC', 'PA', 'PLA-CF', 'PETG-CF', 'PET-CF', 'PA-CF', 'PVA', 'HIPS', 'PP'];
-  const COLORS = ['#FFFFFF', '#000000', '#808080', '#C0C0C0', '#E53935', '#FB8C00', '#FDD835', '#43A047',
-    '#1E88E5', '#8E24AA', '#EC407A', '#795548', '#F5DEB3', '#00ACC1'];
+  const MATERIALS = [
+    'PLA',
+    'PETG',
+    'ABS',
+    'ASA',
+    'TPU',
+    'PC',
+    'PA',
+    'PLA-CF',
+    'PETG-CF',
+    'PET-CF',
+    'PA-CF',
+    'PVA',
+    'HIPS',
+    'PP',
+  ];
+  const COLORS = [
+    '#FFFFFF',
+    '#000000',
+    '#808080',
+    '#C0C0C0',
+    '#E53935',
+    '#FB8C00',
+    '#FDD835',
+    '#43A047',
+    '#1E88E5',
+    '#8E24AA',
+    '#EC407A',
+    '#795548',
+    '#F5DEB3',
+    '#00ACC1',
+  ];
   const STORE = 'plateful-slot-to-printer';
 
   let type = $state('PLA');
@@ -67,8 +96,12 @@
     search = '';
     if (loadedFor !== printerId) {
       loadedFor = printerId;
-      get(`/printers/${printerId}/system-profiles`).then((r) => (sys = r.filaments)).catch(() => (sys = []));
-      get('/profiles').then((r) => (own = r.profiles.filter((x) => x.kind === 'filament'))).catch(() => (own = []));
+      get(`/printers/${printerId}/system-profiles`)
+        .then((r) => (sys = r.filaments))
+        .catch(() => (sys = []));
+      get('/profiles')
+        .then((r) => (own = r.profiles.filter((x) => x.kind === 'filament')))
+        .catch(() => (own = []));
     }
   });
 
@@ -78,8 +111,11 @@
     const byLength = (a, b) => a.name.length - b.name.length;
     const exact = new RegExp(`^Generic ${material}( ?@.*)?$`, 'i');
     const other = new RegExp(`^Generic ${material} (?!.*(support|silk))`, 'i');
-    return sys.filter((f) => exact.test(f.name)).sort(byLength)[0]
-      ?? sys.filter((f) => f.type === material && other.test(f.name)).sort(byLength)[0] ?? null;
+    return (
+      sys.filter((f) => exact.test(f.name)).sort(byLength)[0] ??
+      sys.filter((f) => f.type === material && other.test(f.name)).sort(byLength)[0] ??
+      null
+    );
   }
   const pinned = $derived(['PLA', 'PETG'].map(generic).filter(Boolean));
   const defaultFor = (m) => (['PLA', 'PETG'].includes(m) && generic(m) ? 'sys:' + generic(m).name : null);
@@ -100,7 +136,8 @@
     return [...list].sort((a, b) => a.name.localeCompare(b.name)).slice(0, 60);
   });
   const ownChoices = $derived(
-    own.filter((p) => !p.material || p.material.toUpperCase() === type || profile === p.id)
+    own
+      .filter((p) => !p.material || p.material.toUpperCase() === type || profile === p.id)
       .sort((a, b) => a.name.localeCompare(b.name)),
   );
 
@@ -120,7 +157,8 @@
     localStorage.setItem(STORE, toPrinter ? '1' : '0');
     try {
       const r = await put(`/printers/${printerId}/slots/${tool.index}`, {
-        type, color,
+        type,
+        color,
         profile_id: typeof profile === 'number' ? profile : null,
         profile_name: typeof profile === 'string' ? profile.slice(4) : null,
         to_printer: toPrinter,
@@ -162,21 +200,41 @@
     </List>
     {#if guide}
       <List>
-        <Row icon="bulb" tint="#ffcc00" title={t('materials.more_about', { mat: guide })} onclick={aboutMaterial} chevron />
+        <Row
+          icon="bulb"
+          tint="#ffcc00"
+          title={t('materials.more_about', { mat: guide })}
+          onclick={aboutMaterial}
+          chevron
+        />
       </List>
     {/if}
 
     <List header={t('slots.color')}>
       <div class="colors">
         {#each COLORS as c (c)}
-          <button type="button" class="dot" class:on={color === c} style:background={c} onclick={() => (color = c)}
-                  aria-label={c}>
+          <button
+            type="button"
+            class="dot"
+            class:on={color === c}
+            style:background={c}
+            onclick={() => (color = c)}
+            aria-label={c}
+          >
             {#if color === c}<Icon name="check" size={16} stroke={3} />{/if}
           </button>
         {/each}
-        <label class="dot own" class:on={!COLORS.includes(color)} style:background={COLORS.includes(color) ? '' : color}>
-          <input type="color" value={color.toLowerCase()} oninput={(e) => (color = e.currentTarget.value.toUpperCase())}
-                 aria-label={t('slots.color_own')} />
+        <label
+          class="dot own"
+          class:on={!COLORS.includes(color)}
+          style:background={COLORS.includes(color) ? '' : color}
+        >
+          <input
+            type="color"
+            value={color.toLowerCase()}
+            oninput={(e) => (color = e.currentTarget.value.toUpperCase())}
+            aria-label={t('slots.color_own')}
+          />
           {#if COLORS.includes(color)}<Icon name="plus" size={16} stroke={2.4} />{/if}
         </label>
       </div>
@@ -187,8 +245,15 @@
         <List header={t('slots.standard')}>
           {#each pinned as f (f.name)}
             <Row onclick={() => pickSys(f)} chevron={false}>
-              <span class="mtext"><span>{f.name}</span><small>{[f.type, f.vendor].filter(Boolean).join(' · ')}</small></span>
-              {#snippet trailing()}{#if profile === 'sys:' + f.name}<Icon name="check" size={20} stroke={2.4} class="tick" />{/if}{/snippet}
+              <span class="mtext">
+                <span>{f.name}</span><small>{[f.type, f.vendor].filter(Boolean).join(' · ')}</small>
+              </span>
+              {#snippet trailing()}{#if profile === 'sys:' + f.name}<Icon
+                    name="check"
+                    size={20}
+                    stroke={2.4}
+                    class="tick"
+                  />{/if}{/snippet}
             </Row>
           {/each}
         </List>
@@ -196,23 +261,50 @@
     {/if}
     <List header={t('profiles.filament_profile')} footer={t('slots.profile_hint')}>
       <Row onclick={() => (profile = null)} chevron={false}>
-        <span class="mtext"><span>{t('profiles.auto')}</span><small>{t('slots.auto_text', { material: type })}</small></span>
-        {#snippet trailing()}{#if profile == null}<Icon name="check" size={20} stroke={2.4} class="tick" />{/if}{/snippet}
+        <span class="mtext">
+          <span>{t('profiles.auto')}</span><small>{t('slots.auto_text', { material: type })}</small>
+        </span>
+        {#snippet trailing()}{#if profile == null}<Icon
+              name="check"
+              size={20}
+              stroke={2.4}
+              class="tick"
+            />{/if}{/snippet}
       </Row>
       {#each ownChoices as p (p.id)}
         <Row onclick={() => (profile = p.id)} chevron={false}>
-          <span class="mtext"><span>{p.name}</span><small>{[p.material, p.owner].filter(Boolean).join(' · ')}</small></span>
-          {#snippet trailing()}{#if profile === p.id}<Icon name="check" size={20} stroke={2.4} class="tick" />{/if}{/snippet}
+          <span class="mtext">
+            <span>{p.name}</span><small>{[p.material, p.owner].filter(Boolean).join(' · ')}</small>
+          </span>
+          {#snippet trailing()}{#if profile === p.id}<Icon
+                name="check"
+                size={20}
+                stroke={2.4}
+                class="tick"
+              />{/if}{/snippet}
         </Row>
       {/each}
     </List>
     {#if sys.length}
-      <input class="select fsearch" type="search" bind:value={search} placeholder={t('profiles.orca_search')} aria-label={t('profiles.orca_search')} />
+      <input
+        class="select fsearch"
+        type="search"
+        bind:value={search}
+        placeholder={t('profiles.orca_search')}
+        aria-label={t('profiles.orca_search')}
+      />
       <List header={t('profiles.orca')}>
         {#each sysChoices as f (f.name)}
           <Row onclick={() => pickSys(f)} chevron={false}>
-            <span class="mtext"><span>{f.name}</span><small>{[f.type, f.vendor].filter(Boolean).join(' · ')}</small></span>
-            {#snippet trailing()}{#if profile === 'sys:' + f.name}<Icon name="check" size={20} stroke={2.4} class="tick" />{/if}{/snippet}
+            <span class="mtext">
+              <span>{f.name}</span><small>{[f.type, f.vendor].filter(Boolean).join(' · ')}</small>
+            </span>
+            {#snippet trailing()}{#if profile === 'sys:' + f.name}<Icon
+                  name="check"
+                  size={20}
+                  stroke={2.4}
+                  class="tick"
+                />{/if}{/snippet}
           </Row>
         {:else}
           <p class="sheet-text">{t('profiles.orca_none')}</p>

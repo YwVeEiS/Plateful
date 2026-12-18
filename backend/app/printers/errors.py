@@ -8,6 +8,7 @@ and the steps for it. Anything unknown stays raw text, as before.
 
 Only reads the state the printer already reported; nothing is sent to a printer.
 """
+
 from __future__ import annotations
 
 import json
@@ -36,8 +37,14 @@ KLIPPER = [
     ("probe", re.compile(r"Probe triggered prior to movement|No trigger on probe", re.I)),
     ("endstop", re.compile(r"Endstop (?P<axis>\S+) still triggered", re.I)),
     ("driver", re.compile(r"TMC '?(?P<stepper>[\w ]+?)'? reports (?:error|GSTAT)", re.I)),
-    ("mcu", re.compile(r"Lost communication with MCU|MCU '?[\w ]*'? shutdown|Timer too close|"
-                       r"mcu '?[\w ]*'?: Unable to connect", re.I)),
+    (
+        "mcu",
+        re.compile(
+            r"Lost communication with MCU|MCU '?[\w ]*'? shutdown|Timer too close|"
+            r"mcu '?[\w ]*'?: Unable to connect",
+            re.I,
+        ),
+    ),
     ("filament_runout", re.compile(r"run ?out|filament (?:sensor|switch)|no filament|filament not detected", re.I)),
 ]
 
@@ -68,8 +75,9 @@ def _lookup(part: str, code: str, lang: str, prefix: str | None) -> str | None:
         data = _texts(lg)
         if not data:
             continue
-        text = ((data.get("types") or {}).get(prefix or "") or {}).get(part, {}).get(code) \
-            or (data.get("base") or {}).get(part, {}).get(code)
+        text = ((data.get("types") or {}).get(prefix or "") or {}).get(part, {}).get(code) or (
+            data.get("base") or {}
+        ).get(part, {}).get(code)
         if text:
             return text
     return None
@@ -97,7 +105,7 @@ def _topic(code: str) -> str:
 
 
 def _dashed(code: str) -> str:
-    return "_".join(code[i:i + 4] for i in range(0, len(code), 4))
+    return "_".join(code[i : i + 4] for i in range(0, len(code), 4))
 
 
 def explain_bambu(state: dict, serial: str | None, lang: str) -> list[dict]:
@@ -106,17 +114,31 @@ def explain_bambu(state: dict, serial: str | None, lang: str) -> list[dict]:
     m = _ERR_RE.match(str(state.get("error") or ""))
     if m:
         code = m.group(1)
-        items.append({"kind": "print_error", "code": code, "display": _dashed(code),
-                      "text": _lookup("error", code, lang, prefix), "topic": _topic(code),
-                      "wiki": WIKI_HOME.format(lang=lang)})
+        items.append(
+            {
+                "kind": "print_error",
+                "code": code,
+                "display": _dashed(code),
+                "text": _lookup("error", code, lang, prefix),
+                "topic": _topic(code),
+                "wiki": WIKI_HOME.format(lang=lang),
+            }
+        )
     for part in str(state.get("message") or "").split(";"):
         m = _HMS_RE.match(part.strip().upper())
         if not m:
             continue
         code = m.group(1) + m.group(2)
-        items.append({"kind": "hms", "code": code, "display": _dashed(code),
-                      "text": _lookup("hms", code, lang, prefix), "topic": _topic(code),
-                      "wiki": WIKI_HMS.format(code=code, lang=lang)})
+        items.append(
+            {
+                "kind": "hms",
+                "code": code,
+                "display": _dashed(code),
+                "text": _lookup("hms", code, lang, prefix),
+                "topic": _topic(code),
+                "wiki": WIKI_HMS.format(code=code, lang=lang),
+            }
+        )
     return items
 
 

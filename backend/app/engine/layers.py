@@ -15,6 +15,7 @@ Only print moves within layers (without start and end G-code, without travel mov
 Understands the markers of Orca (`;LAYER_CHANGE`, `;Z:`, `;TYPE:`) and Bambu
 (`; CHANGE_LAYER`, `; Z_HEIGHT:`, `; FEATURE:`); arcs G2/G3 are split into short segments.
 """
+
 from __future__ import annotations
 
 import math
@@ -23,11 +24,28 @@ import struct
 from array import array
 from pathlib import Path
 
-TYPES = ["Outer wall", "Inner wall", "Overhang wall", "Sparse infill", "Internal solid infill", "Top surface",
-         "Bottom surface", "Bridge", "Gap infill", "Ironing", "Support", "Skirt", "Prime tower", "Other"]
+TYPES = [
+    "Outer wall",
+    "Inner wall",
+    "Overhang wall",
+    "Sparse infill",
+    "Internal solid infill",
+    "Top surface",
+    "Bottom surface",
+    "Bridge",
+    "Gap infill",
+    "Ironing",
+    "Support",
+    "Skirt",
+    "Prime tower",
+    "Other",
+]
 _TYPE_ALIAS = {
-    "internal bridge": "Bridge", "support interface": "Support", "support transition": "Support",
-    "brim": "Skirt", "wipe tower": "Prime tower",
+    "internal bridge": "Bridge",
+    "support interface": "Support",
+    "support transition": "Support",
+    "brim": "Skirt",
+    "wipe tower": "Prime tower",
 }
 _TYPE_INDEX = {t.lower(): i for i, t in enumerate(TYPES)}
 _SKIP_TYPES = {"custom"}
@@ -37,8 +55,8 @@ _WORD = re.compile(r"([A-Z])([-+]?\d*\.?\d+)")
 _ARC_STEP = math.radians(12)
 MAGIC = b"PLL2"
 _LIMIT = 327.0  # int16 in 1/100 mm
-_MIN_SEG = 0.3     # mm: shorter pieces are merged with the next one
-_STRAIGHT = 0.01   # mm deviation per mm: counts as straight on
+_MIN_SEG = 0.3  # mm: shorter pieces are merged with the next one
+_STRAIGHT = 0.01  # mm deviation per mm: counts as straight on
 
 
 def _type_index(name: str) -> int | None:
@@ -77,8 +95,11 @@ def parse(path: Path) -> bytes:
         if ln == 0:
             return
         # continuation of the same line: straight on, or the last piece is very short → extend
-        if (last["end"] == (x0, y0, kind, t, len(layers_start)) and len(kinds) > 0
-                and (last["len"] < _MIN_SEG or abs(last["dir"][0] * dy - last["dir"][1] * dx) < _STRAIGHT)):
+        if (
+            last["end"] == (x0, y0, kind, t, len(layers_start))
+            and len(kinds) > 0
+            and (last["len"] < _MIN_SEG or abs(last["dir"][0] * dy - last["dir"][1] * dx) < _STRAIGHT)
+        ):
             sx, sy = coords[-4] / 100, coords[-3] / 100
             coords[-2], coords[-1] = round(x1 * 100), round(y1 * 100)
             nl = math.hypot(x1 - sx, y1 - sy) or 1e-9
@@ -119,7 +140,7 @@ def parse(path: Path) -> bytes:
                 continue
             cmd = line.split(None, 1)[0].upper()
             if cmd in ("G0", "G1", "G2", "G3"):
-                w = {k: float(v) for k, v in _WORD.findall(line[len(cmd):].upper())}
+                w = {k: float(v) for k, v in _WORD.findall(line[len(cmd) :].upper())}
                 nx = (w["X"] if absolute else x + w["X"]) if "X" in w else x
                 ny = (w["Y"] if absolute else y + w["Y"]) if "Y" in w else y
                 if "Z" in w:
@@ -192,8 +213,11 @@ def parse(path: Path) -> bytes:
     out += struct.pack("<II", len(layers_z), len(kinds))
     for zz, s in zip(layers_z, layers_start):
         out += struct.pack("<fI", zz, s)
-    out += coords.tobytes() if coords.itemsize == 2 and struct.pack("=h", 1) == struct.pack("<h", 1) else \
-        struct.pack(f"<{len(coords)}h", *coords)
+    out += (
+        coords.tobytes()
+        if coords.itemsize == 2 and struct.pack("=h", 1) == struct.pack("<h", 1)
+        else struct.pack(f"<{len(coords)}h", *coords)
+    )
     out += kinds.tobytes()
     out += tools.tobytes()
     out.append(len(colours))

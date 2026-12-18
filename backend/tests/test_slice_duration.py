@@ -1,4 +1,5 @@
 """How long a slice took: stored with the result (`duration`), plates from the same run marked `cached`."""
+
 import asyncio
 import json
 import time
@@ -12,10 +13,16 @@ from .test_library import _upload
 def _slices(file_id: int, n: int) -> list[int]:
     conn = db.connect()
     try:
-        pid = conn.execute("INSERT INTO printers(name, model, protocol, host) "
-                           "VALUES ('U1', 'snapmaker_u1', 'moonraker', 'x')").lastrowid
-        ids = [conn.execute("INSERT INTO slices(file_id, user_id, printer_id, model) VALUES (?, 1, ?, 'snapmaker_u1')",
-                            (file_id, pid)).lastrowid for _ in range(n)]
+        pid = conn.execute(
+            "INSERT INTO printers(name, model, protocol, host) VALUES ('U1', 'snapmaker_u1', 'moonraker', 'x')"
+        ).lastrowid
+        ids = [
+            conn.execute(
+                "INSERT INTO slices(file_id, user_id, printer_id, model) VALUES (?, 1, ?, 'snapmaker_u1')",
+                (file_id, pid),
+            ).lastrowid
+            for _ in range(n)
+        ]
         conn.commit()
         return ids
     finally:
@@ -23,8 +30,13 @@ def _slices(file_id: int, n: int) -> list[int]:
 
 
 def _job(sid: int) -> slicer.SliceJob:
-    return slicer.SliceJob(source=config.FILES_DIR / "x.3mf", source_name="x.3mf", model_id="snapmaker_u1",
-                           workdir=config.SLICES_DIR / str(sid), plate=1)
+    return slicer.SliceJob(
+        source=config.FILES_DIR / "x.3mf",
+        source_name="x.3mf",
+        model_id="snapmaker_u1",
+        workdir=config.SLICES_DIR / str(sid),
+        plate=1,
+    )
 
 
 def test_duration_stored_and_served(client, admin, monkeypatch):

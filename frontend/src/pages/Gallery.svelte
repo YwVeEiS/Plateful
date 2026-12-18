@@ -101,8 +101,10 @@
     }
   }
 
-  const canShareFiles = typeof navigator !== 'undefined' && !!navigator.canShare
-    && (() => {
+  const canShareFiles =
+    typeof navigator !== 'undefined' &&
+    !!navigator.canShare &&
+    (() => {
       try {
         return navigator.canShare({ files: [new File([''], 'a.mp4', { type: 'video/mp4' })] });
       } catch {
@@ -115,7 +117,9 @@
     busy = true;
     try {
       const blob = await (await fetch(it.video_url, { credentials: 'same-origin' })).blob();
-      const file = new File([blob], `${(title(it) || 'timelapse').replace(/[\\/:*?"<>|]/g, '_')}.mp4`, { type: 'video/mp4' });
+      const file = new File([blob], `${(title(it) || 'timelapse').replace(/[\\/:*?"<>|]/g, '_')}.mp4`, {
+        type: 'video/mp4',
+      });
       await navigator.share({ files: [file], title: title(it) });
     } catch (e) {
       if (e?.name !== 'AbortError') toast(errorText(e));
@@ -149,7 +153,9 @@
     {#if job}
       <div class="jobbar">
         <span>{t('gallery.for_job')}</span>
-        <Button kind="plain" size="sm" onclick={() => go('/more/timelapses', { replace: true })}>{t('gallery.show_all')}</Button>
+        <Button kind="plain" size="sm" onclick={() => go('/more/timelapses', { replace: true })}>
+          {t('gallery.show_all')}
+        </Button>
       </div>
     {/if}
   </div>
@@ -161,7 +167,11 @@
       <Button kind="secondary" onclick={load}>{t('common.retry')}</Button>
     </EmptyState>
   {:else if !data.timelapses.length}
-    <EmptyState icon="camera" title={t('gallery.empty_title')} text={show === 'fav' ? t('gallery.empty_fav') : t('gallery.empty_text')} />
+    <EmptyState
+      icon="camera"
+      title={t('gallery.empty_title')}
+      text={show === 'fav' ? t('gallery.empty_fav') : t('gallery.empty_text')}
+    />
   {:else}
     <ul class="grid">
       {#each data.timelapses as it (it.id)}
@@ -179,8 +189,14 @@
             <span class="name"><Name name={title(it)} lines={1} /></span>
             <span class="sub">{sub(it)}</span>
           </button>
-          <button type="button" class="star" class:on={it.favorite} onclick={() => star(it)}
-                  aria-pressed={it.favorite} aria-label={it.favorite ? t('gallery.unfavorite') : t('gallery.favorite')}>
+          <button
+            type="button"
+            class="star"
+            class:on={it.favorite}
+            onclick={() => star(it)}
+            aria-pressed={it.favorite}
+            aria-label={it.favorite ? t('gallery.unfavorite') : t('gallery.favorite')}
+          >
             <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
               <path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z" />
             </svg>
@@ -198,7 +214,11 @@
   {/if}
 </Page>
 
-<Sheet bind:open title={current ? (asking ? t('gallery.delete_title') : title(current)) : ''} onclose={() => (current = null)}>
+<Sheet
+  bind:open
+  title={current ? (asking ? t('gallery.delete_title') : title(current)) : ''}
+  onclose={() => (current = null)}
+>
   {#if current && asking}
     <p class="ask">{t('gallery.delete_text')}</p>
     {#if current.printer_id}
@@ -212,7 +232,9 @@
       <!-- svelte-ignore a11y_media_has_caption -->
       <video src={current.video_url} controls autoplay playsinline loop></video>
     </div>
-    <p class="meta caption">{[sub(current), length(current.seconds), size(current.size)].filter(Boolean).join(' · ')}</p>
+    <p class="meta caption">
+      {[sub(current), length(current.seconds), size(current.size)].filter(Boolean).join(' · ')}
+    </p>
   {/if}
   {#snippet actions()}
     {#if current && asking}

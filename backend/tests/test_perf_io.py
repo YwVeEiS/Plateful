@@ -1,4 +1,5 @@
 """Database and file I/O: indexes, connection settings, hash outside the event loop, packed layer preview."""
+
 import asyncio
 import gzip
 import hashlib
@@ -15,8 +16,9 @@ from .test_library import _slice_and_job, _stl, _upload
 
 
 def _indexes(conn, table):
-    return {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = ?",
-                                        (table,))}
+    return {
+        r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = ?", (table,))
+    }
 
 
 def test_migration_indexes(client, admin):
@@ -44,8 +46,8 @@ def test_connection_pragmas(client, admin):
     conn = db.connect()
     try:
         assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
-        assert conn.execute("PRAGMA synchronous").fetchone()[0] == 1   # NORMAL
-        assert conn.execute("PRAGMA temp_store").fetchone()[0] == 2    # MEMORY
+        assert conn.execute("PRAGMA synchronous").fetchone()[0] == 1  # NORMAL
+        assert conn.execute("PRAGMA temp_store").fetchone()[0] == 2  # MEMORY
         assert conn.execute("PRAGMA cache_size").fetchone()[0] == -8000
         assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
     finally:
@@ -57,7 +59,7 @@ def test_synchronous_stays_full_without_wal(tmp_path, monkeypatch):
     conn = db.connect()
     try:
         assert conn.execute("PRAGMA journal_mode").fetchone()[0] != "wal"
-        assert conn.execute("PRAGMA synchronous").fetchone()[0] == 2   # FULL, the default
+        assert conn.execute("PRAGMA synchronous").fetchone()[0] == 2  # FULL, the default
     finally:
         conn.close()
 
@@ -68,7 +70,7 @@ def test_hash_outside_event_loop(client, admin, monkeypatch, tmp_path):
     real = printing._sha256
 
     def spy(path):
-        with pytest.raises(RuntimeError):   # no running event loop: we are in a worker thread
+        with pytest.raises(RuntimeError):  # no running event loop: we are in a worker thread
             asyncio.get_running_loop()
         calls.append(path)
         return real(path)
@@ -90,7 +92,7 @@ def test_hash_outside_event_loop(client, admin, monkeypatch, tmp_path):
 
 def test_sha256_chunks(tmp_path):
     p = tmp_path / "big.bin"
-    data = os.urandom(3 * 1024 * 1024 + 17)   # more than one 1 MB chunk
+    data = os.urandom(3 * 1024 * 1024 + 17)  # more than one 1 MB chunk
     p.write_bytes(data)
     assert printing._sha256(p) == (hashlib.sha256(data).hexdigest(), len(data))
 
@@ -111,17 +113,16 @@ def sliced(client, admin):
 
 
 def _get(client, sid, gz=True):
-    return client.get(f"/api/slices/{sid}/layers.bin",
-                      headers={"Accept-Encoding": "gzip" if gz else "identity"})
+    return client.get(f"/api/slices/{sid}/layers.bin", headers={"Accept-Encoding": "gzip" if gz else "identity"})
 
 
 def test_layers_gz_stored_once(client, sliced, monkeypatch):
     sid, w = sliced
     expected = layers.parse(w / "plate_1.gcode")
-    assert not (w / "layers.bin.gz").exists()   # older slice: no packed file yet
+    assert not (w / "layers.bin.gz").exists()  # older slice: no packed file yet
     r = _get(client, sid)
     assert r.status_code == 200 and r.headers["content-encoding"] == "gzip"
-    assert r.content == expected   # the client unpacks it
+    assert r.content == expected  # the client unpacks it
     assert gzip.decompress((w / "layers.bin.gz").read_bytes()) == expected
     assert not list(w.glob("*.tmp"))
 

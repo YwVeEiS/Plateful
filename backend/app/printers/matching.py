@@ -8,6 +8,7 @@ knows three colour modes per order:
     exact    material equal, colour within EXACT (printers report the same spool with tiny differences)
     any      material equal, colour doesn't matter; tools with unknown filament count too
 """
+
 from __future__ import annotations
 
 import math
@@ -16,9 +17,9 @@ import re
 from ..engine.catalog import TYPE_ALIASES
 
 MODES = ("similar", "any", "exact")
-SIMILAR = 130.0   # e.g. white ↔ light grey, red ↔ dark red; not red ↔ orange or black ↔ dark grey
+SIMILAR = 130.0  # e.g. white ↔ light grey, red ↔ dark red; not red ↔ orange or black ↔ dark grey
 EXACT = 15.0
-EXTERNAL = 254    # Bambu's external spool: can't be mixed with the AMS in a multi-colour print
+EXTERNAL = 254  # Bambu's external spool: can't be mixed with the AMS in a multi-colour print
 _FIBRE = re.compile(r"(?:^|[-_ ])(?:CF|GF)(?:$|[-_ 0-9])", re.I)
 
 
@@ -62,7 +63,7 @@ def tool_fits(want: dict, tool: dict, mode: str) -> float | None:
     """Score (lower is better) of a tool for one wished filament, None if it doesn't fit."""
     w_type, t_type = norm_type(want.get("type")), norm_type(tool.get("type"))
     if not t_type and not tool.get("color"):
-        return 0.0 if mode == "any" else None   # filament unknown (other Klipper printers): only "any"
+        return 0.0 if mode == "any" else None  # filament unknown (other Klipper printers): only "any"
     if w_type and t_type and w_type != t_type:
         return None
     if w_type and not t_type and mode != "any":

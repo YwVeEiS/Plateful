@@ -58,7 +58,9 @@
       <a href={`#${item.path}`} class:active={isActive(item)} aria-current={isActive(item) ? 'page' : undefined}>
         <Icon name={item.icon} size={22} />
         <span>{t(`nav.${item.id}`)}</span>
-        {#if item.badge && badge}<span class="badge side" aria-label={t('wishes.open_n', { n: badge })}>{badge}</span>{/if}
+        {#if item.badge && badge}<span class="badge side" aria-label={t('wishes.open_n', { n: badge })}>
+            {badge}
+          </span>{/if}
       </a>
     {/each}
   </div>

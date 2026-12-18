@@ -1,4 +1,5 @@
 """Maintenance reminders (B6): counters from the print history, done, intervals, reminder after a print."""
+
 import asyncio
 import json
 
@@ -8,12 +9,17 @@ from app import db, maintenance, push
 def _printer(model="snapmaker_u1"):
     conn = db.connect()
     try:
-        pid = conn.execute("INSERT INTO printers(name, model, protocol, host) VALUES ('U1', ?, 'moonraker', 'x')",
-                           (model,)).lastrowid
-        fid = conn.execute("INSERT INTO files(user_id, name, ext, size, sha256) VALUES (1, 'a.stl', '.stl', 1, 'x')"
-                           ).lastrowid
-        sid = conn.execute("INSERT INTO slices(file_id, user_id, printer_id, model, status, result, params) "
-                           "VALUES (?, 1, ?, 'm', 'done', '{}', '{}')", (fid, pid)).lastrowid
+        pid = conn.execute(
+            "INSERT INTO printers(name, model, protocol, host) VALUES ('U1', ?, 'moonraker', 'x')", (model,)
+        ).lastrowid
+        fid = conn.execute(
+            "INSERT INTO files(user_id, name, ext, size, sha256) VALUES (1, 'a.stl', '.stl', 1, 'x')"
+        ).lastrowid
+        sid = conn.execute(
+            "INSERT INTO slices(file_id, user_id, printer_id, model, status, result, params) "
+            "VALUES (?, 1, ?, 'm', 'done', '{}', '{}')",
+            (fid, pid),
+        ).lastrowid
         conn.commit()
     finally:
         conn.close()
@@ -25,10 +31,13 @@ def _jobs(pid, sid, n, hours=1.0, status="done", day="2026-11-01"):
     ids = []
     try:
         for _i in range(n):
-            ids.append(conn.execute(
-                "INSERT INTO jobs(slice_id, printer_id, user_id, name, status, started_at, finished_at) "
-                "VALUES (?, ?, 1, 'x', ?, ?, datetime(?, ?))",
-                (sid, pid, status, f"{day} 00:00:00", f"{day} 00:00:00", f"+{int(hours * 3600)} seconds")).lastrowid)
+            ids.append(
+                conn.execute(
+                    "INSERT INTO jobs(slice_id, printer_id, user_id, name, status, started_at, finished_at) "
+                    "VALUES (?, ?, 1, 'x', ?, ?, datetime(?, ?))",
+                    (sid, pid, status, f"{day} 00:00:00", f"{day} 00:00:00", f"+{int(hours * 3600)} seconds"),
+                ).lastrowid
+            )
         conn.commit()
     finally:
         conn.close()
@@ -78,16 +87,20 @@ def test_bad_adhesion_rating_makes_the_bed_due(client, admin):
     jid = _jobs(pid, sid, 1)[0]
     conn = db.connect()
     try:
-        conn.execute("INSERT INTO print_feedback(job_id, user_id, rating, problems) VALUES (?, 1, 'bad', ?)",
-                     (jid, json.dumps([{"id": "stringing", "detail": None}])))
+        conn.execute(
+            "INSERT INTO print_feedback(job_id, user_id, rating, problems) VALUES (?, 1, 'bad', ?)",
+            (jid, json.dumps([{"id": "stringing", "detail": None}])),
+        )
         conn.commit()
     finally:
         conn.close()
     assert not _task(client.get(f"/api/printers/{pid}/maintenance").json(), "bed")["due"]
     conn = db.connect()
     try:
-        conn.execute("INSERT INTO print_feedback(job_id, user_id, rating, problems) VALUES (?, 1, 'bad', ?)",
-                     (jid, json.dumps([{"id": "bed_adhesion", "detail": "start"}])))
+        conn.execute(
+            "INSERT INTO print_feedback(job_id, user_id, rating, problems) VALUES (?, 1, 'bad', ?)",
+            (jid, json.dumps([{"id": "bed_adhesion", "detail": "start"}])),
+        )
         conn.commit()
     finally:
         conn.close()
@@ -104,21 +117,23 @@ def test_reminder_once_after_a_print_never_during_one(client, admin, monkeypatch
     async def fake(kind, printer_id, title, body, **kw):
         sent.append((kind, printer_id, title, body))
         return 1
+
     monkeypatch.setattr(push, "notify_printer", fake)
     run = lambda prev, cur: asyncio.run(maintenance.on_printer_change(pid, {"status": prev}, {"status": cur}))  # noqa: E731
 
     _jobs(pid, sid, 10)
-    run("idle", "printing")       # print starts: nothing
-    run("printing", "paused")     # still a print: nothing
+    run("idle", "printing")  # print starts: nothing
+    run("printing", "paused")  # still a print: nothing
     assert not sent
     run("printing", "finished")
-    assert sent == [("maintenance", pid, "Wartung fällig",
-                     "Druckbett reinigen. Wenn erledigt, auf der Druckerseite abhaken.")]
-    run("printing", "finished")   # only once per round
+    assert sent == [
+        ("maintenance", pid, "Wartung fällig", "Druckbett reinigen. Wenn erledigt, auf der Druckerseite abhaken.")
+    ]
+    run("printing", "finished")  # only once per round
     assert len(sent) == 1
     client.post(f"/api/printers/{pid}/maintenance/bed/done")
     _jobs(pid, sid, 10, day="2099-01-01")
-    run("printing", "idle")       # cancelled print ends too
+    run("printing", "idle")  # cancelled print ends too
     assert len(sent) == 2
 
 
@@ -128,6 +143,7 @@ def test_notify_printer_uses_own_kind_tag_and_url(client, admin, monkeypatch):
     async def fake(kind, title, body, url="#/", tag=None, **kw):
         calls.append((kind, title, url, tag))
         return 0
+
     monkeypatch.setattr(push, "notify", fake)
     asyncio.run(push.notify_printer("maintenance", 7, "Wartung fällig", "x"))
     assert calls == [("maintenance", "Drucker: Wartung fällig", "#/printer/7", "printer-7-maintenance")]

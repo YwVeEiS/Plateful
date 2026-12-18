@@ -1,12 +1,19 @@
 """Local mode of the desktop app: sign-in with the key, 127.0.0.1 only."""
+
 from fastapi.testclient import TestClient
 
 
 def _local(client, monkeypatch, key="k" * 40):
     from app import config
+
     monkeypatch.setattr(config, "LOCAL_KEY", key)
-    return TestClient(client.app, base_url="http://127.0.0.1:38321", client=("127.0.0.1", 50000),
-                      headers={"X-Plateful": "1"}, follow_redirects=False)
+    return TestClient(
+        client.app,
+        base_url="http://127.0.0.1:38321",
+        client=("127.0.0.1", 50000),
+        headers={"X-Plateful": "1"},
+        follow_redirects=False,
+    )
 
 
 def test_local_login_creates_admin(client, monkeypatch):

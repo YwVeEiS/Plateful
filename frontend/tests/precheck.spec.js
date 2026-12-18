@@ -5,15 +5,39 @@ import { answer, cubeStl } from './fixtures/api.js';
 
 // a P1S with TPU in a damp AMS slot, PLA on the external holder, smooth plate chosen
 const p1s = (tools) => ({
-  id: 3, name: 'P1S', model: 'bambu_p1s', protocol: 'bambu', host: 'printer.invalid', serial: null, has_access_code: false,
-  settings: { plate: 'smooth' }, plate_clear: true, power_w_default: 120, cameras: [],
+  id: 3,
+  name: 'P1S',
+  model: 'bambu_p1s',
+  protocol: 'bambu',
+  host: 'printer.invalid',
+  serial: null,
+  has_access_code: false,
+  settings: { plate: 'smooth' },
+  plate_clear: true,
+  power_w_default: 120,
+  cameras: [],
   state: {
-    status: 'idle', temps: { nozzle: [{ cur: 25, target: 0 }], bed: { cur: 25, target: 0 } }, tools, updated: 1,
-    fans: {}, skipped_objects: [], nozzle: null,
+    status: 'idle',
+    temps: { nozzle: [{ cur: 25, target: 0 }], bed: { cur: 25, target: 0 } },
+    tools,
+    updated: 1,
+    fans: {},
+    skipped_objects: [],
+    nozzle: null,
   },
 });
 const ams = (index, label, type, color, extra = {}) => ({
-  index, label, type, color, sub_type: null, vendor: null, loaded: null, empty: false, remain: 80, spool_id: null, ...extra,
+  index,
+  label,
+  type,
+  color,
+  sub_type: null,
+  vendor: null,
+  loaded: null,
+  empty: false,
+  remain: 80,
+  spool_id: null,
+  ...extra,
 });
 const TOOLS = [
   ams(0, 'A1', 'TPU', '#FF3B30', { humidity_level: 1, humidity: null }),
@@ -29,11 +53,14 @@ async function mockApi(page, { slice = null, theme = 'light', account = {} } = {
   await page.route('**/api/**', async (route) => {
     const path = new URL(route.request().url()).pathname.replace(/^\/api/, '');
     if (/\.(png|jpe?g)$/.test(path)) return route.fulfill({ status: 404, body: '' });
-    if (/^\/files\/\d+\/model$/.test(path)) return route.fulfill({ body: cubeStl(), contentType: 'application/octet-stream' });
+    if (/^\/files\/\d+\/model$/.test(path))
+      return route.fulfill({ body: cubeStl(), contentType: 'application/octet-stream' });
     if (path === '/printers') return route.fulfill({ json: { printers: [p1s(TOOLS)] } });
     if (path === '/files/1') {
       const f = answer(path, new Set());
-      return route.fulfill({ json: { ...f, analysis: { ...f.analysis, filaments: [{ color: '#FF3B30', type: 'TPU' }] } } });
+      return route.fulfill({
+        json: { ...f, analysis: { ...f.analysis, filaments: [{ color: '#FF3B30', type: 'TPU' }] } },
+      });
     }
     if (path === '/auth/state') {
       const s = answer(path, new Set());
@@ -103,13 +130,23 @@ test('pre-check: "Don\'t show again" sticks, "Show again" brings it back', async
   await expect(card(page).locator('.foot')).toHaveCount(0);
 });
 
-test('pre-check: Orca\'s own warnings after slicing, the nozzle note cannot be hidden', async ({ page }) => {
+test("pre-check: Orca's own warnings after slicing, the nozzle note cannot be hidden", async ({ page }) => {
   const slice = {
-    id: 77, status: 'done', printer_id: 3, file_id: 1, params: { plate: 1 },
-    result: { seconds: 900, grams_total: 4.2, layers: 120, height: 24, warnings: [
-      { code: 'nozzle_too_soft', filaments: [0], hrc: 0 },
-      { code: 'orca', msg: 'bed_temperature_too_high_than_filament', error_code: '1000C001', level: 1 },
-    ] },
+    id: 77,
+    status: 'done',
+    printer_id: 3,
+    file_id: 1,
+    params: { plate: 1 },
+    result: {
+      seconds: 900,
+      grams_total: 4.2,
+      layers: 120,
+      height: 24,
+      warnings: [
+        { code: 'nozzle_too_soft', filaments: [0], hrc: 0 },
+        { code: 'orca', msg: 'bed_temperature_too_high_than_filament', error_code: '1000C001', level: 1 },
+      ],
+    },
   };
   await mockApi(page, { slice });
   await page.goto('/#/print/1');
@@ -125,8 +162,18 @@ test('pre-check: Orca\'s own warnings after slicing, the nozzle note cannot be h
 
 test('pre-check: notes switched off in Help & notes, real problems still show', async ({ page }) => {
   const slice = {
-    id: 77, status: 'done', printer_id: 3, file_id: 1, params: { plate: 1 },
-    result: { seconds: 900, grams_total: 4.2, layers: 120, height: 24, warnings: [{ code: 'nozzle_too_soft', filaments: [0], hrc: 0 }] },
+    id: 77,
+    status: 'done',
+    printer_id: 3,
+    file_id: 1,
+    params: { plate: 1 },
+    result: {
+      seconds: 900,
+      grams_total: 4.2,
+      layers: 120,
+      height: 24,
+      warnings: [{ code: 'nozzle_too_soft', filaments: [0], hrc: 0 }],
+    },
   };
   const account = {};
   await mockApi(page, { slice, account });
@@ -147,7 +194,9 @@ test('pre-check: notes switched off in Help & notes, real problems still show', 
   await expect(card(page).locator('.foot')).toHaveCount(0);
 });
 
-test('pre-check: "Show hidden notes again" in Help & notes; notes hidden in this browser move to the account', async ({ page }) => {
+test('pre-check: "Show hidden notes again" in Help & notes; notes hidden in this browser move to the account', async ({
+  page,
+}) => {
   const account = { precheck_hidden: ['ams:TPU'] };
   await mockApi(page, { account });
   await page.addInitScript(() => localStorage.setItem('plateful-precheck-hidden', '["damp:TPU"]'));

@@ -1,4 +1,5 @@
 """Sign-in, sessions, setup and own account."""
+
 import hashlib
 import json
 import re
@@ -111,12 +112,20 @@ def public_user(u: dict) -> dict:
 
 # --- Sitzungen ---------------------------------------------------------------
 
-def create_session(conn: sqlite3.Connection, response: Response, request: Request, user_id: int, remember: bool) -> None:
+
+def create_session(
+    conn: sqlite3.Connection, response: Response, request: Request, user_id: int, remember: bool
+) -> None:
     token = secrets.token_urlsafe(32)
     days = config.SESSION_DAYS if remember else 1
     conn.execute(
         "INSERT INTO sessions(token_hash, user_id, expires_at, user_agent) VALUES (?,?,?,?)",
-        (hash_token(token), user_id, iso(now_utc() + timedelta(days=days)), request.headers.get("user-agent", "")[:200]),
+        (
+            hash_token(token),
+            user_id,
+            iso(now_utc() + timedelta(days=days)),
+            request.headers.get("user-agent", "")[:200],
+        ),
     )
     conn.execute("DELETE FROM sessions WHERE expires_at < ?", (iso(now_utc()),))
     response.set_cookie(
@@ -142,9 +151,13 @@ def token_user(request, conn: sqlite3.Connection) -> dict | None:
     token = h[7:].strip()
     if not token.startswith(TOKEN_PREFIX):
         return None
-    r = row(conn.execute(
-        """SELECT u.*, t.id AS token_id FROM api_tokens t JOIN users u ON u.id = t.user_id
-           WHERE t.token_hash = ? AND u.disabled = 0""", (hash_token(token),)))
+    r = row(
+        conn.execute(
+            """SELECT u.*, t.id AS token_id FROM api_tokens t JOIN users u ON u.id = t.user_id
+           WHERE t.token_hash = ? AND u.disabled = 0""",
+            (hash_token(token),),
+        )
+    )
     if r:
         conn.execute("UPDATE api_tokens SET last_used = ? WHERE id = ?", (iso(now_utc()), r.pop("token_id")))
     return r
@@ -158,11 +171,13 @@ def session_user(request, conn: sqlite3.Connection) -> dict | None:
     token = request.cookies.get(config.SESSION_COOKIE)
     if not token:
         return None
-    return row(conn.execute(
-        """SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id
+    return row(
+        conn.execute(
+            """SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id
            WHERE s.token_hash = ? AND s.expires_at > ? AND u.disabled = 0""",
-        (hash_token(token), iso(now_utc())),
-    ))
+            (hash_token(token), iso(now_utc())),
+        )
+    )
 
 
 def request_user(request, conn: sqlite3.Connection) -> dict | None:
@@ -219,6 +234,7 @@ def reset_failures() -> None:
 
 # --- Admin on first start --------------------------------------------------
 
+
 def bootstrap_admin(conn: sqlite3.Connection) -> None:
     if not (config.ADMIN_USER and config.ADMIN_PASSWORD):
         return
@@ -230,6 +246,7 @@ def bootstrap_admin(conn: sqlite3.Connection) -> None:
 
 
 # --- Routen -----------------------------------------------------------------
+
 
 class LoginIn(BaseModel):
     username: str
@@ -272,8 +289,10 @@ def local_login(key: str, request: Request, app: str = "", to: str = "#/", conn:
     u = row(conn.execute("SELECT * FROM users WHERE role = 'admin' ORDER BY id LIMIT 1"))
     with transaction(conn):
         if not u:
-            cur = conn.execute("INSERT INTO users(username, password_hash, role) VALUES (?,?, 'admin')",
-                               ("lokal", hash_password(secrets.token_urlsafe(24))))
+            cur = conn.execute(
+                "INSERT INTO users(username, password_hash, role) VALUES (?,?, 'admin')",
+                ("lokal", hash_password(secrets.token_urlsafe(24))),
+            )
             u = {"id": cur.lastrowid}
         # to: target in the web app, e.g. "Open from link" from a slicer button
         hash_ = to if to.startswith("#/") and len(to) < 4000 and not any(c in to for c in "\r\n") else "#/"
@@ -312,8 +331,12 @@ def setup(body: SetupIn, request: Request, response: Response, conn: sqlite3.Con
         set_app_settings(conn, {"instance_name": name, "default_language": lang, "accent": accent})
         cur = conn.execute(
             "INSERT INTO users(username, display_name, password_hash, role, settings) VALUES (?,?,?, 'admin', ?)",
-            (username, body.display_name.strip()[:40], hash_password(body.password),
-             json.dumps(clean_settings({"language": lang}))),
+            (
+                username,
+                body.display_name.strip()[:40],
+                hash_password(body.password),
+                json.dumps(clean_settings({"language": lang})),
+            ),
         )
         create_session(conn, response, request, cur.lastrowid, True)
     return {"user": public_user(row(conn.execute("SELECT * FROM users WHERE id = ?", (cur.lastrowid,))))}
@@ -344,10 +367,12 @@ def logout(request: Request, response: Response, conn: sqlite3.Connection = Depe
 
 
 def valid_invite(conn: sqlite3.Connection, code: str) -> dict | None:
-    return row(conn.execute(
-        "SELECT * FROM invites WHERE code = ? AND expires_at > ? AND used_count < max_uses",
-        (code.strip(), iso(now_utc())),
-    ))
+    return row(
+        conn.execute(
+            "SELECT * FROM invites WHERE code = ? AND expires_at > ? AND used_count < max_uses",
+            (code.strip(), iso(now_utc())),
+        )
+    )
 
 
 @router.get("/invite/{code}")
@@ -372,8 +397,13 @@ def register(body: RegisterIn, request: Request, response: Response, conn: sqlit
         lang = get_app_settings(conn)["default_language"]
         cur = conn.execute(
             "INSERT INTO users(username, display_name, password_hash, role, settings) VALUES (?,?,?,?,?)",
-            (username, body.display_name.strip()[:40], hash_password(body.password), inv["role"],
-             json.dumps(clean_settings({"language": lang}))),
+            (
+                username,
+                body.display_name.strip()[:40],
+                hash_password(body.password),
+                inv["role"],
+                json.dumps(clean_settings({"language": lang})),
+            ),
         )
         create_session(conn, response, request, cur.lastrowid, True)
     return {"user": public_user(row(conn.execute("SELECT * FROM users WHERE id = ?", (cur.lastrowid,))))}
@@ -385,10 +415,12 @@ def reset_password(body: ResetIn, request: Request, conn: sqlite3.Connection = D
     if len(body.password) < MIN_PASSWORD:
         raise HTTPException(400, {"code": "password_short", "min": MIN_PASSWORD})
     with transaction(conn):
-        r = row(conn.execute(
-            "SELECT * FROM password_resets WHERE token_hash = ? AND expires_at > ?",
-            (hash_token(body.token), iso(now_utc())),
-        ))
+        r = row(
+            conn.execute(
+                "SELECT * FROM password_resets WHERE token_hash = ? AND expires_at > ?",
+                (hash_token(body.token), iso(now_utc())),
+            )
+        )
         if not r:
             record_failure(request)
             raise HTTPException(400, {"code": "reset_invalid"})
@@ -399,6 +431,7 @@ def reset_password(body: ResetIn, request: Request, conn: sqlite3.Connection = D
 
 
 # --- Own account ------------------------------------------------------------
+
 
 class PasswordIn(BaseModel):
     old_password: str
@@ -425,8 +458,13 @@ def save_profile(body: ProfileIn, user: dict = Depends(current_user), conn: sqli
 
 
 @me_router.post("/password")
-def change_password(body: PasswordIn, request: Request, response: Response,
-                    user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
+def change_password(
+    body: PasswordIn,
+    request: Request,
+    response: Response,
+    user: dict = Depends(current_user),
+    conn: sqlite3.Connection = Depends(get_db),
+):
     if not verify_password(user["password_hash"], body.old_password):
         raise HTTPException(400, {"code": "old_password_wrong"})
     if len(body.new_password) < MIN_PASSWORD:

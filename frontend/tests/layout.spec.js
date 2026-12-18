@@ -92,7 +92,9 @@ async function overflow(page) {
       const r = el.getBoundingClientRect();
       const pr = el.parentElement.getBoundingClientRect();
       if (r.width && r.right > vw + 1 && pr.right <= vw + 1 && !el.closest('.plates') && !fixed(el)) {
-        wide.push(`${el.tagName.toLowerCase()}.${[...el.classList].filter((c) => !c.startsWith('svelte-')).join('.')} right=${Math.round(r.right)}`);
+        wide.push(
+          `${el.tagName.toLowerCase()}.${[...el.classList].filter((c) => !c.startsWith('svelte-')).join('.')} right=${Math.round(r.right)}`,
+        );
       }
     }
     // content that spills out of its box (cut off by a card or overlapping its neighbour)
@@ -101,10 +103,18 @@ async function overflow(page) {
       if (el.closest('.plates, svg, canvas') || el.scrollWidth <= el.clientWidth + 8 || !el.clientWidth) continue;
       const cs = getComputedStyle(el);
       if (cs.overflowX !== 'visible' || cs.display === 'inline') continue;
-      spill.push(`${el.tagName.toLowerCase()}.${[...el.classList].filter((c) => !c.startsWith('svelte-')).join('.')} ${el.scrollWidth}>${el.clientWidth}`);
+      spill.push(
+        `${el.tagName.toLowerCase()}.${[...el.classList].filter((c) => !c.startsWith('svelte-')).join('.')} ${el.scrollWidth}>${el.clientWidth}`,
+      );
     }
     const sheets = [...document.querySelectorAll('dialog[open] .body')].map((b) => b.scrollWidth - b.clientWidth);
-    return { scrollWidth: doc.scrollWidth, clientWidth: vw, sheetOver: Math.max(0, ...sheets), wide: wide.slice(0, 8), spill: spill.slice(0, 8) };
+    return {
+      scrollWidth: doc.scrollWidth,
+      clientWidth: vw,
+      sheetOver: Math.max(0, ...sheets),
+      wide: wide.slice(0, 8),
+      spill: spill.slice(0, 8),
+    };
   });
 }
 
@@ -207,7 +217,8 @@ for (const size of WIDTHS) {
         await mockApi(page);
         await page.route(/\/api\/(onboarding|printers\/discover|samples\/[^/]+|slices)$/, (route) => {
           const path = new URL(route.request().url()).pathname.replace(/^\/api/, '');
-          if (route.request().method() === 'GET') return route.fulfill({ json: path === '/onboarding' ? onboarding(step) : answer(path) });
+          if (route.request().method() === 'GET')
+            return route.fulfill({ json: path === '/onboarding' ? onboarding(step) : answer(path) });
           return route.fulfill({ json: onboardingPost(path) });
         });
         await page.goto('/#/setup');
@@ -267,14 +278,18 @@ for (const size of WIDTHS) {
       page.on('pageerror', (e) => errors.push(e.message));
       await mockApi(page);
       await page.route(/\/api\/jobs\/\d+\/feedback$/, (route) =>
-        route.request().method() === 'POST' ? route.fulfill({ json: { feedback: troubleFeedback } }) : route.fulfill({ json: { feedback: null } }));
+        route.request().method() === 'POST'
+          ? route.fulfill({ json: { feedback: troubleFeedback } })
+          : route.fulfill({ json: { feedback: null } }),
+      );
       await page.goto('/#/more/stats');
       await expect(page.locator('.badge.bad').first()).toBeAttached();
       await page.locator('button.trouble').first().click();
       await page.locator('dialog[open] .grid img').first().waitFor();
       await page.waitForTimeout(400);
       await expectFits(page, 'trouble pictures');
-      for (const n of ['Fäden', 'Ecken heben sich', 'Schichten verschoben']) await page.locator(`dialog[open] .card:has-text("${n}")`).click();
+      for (const n of ['Fäden', 'Ecken heben sich', 'Schichten verschoben'])
+        await page.locator(`dialog[open] .card:has-text("${n}")`).click();
       await page.locator('dialog[open] button:has-text("Weiter")').click();
       await page.locator('dialog[open] .answer').first().click();
       await expectFits(page, 'trouble question');
@@ -351,11 +366,14 @@ for (const size of WIDTHS) {
       await expectFits(page, 'plate bar');
       // the action bar below: every button shows its whole label
       const cut = await page.locator('.go-row > .btn').evaluateAll((bs) =>
-        bs.filter((b) => {
-          const r = b.getBoundingClientRect();
-          const l = (b.querySelector('.label') ?? b).getBoundingClientRect();
-          return l.left < r.left - 1 || l.right > r.right + 1;
-        }).map((b) => b.textContent.trim()));
+        bs
+          .filter((b) => {
+            const r = b.getBoundingClientRect();
+            const l = (b.querySelector('.label') ?? b).getBoundingClientRect();
+            return l.left < r.left - 1 || l.right > r.right + 1;
+          })
+          .map((b) => b.textContent.trim()),
+      );
       expect(cut).toEqual([]);
     });
   });
@@ -363,7 +381,11 @@ for (const size of WIDTHS) {
 
 // print page in two columns (Mac, desktop, tablet across): the window does not scroll, the plate stays
 // where it is, only the settings column scrolls inside itself
-for (const viewport of [{ width: 1024, height: 700 }, { width: 1280, height: 800 }, { width: 1920, height: 1080 }]) {
+for (const viewport of [
+  { width: 1024, height: 700 },
+  { width: 1280, height: 800 },
+  { width: 1920, height: 1080 },
+]) {
   test.describe(`print page ${viewport.width}×${viewport.height}`, () => {
     test.use({ viewport, isMobile: false, hasTouch: false });
 
@@ -414,7 +436,10 @@ test('global clip is active', async ({ page }) => {
   await mockApi(page);
   await page.goto('/#/');
   await page.locator('main.main').waitFor();
-  const o = await page.evaluate(() => [getComputedStyle(document.documentElement).overflowX, getComputedStyle(document.body).overflowX]);
+  const o = await page.evaluate(() => [
+    getComputedStyle(document.documentElement).overflowX,
+    getComputedStyle(document.body).overflowX,
+  ]);
   expect(o).toEqual(['clip', 'clip']);
 });
 

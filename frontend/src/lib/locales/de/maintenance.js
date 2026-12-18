@@ -20,13 +20,19 @@ export default {
     mark_done: 'Erledigt',
     mark_swapped: 'Getauscht',
     done_toast: 'Abgehakt. Der Zähler beginnt von vorn.',
-    how_bed: 'Platte abnehmen und mit warmem Wasser und Spülmittel waschen, gut abtrocknen. Danach die Druckfläche nicht mehr mit den Fingern anfassen: Fett von der Haut ist der häufigste Grund, warum Drucke nicht mehr halten.',
-    how_nozzle: 'Düse aufheizen und von außen mit einer Messingbürste säubern. Den Wischer (Silikon- oder Bürstenstreifen) auf Filamentreste prüfen und abgenutzte Teile tauschen. Fadenziehen und Klümpchen kommen oft von einer verschmutzten Düse.',
-    how_motion: 'Drucker ausschalten. Führungsstangen bzw. Schienen mit einem trockenen Tuch abwischen und laut Anleitung des Herstellers dünn schmieren. Riemen prüfen: straff, nicht ausgefranst, keine Zähne verloren.',
-    how_hotend: 'Trag hier ein, wenn du die Düse oder das Hotend getauscht hast. Danach lohnt sich ein Testdruck, bei neuer Düse auch die Kalibrierung von Fluss und Druckvorschub.',
-    hotend_offset: 'Beim U1 nach dem Tausch den Werkzeug-Versatz am Drucker neu kalibrieren (Menü am Drucker), sonst passen die Farben nicht genau aufeinander.',
+    how_bed:
+      'Platte abnehmen und mit warmem Wasser und Spülmittel waschen, gut abtrocknen. Danach die Druckfläche nicht mehr mit den Fingern anfassen: Fett von der Haut ist der häufigste Grund, warum Drucke nicht mehr halten.',
+    how_nozzle:
+      'Düse aufheizen und von außen mit einer Messingbürste säubern. Den Wischer (Silikon- oder Bürstenstreifen) auf Filamentreste prüfen und abgenutzte Teile tauschen. Fadenziehen und Klümpchen kommen oft von einer verschmutzten Düse.',
+    how_motion:
+      'Drucker ausschalten. Führungsstangen bzw. Schienen mit einem trockenen Tuch abwischen und laut Anleitung des Herstellers dünn schmieren. Riemen prüfen: straff, nicht ausgefranst, keine Zähne verloren.',
+    how_hotend:
+      'Trag hier ein, wenn du die Düse oder das Hotend getauscht hast. Danach lohnt sich ein Testdruck, bei neuer Düse auch die Kalibrierung von Fluss und Druckvorschub.',
+    hotend_offset:
+      'Beim U1 nach dem Tausch den Werkzeug-Versatz am Drucker neu kalibrieren (Menü am Drucker), sonst passen die Farben nicht genau aufeinander.',
     hotend_offset_toast: 'Eingetragen. Denk daran: Werkzeug-Versatz am Drucker neu kalibrieren.',
-    adhesion_hint: 'Beim letzten Druck gab es Probleme mit der Haftung, der ersten Schicht oder Verzug. Das kommt oft von einem fettigen Bett.',
+    adhesion_hint:
+      'Beim letzten Druck gab es Probleme mit der Haftung, der ersten Schicht oder Verzug. Das kommt oft von einem fettigen Bett.',
     interval_prints: 'Erinnern alle … Drucke',
     interval_hours: 'Erinnern alle … Stunden',
     interval_hint: 'Richtwert: {n}. 0 heißt: keine Erinnerung.',

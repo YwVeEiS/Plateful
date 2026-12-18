@@ -5,6 +5,7 @@ the flat profiles, the log and the result:
 - Klipper (U1): `print.gcode` with preview images in the header
 - Bambu: `print.gcode.3mf` with `Metadata/plate_N.png`
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -47,8 +48,10 @@ def semaphore() -> asyncio.Semaphore:
 
 
 def engine_info() -> dict:
-    return {"available": Path(config.ORCA_BIN).exists() and Path(config.ORCA_PROFILES).is_dir(),
-            "version": config.ORCA_VERSION}
+    return {
+        "available": Path(config.ORCA_BIN).exists() and Path(config.ORCA_PROFILES).is_dir(),
+        "version": config.ORCA_VERSION,
+    }
 
 
 class SliceError(Exception):
@@ -60,30 +63,30 @@ class SliceError(Exception):
 
 @dataclass
 class SliceJob:
-    source: Path                 # Originaldatei (STL, 3MF, …)
-    source_name: str             # name as the user knows it
-    model_id: str                # printer model (catalog.MODELS)
+    source: Path  # Originaldatei (STL, 3MF, …)
+    source_name: str  # name as the user knows it
+    model_id: str  # printer model (catalog.MODELS)
     workdir: Path
-    plate: int = 1               # for 3MF: plate (1-based)
+    plate: int = 1  # for 3MF: plate (1-based)
     basic: dict = field(default_factory=dict)
     advanced: dict = field(default_factory=dict)  # checked with catalog.clean_advanced
     plate_type: str = "textured"
-    filaments: list[str] = field(default_factory=list)   # filament profile per filament of the model
+    filaments: list[str] = field(default_factory=list)  # filament profile per filament of the model
     # own profiles (userprofiles.resolve), already flat: replace the process or filament n
     process_profile: dict | None = None
     filament_data: list[dict | None] = field(default_factory=list)
-    use_creator: bool = False    # 3MF: take process and filaments from the file
+    use_creator: bool = False  # 3MF: take process and filaments from the file
     creator_foreign: bool = False  # … but they are for another printer: only the shape settings
     thumbnail: bytes | None = None  # PNG from the web app
     edit: list[dict] | None = None  # edit in 3D (scene.clean_edit); the result is then plate 1
-    paint: dict | None = None       # painting (scene.clean_paint); STL/OBJ only with edit
+    paint: dict | None = None  # painting (scene.clean_paint); STL/OBJ only with edit
     colors: list[str] = field(default_factory=list)  # colour per filament (#RRGGBB), for STL/OBJ
-    parts: dict | None = None       # parts and height ranges per source (scene.clean_parts), only with edit
-    mixes: str = ""                 # mixed colours as mixed_filament_definitions (scene.clean_mixes)
+    parts: dict | None = None  # parts and height ranges per source (scene.clean_parts), only with edit
+    mixes: str = ""  # mixed colours as mixed_filament_definitions (scene.clean_mixes)
     base_extruder: int | None = None  # whole model in this filament (also a mix), only with edit
     process_name: str | None = None  # Orca process profile picked by the user instead of the quality
     nozzle_type: str | None = None  # brass / stainless_steel / hardened_steel (engine/nozzle.py), None = profile
-    calib: dict | None = None       # calibration test (engine/calib.py apply): {"kind", "params"}
+    calib: dict | None = None  # calibration test (engine/calib.py apply): {"kind", "params"}
 
 
 _HEX = re.compile(r"#[0-9A-Fa-f]{6}")
@@ -156,8 +159,11 @@ def build_command(job: SliceJob) -> list[str]:
     w = job.workdir
     ext = job.source.suffix.lower()
     try:
-        machine = (json.loads(json.dumps(m["machine_flat"])) if m.get("machine_flat")
-                   else lib.flat("machine", m["machine"], m["vendor"]))
+        machine = (
+            json.loads(json.dumps(m["machine_flat"]))
+            if m.get("machine_flat")
+            else lib.flat("machine", m["machine"], m["vendor"])
+        )
     except ProfileError as e:
         raise SliceError("profile_missing", str(e)) from None
     nozzle.apply(machine, job.nozzle_type)
@@ -186,7 +192,10 @@ def build_command(job: SliceJob) -> list[str]:
                 fil_keys = set(lib.flat("filament", (job.filaments or ["Generic PLA"])[0]))
             except ProfileError:
                 fil_keys = set()
-            skip = ({k for k in machine if not k.startswith("filament_")} - fil_keys) | {"printable_area", "bed_exclude_area"}
+            skip = ({k for k in machine if not k.startswith("filament_")} - fil_keys) | {
+                "printable_area",
+                "bed_exclude_area",
+            }
             grow = (scene.paint_colors(job.paint), skip, fil_keys, list(job.colors))
         swap = _creator_swaps(lib, job) if job.use_creator and not job.creator_foreign else None
         files3d.prepare_project(job.source, inp, project, grow, swap)
@@ -224,8 +233,15 @@ def build_command(job: SliceJob) -> list[str]:
     elif job.edit:
         inp = w / (files3d.safe_stem(job.source_name) + ".3mf")
         try:
-            scene.write_mesh_3mf(job.source, inp, job.edit, Path(job.source_name).stem, (job.paint or {}).get("mesh"),
-                                 job.parts, job.base_extruder or 1)
+            scene.write_mesh_3mf(
+                job.source,
+                inp,
+                job.edit,
+                Path(job.source_name).stem,
+                (job.paint or {}).get("mesh"),
+                job.parts,
+                job.base_extruder or 1,
+            )
         except scene.EditError as e:
             raise SliceError(str(e)) from None
     else:
@@ -243,8 +259,16 @@ def build_command(job: SliceJob) -> list[str]:
     # 2.4.2, kept: further plates of a group are sliced in the same run anyway).
     # The wanted plate is then taken from the result. If only another plate fails,
     # run() tries the wanted one alone.
-    cmd = [*config.ORCA_PREFIX, config.ORCA_BIN, "--slice", "0",
-           "--outputdir", str(w), "--export-3mf", "result.gcode.3mf"]
+    cmd = [
+        *config.ORCA_PREFIX,
+        config.ORCA_BIN,
+        "--slice",
+        "0",
+        "--outputdir",
+        str(w),
+        "--export-3mf",
+        "result.gcode.3mf",
+    ]
     if ext == ".3mf":
         cmd.append("--allow-newer-file")
     if job.edit or job.calib:
@@ -304,8 +328,10 @@ def build_command(job: SliceJob) -> list[str]:
         if ext != ".3mf" and len(fils) > 1:
             # Without a project Orca takes the number of filaments from filament_colour; with only one colour
             # it drops painted areas in filament 2+ (checked with Snapmaker Orca 2.4.1)
-            cols = [c if _HEX.fullmatch(c or "") else (fd.get("filament_colour") or ["#FFFFFF"])[0]
-                    for c, fd in zip(job.colors + [""] * len(fils), fils)]
+            cols = [
+                c if _HEX.fullmatch(c or "") else (fd.get("filament_colour") or ["#FFFFFF"])[0]
+                for c, fd in zip(job.colors + [""] * len(fils), fils)
+            ]
             process["filament_colour"] = cols
         if job.calib:
             calib.apply(job.calib, inp, process, fils, machine)
@@ -360,8 +386,9 @@ def _scale_input(job: SliceJob, inp: Path, sx: float, sz: float) -> Path:
         return inp
     out = w / (files3d.safe_stem(job.source_name) + ".3mf")
     try:
-        scene.write_mesh_3mf(inp, out, [{"src": 0, "m": [sx, 0, 0, 0, sx, 0, 0, 0, sz, 0, 0, 0]}],
-                             Path(job.source_name).stem)
+        scene.write_mesh_3mf(
+            inp, out, [{"src": 0, "m": [sx, 0, 0, 0, sx, 0, 0, 0, sz, 0, 0, 0]}], Path(job.source_name).stem
+        )
     except scene.EditError as e:
         raise SliceError(str(e)) from None
     if inp.parent == w:
@@ -468,7 +495,7 @@ async def execute(cmd: list[str], workdir: Path, plate: int) -> tuple[int | None
             single = True
             log.info("Another plate failed, slicing only plate %s", plate)
             _retry(workdir, logtext, "all")
-            cmd = [*cmd[:i], str(plate), *cmd[i + 1:]]
+            cmd = [*cmd[:i], str(plate), *cmd[i + 1 :]]
             continue
         break
     return code, logtext, cmd
@@ -503,8 +530,12 @@ def _retry(workdir: Path, logtext: str, tag: str) -> None:
 
 async def _orca(cmd: list[str], workdir: Path) -> tuple[int | None, str]:
     proc = await asyncio.create_subprocess_exec(
-        *cmd, cwd=str(workdir), stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
-        env={**os.environ, "HOME": str(workdir)})
+        *cmd,
+        cwd=str(workdir),
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.STDOUT,
+        env={**os.environ, "HOME": str(workdir)},
+    )
     try:
         out, _ = await asyncio.wait_for(proc.communicate(), timeout=config.SLICE_TIMEOUT)
     except TimeoutError:
@@ -527,8 +558,11 @@ def _engine_error(job: SliceJob, logtext: str) -> str:
                 return str(d["error_string"])
         except ValueError:
             pass
-    lines = [ln for ln in logtext.splitlines() if "error" in ln.lower() and "voronoi" not in ln.lower()
-             and "run found error" not in ln.lower()]  # the CLI's closing line says nothing
+    lines = [
+        ln
+        for ln in logtext.splitlines()
+        if "error" in ln.lower() and "voronoi" not in ln.lower() and "run found error" not in ln.lower()
+    ]  # the CLI's closing line says nothing
     return lines[-1][-300:] if lines else ""
 
 
@@ -557,7 +591,9 @@ def collect(job: SliceJob, code: int | None = 0, logtext: str = "", secs: float 
         gname = f"Metadata/plate_{job.plate}.gcode" if f"Metadata/plate_{job.plate}.gcode" in gnames else gnames[0]
         data = z.read(gname)
         plate_no = int(gname.split("_")[-1].split(".")[0])
-        plate_png = z.read(f"Metadata/plate_{plate_no}.png") if f"Metadata/plate_{plate_no}.png" in z.namelist() else None
+        plate_png = (
+            z.read(f"Metadata/plate_{plate_no}.png") if f"Metadata/plate_{plate_no}.png" in z.namelist() else None
+        )
     st = gcode.stats_from_bytes(data)
     n_fil = len(job.filaments) if job.filaments else len(st.get("grams") or [1])
     used = gcode.used_filaments(data, max(n_fil, 1))
@@ -667,12 +703,17 @@ def _bbl_header(text: str) -> str:
     """Snapmaker Orca writes its own header (X-SM-Client-…, empty version) where Bambu Studio and upstream Orca
     write X-BBL-Client-Type and -Version."""
     text = text.replace('key="X-SM-Client-Type"', 'key="X-BBL-Client-Type"')
-    return re.sub(r'key="X-SM-Client-Version" value="[^"]*"',
-                  f'key="X-BBL-Client-Version" value="{BBL_CLIENT_VERSION}"', text)
+    return re.sub(
+        r'key="X-SM-Client-Version" value="[^"]*"', f'key="X-BBL-Client-Version" value="{BBL_CLIENT_VERSION}"', text
+    )
 
 
-_VOLUME = {"standard": ("0", "Standard"), "high_flow": ("1", "High Flow"), "hybrid": ("2", "Hybrid"),
-           "tpu_high_flow": ("3", "TPU High Flow")}
+_VOLUME = {
+    "standard": ("0", "Standard"),
+    "high_flow": ("1", "High Flow"),
+    "hybrid": ("2", "Hybrid"),
+    "tpu_high_flow": ("3", "TPU High Flow"),
+}
 
 
 def _nozzle_info(text: str, cfg: dict) -> str:
@@ -690,19 +731,27 @@ def _nozzle_info(text: str, cfg: dict) -> str:
     vol = cfg.get("nozzle_volume_type") or ["standard"]
     vol = str(vol[0] if isinstance(vol, list) else vol).lower().replace(" ", "_")
     vnum, vname = _VOLUME.get(vol, _VOLUME["standard"])
-    text = re.sub(r'(\s*)(<metadata key="printer_model_id")',
-                  rf'\1<metadata key="extruder_type" value="0"/>\1<metadata key="nozzle_volume_type" value="{vnum}"/>\1\2',
-                  text)
-    text = re.sub(r'(<filament id="[^"]*"(?:(?!nozzle_diameter=)[^>])*?)\s*/>',
-                  rf'\1 group_id="0" nozzle_diameter="{float(dia):.2f}" volume_type="{vname}"/>', text)
-    return re.sub(r'(\n?)(\s*)(<warning\b|</plate>)',
-                  rf'\1\2<nozzle id="0" extruder_id="1" nozzle_diameter="{dia}" volume_type="{vname}"/>\1\2\3',
-                  text, count=1)
+    text = re.sub(
+        r'(\s*)(<metadata key="printer_model_id")',
+        rf'\1<metadata key="extruder_type" value="0"/>\1<metadata key="nozzle_volume_type" value="{vnum}"/>\1\2',
+        text,
+    )
+    text = re.sub(
+        r'(<filament id="[^"]*"(?:(?!nozzle_diameter=)[^>])*?)\s*/>',
+        rf'\1 group_id="0" nozzle_diameter="{float(dia):.2f}" volume_type="{vname}"/>',
+        text,
+    )
+    return re.sub(
+        r"(\n?)(\s*)(<warning\b|</plate>)",
+        rf'\1\2<nozzle id="0" extruder_id="1" nozzle_diameter="{dia}" volume_type="{vname}"/>\1\2\3',
+        text,
+        count=1,
+    )
 
 
 # Orca's own warnings in slice_info.config (`<warning msg=… level=… error_code=…/>` per plate) and the CLI's
 # "got warnings: …" log line (only when Orca logs at info level). The pre-print check (lib/precheck.js) explains them.
-_ORCA_WARNING = re.compile(r'<warning\b([^>]*)/?>')
+_ORCA_WARNING = re.compile(r"<warning\b([^>]*)/?>")
 _ATTR = re.compile(r'(\w+)\s*=\s*"([^"]*)"')
 _PLATE_INFO_ANY = re.compile(r'<plate>.*?<metadata key="index" value="(\d+)"/>.*?</plate>', re.S)
 _LOG_WARNING = re.compile(r"got warnings:\s*(.+)")
@@ -717,8 +766,14 @@ def orca_warnings(info: str, plate: int, logtext: str = "") -> list[dict]:
             a = dict(_ATTR.findall(w[1]))
             msg = a.get("msg", "").strip()
             if msg:
-                out.append({"code": "orca", "msg": msg[:300], "error_code": a.get("error_code") or None,
-                            "level": int(a["level"]) if a.get("level", "").isdigit() else None})
+                out.append(
+                    {
+                        "code": "orca",
+                        "msg": msg[:300],
+                        "error_code": a.get("error_code") or None,
+                        "level": int(a["level"]) if a.get("level", "").isdigit() else None,
+                    }
+                )
     for m in _LOG_WARNING.finditer(logtext or ""):
         msg = m[1].strip()[:300]
         if msg and all(w["msg"] != msg for w in out):

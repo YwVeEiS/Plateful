@@ -14,6 +14,7 @@ model words differently. Bambu Studio ships files for the newer models only; X1/
 
 Without --src the files are downloaded from GitHub. Nothing is sent to a printer.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -48,8 +49,11 @@ def _texts(doc: dict, lang: str) -> dict:
     out = {}
     for part in ("hms", "error"):
         items = (data.get(f"device_{part}") or {}).get(lang) or []
-        out[part] = {str(i["ecode"]).upper(): " ".join(str(i["intro"]).split())
-                     for i in items if i.get("ecode") and str(i.get("intro") or "").strip()}
+        out[part] = {
+            str(i["ecode"]).upper(): " ".join(str(i["intro"]).split())
+            for i in items
+            if i.get("ecode") and str(i.get("intro") or "").strip()
+        }
     return out
 
 
@@ -70,8 +74,11 @@ def build(lang: str, src: Path | None) -> dict:
     for t, texts in per_type.items():
         diff = {part: {c: x for c, x in texts[part].items() if base[part].get(c) != x} for part in base}
         types[t] = {k: v for k, v in diff.items() if v}
-    return {"source": {"repo": REPO, "commit": COMMIT, "license": "AGPL-3.0", "lang": lang},
-            "base": base, "types": types}
+    return {
+        "source": {"repo": REPO, "commit": COMMIT, "license": "AGPL-3.0", "lang": lang},
+        "base": base,
+        "types": types,
+    }
 
 
 def main(argv=None) -> int:

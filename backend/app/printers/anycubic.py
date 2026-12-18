@@ -17,6 +17,7 @@ The handshake and the message formats follow the AGPL-3.0 project anycubic_ha_lo
 (github.com/chrisfore/anycubic_ha_local, research/PROTOCOL-VALIDATED.md) and the protocol notes of the MIT-licensed
 anycubic-lan library (github.com/Nino6689/anycubic-lan, docs/PROTOCOL.md). See THIRD_PARTY.md.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -46,47 +47,98 @@ CAMERA_PORT = 18088
 BROKER_PORT = 9883
 PREFIX = "anycubic/anycubicCloud/v1"
 POLL_EVERY = 15.0
-STALE_AFTER = 90.0        # no message for this long: connect again (with a fresh sign-in)
+STALE_AFTER = 90.0  # no message for this long: connect again (with a fresh sign-in)
 START_TIMEOUT = 15.0
-EXTERNAL_SPOOL = 254      # the spool holder on the printer, as on Bambu
-QUERIES = (("info", "query"), ("tempature", "query"), ("fan", "query"), ("light", "query"),
-           ("multiColorBox", "getInfo"), ("peripherie", "query"), ("extfilbox", "query"))
+EXTERNAL_SPOOL = 254  # the spool holder on the printer, as on Bambu
+QUERIES = (
+    ("info", "query"),
+    ("tempature", "query"),
+    ("fan", "query"),
+    ("light", "query"),
+    ("multiColorBox", "getInfo"),
+    ("peripherie", "query"),
+    ("extfilbox", "query"),
+)
 
-MODELS = {"20021": "Anycubic Kobra 2 Pro", "20022": "Anycubic Kobra 2 Plus", "20023": "Anycubic Kobra 2 Max",
-          "20024": "Anycubic Kobra 3", "20025": "Anycubic Kobra S1", "20026": "Anycubic Kobra 3 Max",
-          "20027": "Anycubic Kobra 3 V2", "20028": "Anycubic Kobra 4", "20029": "Anycubic Kobra S1 Max",
-          "20030": "Anycubic Kobra X"}
-ENCLOSED = ("20025", "20029")   # chamber temperature, chamber light
+MODELS = {
+    "20021": "Anycubic Kobra 2 Pro",
+    "20022": "Anycubic Kobra 2 Plus",
+    "20023": "Anycubic Kobra 2 Max",
+    "20024": "Anycubic Kobra 3",
+    "20025": "Anycubic Kobra S1",
+    "20026": "Anycubic Kobra 3 Max",
+    "20027": "Anycubic Kobra 3 V2",
+    "20028": "Anycubic Kobra 4",
+    "20029": "Anycubic Kobra S1 Max",
+    "20030": "Anycubic Kobra X",
+}
+ENCLOSED = ("20025", "20029")  # chamber temperature, chamber light
 NO_CAMERA = ("20021", "20022", "20023")
 ACE_MODELS = {40001: "ACE Pro", 40002: "ACE 2"}
 
 # project.state → (status, stage)
-JOB_STATES = {"init": ("preparing", "working"), "downloading": ("preparing", "working"),
-              "checking": ("preparing", "working"), "slicing": ("preparing", "working"),
-              "preheating": ("preparing", "heating"), "auto_leveling": ("preparing", "leveling"),
-              "vibrating": ("preparing", "vibration"), "flow_calibrating": ("preparing", "calibrating"),
-              "printing": ("printing", None), "updated": ("printing", None), "resuming": ("printing", None),
-              "resumed": ("printing", None), "stopping": ("printing", None), "pausing": ("paused", None),
-              "paused": ("paused", None), "finished": ("finished", None), "stoped": ("idle", None),
-              "stopped": ("idle", None), "failed": ("error", None)}
+JOB_STATES = {
+    "init": ("preparing", "working"),
+    "downloading": ("preparing", "working"),
+    "checking": ("preparing", "working"),
+    "slicing": ("preparing", "working"),
+    "preheating": ("preparing", "heating"),
+    "auto_leveling": ("preparing", "leveling"),
+    "vibrating": ("preparing", "vibration"),
+    "flow_calibrating": ("preparing", "calibrating"),
+    "printing": ("printing", None),
+    "updated": ("printing", None),
+    "resuming": ("printing", None),
+    "resumed": ("printing", None),
+    "stopping": ("printing", None),
+    "pausing": ("paused", None),
+    "paused": ("paused", None),
+    "finished": ("finished", None),
+    "stoped": ("idle", None),
+    "stopped": ("idle", None),
+    "failed": ("error", None),
+}
 # The printer's own codes (print reports, start answers). 200 = all right.
 REASONS = {
-    10101: "The printer is busy with another job", 10105: "File download failed",
-    10106: "Not enough memory, the job was cancelled", 10107: "Filament broken", 10110: "Start message not accepted",
-    10113: "The file failed its MD5 check", 10115: "The printer cannot read the file", 10116: "Faulty slice file",
-    10118: "X axis homing failed", 10119: "Y axis homing failed", 10120: "Z axis homing failed",
-    10121: "Bed heating fault", 10122: "Nozzle heating fault", 10123: "Bed temperature sensor fault",
-    10124: "Nozzle temperature sensor fault", 10131: "Print head board fault", 10133: "The file lacks needed commands",
-    10402: "Filament broken, load new filament", 10408: "Print head or mainboard firmware too old",
-    11503: "Problem with the ACE connection", 11504: "Unknown feed slot", 11509: "The ACE does not answer",
-    11511: "Extrusion fault", 11518: "Filament is stuck", 11530: "ACE heater fault, drying stopped",
-    11531: "The model has more than 8 colours", 11801: "Spaghetti detected, print paused",
+    10101: "The printer is busy with another job",
+    10105: "File download failed",
+    10106: "Not enough memory, the job was cancelled",
+    10107: "Filament broken",
+    10110: "Start message not accepted",
+    10113: "The file failed its MD5 check",
+    10115: "The printer cannot read the file",
+    10116: "Faulty slice file",
+    10118: "X axis homing failed",
+    10119: "Y axis homing failed",
+    10120: "Z axis homing failed",
+    10121: "Bed heating fault",
+    10122: "Nozzle heating fault",
+    10123: "Bed temperature sensor fault",
+    10124: "Nozzle temperature sensor fault",
+    10131: "Print head board fault",
+    10133: "The file lacks needed commands",
+    10402: "Filament broken, load new filament",
+    10408: "Print head or mainboard firmware too old",
+    11503: "Problem with the ACE connection",
+    11504: "Unknown feed slot",
+    11509: "The ACE does not answer",
+    11511: "Extrusion fault",
+    11518: "Filament is stuck",
+    11530: "ACE heater fault, drying stopped",
+    11531: "The model has more than 8 colours",
+    11801: "Spaghetti detected, print paused",
     11900: "Nozzle size does not match the file",
 }
-USER_REASONS = (10401, 10601)   # paused / stopped by the user: no error
-UPLOAD_ERRORS = {19005: "not understood", 19006: "not understood", 19007: "file name or type refused",
-                 19008: "could not be saved", 19009: "could not be saved", 19010: "not enough free space",
-                 19011: "3MF refused"}
+USER_REASONS = (10401, 10601)  # paused / stopped by the user: no error
+UPLOAD_ERRORS = {
+    19005: "not understood",
+    19006: "not understood",
+    19007: "file name or type refused",
+    19008: "could not be saved",
+    19009: "could not be saved",
+    19010: "not enough free space",
+    19011: "3MF refused",
+}
 SAFE_NAME = re.compile(r"[^A-Za-z0-9 ._()+\-]")
 
 
@@ -214,16 +266,23 @@ async def handshake(host: str) -> dict:
     m = re.match(r"mqtts?://([^:/]+)(?::(\d+))?", str(data.get("broker") or ""))
     if not m or not all(data.get(k) for k in ("username", "password", "deviceId")):
         raise PrinterError("printer_refused", "incomplete sign-in")
-    return {"host": host, "port": int(m.group(2) or BROKER_PORT), "username": data["username"],
-            "password": data["password"], "device_id": data["deviceId"], "model_id": str(model),
-            "serial": info.get("cn") if isinstance(info.get("cn"), str) else None,
-            "name": info.get("modelName") if isinstance(info.get("modelName"), str) else None}
+    return {
+        "host": host,
+        "port": int(m.group(2) or BROKER_PORT),
+        "username": data["username"],
+        "password": data["password"],
+        "device_id": data["deviceId"],
+        "model_id": str(model),
+        "serial": info.get("cn") if isinstance(info.get("cn"), str) else None,
+        "name": info.get("modelName") if isinstance(info.get("modelName"), str) else None,
+    }
 
 
 def model_for(model_id) -> str | None:
     """Machine profile for a model id (the ones Orca has, the S1 Max from Plateful's extra profiles)."""
-    name = {"20024": "Anycubic Kobra 3", "20025": "Anycubic Kobra S1",
-            "20029": "Anycubic Kobra S1 Max"}.get(str(model_id))
+    name = {"20024": "Anycubic Kobra 3", "20025": "Anycubic Kobra S1", "20029": "Anycubic Kobra S1 Max"}.get(
+        str(model_id)
+    )
     return f"orca:{name} 0.4 nozzle" if name else None
 
 
@@ -233,9 +292,16 @@ async def probe(host: str, timeout: float = 4) -> dict | None:
     if info is None or "modelId" not in info:
         return None
     mid = str(info.get("modelId"))
-    return {"protocol": "anycubic", "host": host, "port": None, "model": model_for(mid),
-            "name": info.get("modelName") or MODELS.get(mid, "Anycubic"), "serial": info.get("cn"),
-            "printer_type": MODELS.get(mid, mid), "lan_mode": info.get("ctrlType") != "cloud"}
+    return {
+        "protocol": "anycubic",
+        "host": host,
+        "port": None,
+        "model": model_for(mid),
+        "name": info.get("modelName") or MODELS.get(mid, "Anycubic"),
+        "serial": info.get("cn"),
+        "printer_type": MODELS.get(mid, mid),
+        "lan_mode": info.get("ctrlType") != "cloud",
+    }
 
 
 def gcode_filaments(path: Path) -> tuple[list[str], list[str]]:
@@ -270,8 +336,15 @@ def ams_settings(mapping: list[int], tools: list[dict], colors: list[str], types
     for i, m in used:
         t = by_index.get(m) or {}
         paint = colors[i] if i < len(colors) and colors[i] else t.get("color")
-        out.append({"paint_index": i, "ams_index": m, "paint_color": _rgb(paint), "ams_color": _rgb(t.get("color")),
-                    "material_type": (types[i] if i < len(types) and types[i] else None) or t.get("type") or "PLA"})
+        out.append(
+            {
+                "paint_index": i,
+                "ams_index": m,
+                "paint_color": _rgb(paint),
+                "ams_color": _rgb(t.get("color")),
+                "material_type": (types[i] if i < len(types) and types[i] else None) or t.get("type") or "PLA",
+            }
+        )
     return {"use_ams": True, "ams_box_mapping": out}
 
 
@@ -284,9 +357,9 @@ class AnycubicAdapter(Adapter):
         self.client: mqtt.Client | None = None
         self.login: dict | None = None
         self.connected = False
-        self.raw: dict = {}               # last data per report type
+        self.raw: dict = {}  # last data per report type
         self.boxes: dict[int, dict] = {}  # ACE units by id, slots merged by index
-        self.reason: int | None = None    # last code the printer gave with a print report
+        self.reason: int | None = None  # last code the printer gave with a print report
         self._inbox: asyncio.Queue = asyncio.Queue()
         self._task: asyncio.Task | None = None
         self._last_msg = 0.0
@@ -396,8 +469,13 @@ class AnycubicAdapter(Adapter):
     def publish(self, mtype: str, action: str, data) -> None:
         if not self.client or not self.connected or not self.login:
             raise PrinterError("printer_offline")
-        body = {"type": mtype, "action": action, "timestamp": int(time.time() * 1000),
-                "msgid": str(uuid.uuid4()), "data": data}
+        body = {
+            "type": mtype,
+            "action": action,
+            "timestamp": int(time.time() * 1000),
+            "msgid": str(uuid.uuid4()),
+            "data": data,
+        }
         topic = f"{PREFIX}/web/printer/{self.login['model_id']}/{self.login['device_id']}/{mtype}"
         info = self.client.publish(topic, json.dumps(body))
         if getattr(info, "rc", 0) not in (0, None):
@@ -428,8 +506,15 @@ class AnycubicAdapter(Adapter):
         if mtype == "print":
             if action == "start" and self._start_wait and not self._start_wait.done():
                 st = str(obj.get("state") or "")
-                if code not in (None, 200) or st in ("failed", "done", "preheating", "printing", "downloading",
-                                                     "checking", "init"):
+                if code not in (None, 200) or st in (
+                    "failed",
+                    "done",
+                    "preheating",
+                    "printing",
+                    "downloading",
+                    "checking",
+                    "init",
+                ):
                     self._start_wait.set_result({"code": code, "state": st, "msg": obj.get("msg")})
             if code is not None and code != 200:
                 self.reason = code
@@ -529,12 +614,17 @@ class AnycubicAdapter(Adapter):
                 return round(float(temp.get(k) or 0))
             except (TypeError, ValueError):
                 return 0
-        st["temps"] = {"nozzle": [{"cur": cur("curr_nozzle_temp"), "target": cur("target_nozzle_temp")}],
-                       "bed": {"cur": cur("curr_hotbed_temp"), "target": cur("target_hotbed_temp")}}
+
+        st["temps"] = {
+            "nozzle": [{"cur": cur("curr_nozzle_temp"), "target": cur("target_nozzle_temp")}],
+            "bed": {"cur": cur("curr_hotbed_temp"), "target": cur("target_hotbed_temp")},
+        }
         if self.model_id() in ENCLOSED and temp.get("curr_chamber_temp"):
             st["temps"]["chamber"] = {"cur": cur("curr_chamber_temp"), "target": cur("target_chamber_temp") or None}
-        fan = {**{k: info.get(k) for k in ("fan_speed_pct", "aux_fan_speed_pct") if k in info},
-               **(self.raw.get("fan") or {})}
+        fan = {
+            **{k: info.get(k) for k in ("fan_speed_pct", "aux_fan_speed_pct") if k in info},
+            **(self.raw.get("fan") or {}),
+        }
         for key, name in (("fan_speed_pct", "part"), ("aux_fan_speed_pct", "aux")):
             v = _int(fan.get(key))
             if v is not None:
@@ -559,32 +649,58 @@ class AnycubicAdapter(Adapter):
                 index = pos * 4 + idx
                 ttype = str(s.get("type") or "").strip() or None
                 remain = _int(s.get("consumables_percent"))
-                tools.append({
-                    "index": index, "label": f"{'ABCD'[pos] if pos < 4 else pos + 1}{idx + 1}",
-                    "type": ttype, "sub_type": None, "vendor": "Anycubic" if ttype and s.get("sku") else None,
-                    "color": _hex(s.get("color")) if ttype else None, "empty": not ttype, "detected": bool(ttype),
-                    "loaded": _int(s.get("status")) == 5, "remain": remain if ttype and remain is not None
-                    and 0 <= remain <= 100 else None, "bambu_id": None, "uuid": None, "weight": None,
-                    "unit": unit, "humidity": hum if hum and hum <= 100 else None, "humidity_level": None,
-                })
+                tools.append(
+                    {
+                        "index": index,
+                        "label": f"{'ABCD'[pos] if pos < 4 else pos + 1}{idx + 1}",
+                        "type": ttype,
+                        "sub_type": None,
+                        "vendor": "Anycubic" if ttype and s.get("sku") else None,
+                        "color": _hex(s.get("color")) if ttype else None,
+                        "empty": not ttype,
+                        "detected": bool(ttype),
+                        "loaded": _int(s.get("status")) == 5,
+                        "remain": remain if ttype and remain is not None and 0 <= remain <= 100 else None,
+                        "bambu_id": None,
+                        "uuid": None,
+                        "weight": None,
+                        "unit": unit,
+                        "humidity": hum if hum and hum <= 100 else None,
+                        "humidity_level": None,
+                    }
+                )
                 if loaded is not None and loaded >= 0 and loaded == idx:
                     active = index
         ext = self.raw.get("extfilbox") or {}
         if ext or not tools:
             ttype = str(ext.get("type") or "").strip() or None
-            tools.append({"index": EXTERNAL_SPOOL, "label": "ext", "type": ttype, "sub_type": None, "vendor": None,
-                          "color": _hex(ext.get("color")) if ttype else None,
-                          "empty": bool(ext) and not ttype and _int(ext.get("loaded")) != 1,
-                          "detected": bool(ttype), "loaded": _int(ext.get("loaded")) == 1 if ext else None,
-                          "remain": None, "bambu_id": None, "uuid": None, "weight": None})
+            tools.append(
+                {
+                    "index": EXTERNAL_SPOOL,
+                    "label": "ext",
+                    "type": ttype,
+                    "sub_type": None,
+                    "vendor": None,
+                    "color": _hex(ext.get("color")) if ttype else None,
+                    "empty": bool(ext) and not ttype and _int(ext.get("loaded")) != 1,
+                    "detected": bool(ttype),
+                    "loaded": _int(ext.get("loaded")) == 1 if ext else None,
+                    "remain": None,
+                    "bambu_id": None,
+                    "uuid": None,
+                    "weight": None,
+                }
+            )
         return tools, active
 
     # --- camera ------------------------------------------------------------------------------
     def camera(self) -> dict | None:
         if self.model_id() in NO_CAMERA or (self.raw.get("peripherie") or {}).get("camera") == 0:
             return None
-        url = _on_host(self.printer["host"], ((self.raw.get("info") or {}).get("urls") or {}).get("rtspUrl"),
-                       CAMERA_PORT) or f"http://{self.printer['host']}:{CAMERA_PORT}/flv"
+        url = (
+            _on_host(self.printer["host"], ((self.raw.get("info") or {}).get("urls") or {}).get("rtspUrl"), CAMERA_PORT)
+            or f"http://{self.printer['host']}:{CAMERA_PORT}/flv"
+        )
         return {"kind": "flv", "url": url, "wake": self.camera_wake, "sleep": self.camera_sleep}
 
     async def camera_wake(self) -> None:
@@ -628,8 +744,15 @@ class AnycubicAdapter(Adapter):
                 key = "target_hotbed_temp" if bed else "target_nozzle_temp"
                 self.publish("print", "update", {"taskid": "-1", "settings": {key: target}})
             else:
-                self.publish("tempature", "set", {"type": 1 if bed else 0, "target_hotbed_temp": target if bed else 0,
-                                                  "target_nozzle_temp": 0 if bed else target})
+                self.publish(
+                    "tempature",
+                    "set",
+                    {
+                        "type": 1 if bed else 0,
+                        "target_hotbed_temp": target if bed else 0,
+                        "target_nozzle_temp": 0 if bed else target,
+                    },
+                )
         elif kind in ("speed", "fan"):
             if self.state["status"] not in BUSY:
                 raise PrinterError("not_while_idle")  # the printer ignores these without a job
@@ -669,9 +792,12 @@ class AnycubicAdapter(Adapter):
         try:
             async with _http(900) as c:
                 with open(path, "rb") as fh:
-                    r = await c.post(url, data={"filename": name},
-                                     files={"gcode": (name, fh, "application/octet-stream")},
-                                     headers={"X-File-Length": str(size)})
+                    r = await c.post(
+                        url,
+                        data={"filename": name},
+                        files={"gcode": (name, fh, "application/octet-stream")},
+                        headers={"X-File-Length": str(size)},
+                    )
         except httpx.HTTPError as e:
             raise PrinterError("upload_failed", type(e).__name__) from None  # the URL holds the token: not logged
         try:
@@ -689,16 +815,34 @@ class AnycubicAdapter(Adapter):
     def start_messages(self, name: str, path: Path, settings: dict, options: dict) -> list[dict]:
         """The start in two shapes: the short one confirmed on a Kobra S1 (firmware 2.7.2.7) first; the longer one
         anycubic_ha_local sends on an S1 Max only if the printer turns the first down as invalid (10110)."""
-        short = {"taskid": "-1", "filename": name, "filepath": "/", "filetype": 1, "file_key": "", "file_name": "",
-                 "project_type": 1, "task_settings": {"ai_detect": 0,
-                                                      "camera_timelapse": 1 if options.get("timelapse") else 0},
-                 "ams_settings": settings}
+        short = {
+            "taskid": "-1",
+            "filename": name,
+            "filepath": "/",
+            "filetype": 1,
+            "file_key": "",
+            "file_name": "",
+            "project_type": 1,
+            "task_settings": {"ai_detect": 0, "camera_timelapse": 1 if options.get("timelapse") else 0},
+            "ams_settings": settings,
+        }
         md5 = hashlib.md5(path.read_bytes()).hexdigest()
-        long = {"taskid": str(100_000_000 + random.randrange(900_000_000)), "filename": name, "filepath": "/",
-                "filetype": 1, "filesize": path.stat().st_size, "md5": md5, "ams_settings": settings,
-                "task_settings": {"auto_leveling": 1 if options.get("bed_level") else 0, "vibration_compensation": 0,
-                                  "flow_calibration": 0, "timelapse": {"status": 1 if options.get("timelapse") else 0},
-                                  "ai_settings": {"status": 0}}}
+        long = {
+            "taskid": str(100_000_000 + random.randrange(900_000_000)),
+            "filename": name,
+            "filepath": "/",
+            "filetype": 1,
+            "filesize": path.stat().st_size,
+            "md5": md5,
+            "ams_settings": settings,
+            "task_settings": {
+                "auto_leveling": 1 if options.get("bed_level") else 0,
+                "vibration_compensation": 0,
+                "flow_calibration": 0,
+                "timelapse": {"status": 1 if options.get("timelapse") else 0},
+                "ai_settings": {"status": 0},
+            },
+        }
         return [short, long]
 
     async def start_print(self, name: str, path: Path, settings: dict, options: dict) -> None:

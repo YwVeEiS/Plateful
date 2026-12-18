@@ -13,7 +13,12 @@
 </script>
 
 <div class="pic">
-  <img {src} {alt} loading="lazy" onload={(e) => (size = [e.currentTarget.naturalWidth, e.currentTarget.naturalHeight])} />
+  <img
+    {src}
+    {alt}
+    loading="lazy"
+    onload={(e) => (size = [e.currentTarget.naturalWidth, e.currentTarget.naturalHeight])}
+  />
   {#if size?.[0] && size?.[1]}
     <svg viewBox={`0 0 ${size[0]} ${size[1]}`} preserveAspectRatio="none" aria-hidden="true">
       {#each rects as r, i (i)}

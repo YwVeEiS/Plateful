@@ -1,4 +1,5 @@
 """Profile library (engine/profiles.py): profiles Orca renamed keep working under their old name."""
+
 import json
 
 from app.engine.profiles import Library
@@ -12,15 +13,36 @@ def _write(root, vendor, kind, name, **d):
 
 
 def _lib(tmp_path):
-    _write(tmp_path, "Snapmaker", "filament", "Snapmaker PLA @U1 base", instantiation="false", nozzle_temperature=["210"])
-    _write(tmp_path, "Snapmaker", "filament", "Snapmaker PLA @U1 0.4 nozzle", inherits="Snapmaker PLA @U1 base",
-           renamed_from="Snapmaker PLA @U1", compatible_printers=["Snapmaker U1 (0.4 nozzle)"])
+    _write(
+        tmp_path, "Snapmaker", "filament", "Snapmaker PLA @U1 base", instantiation="false", nozzle_temperature=["210"]
+    )
+    _write(
+        tmp_path,
+        "Snapmaker",
+        "filament",
+        "Snapmaker PLA @U1 0.4 nozzle",
+        inherits="Snapmaker PLA @U1 base",
+        renamed_from="Snapmaker PLA @U1",
+        compatible_printers=["Snapmaker U1 (0.4 nozzle)"],
+    )
     # renamed from a name another vendor still has: that one keeps the plain name, the vendor gets the new one
     _write(tmp_path, "OrcaFilamentLibrary", "filament", "Generic PLA", nozzle_temperature=["200"])
-    _write(tmp_path, "Snapmaker", "filament", "Generic PLA @U1 0.4 nozzle", renamed_from="Generic PLA",
-           nozzle_temperature=["205"])
-    _write(tmp_path, "Snapmaker", "process", "0.20mm Standard @Snapmaker U1 (0.4 nozzle)", layer_height="0.2",
-           renamed_from="0.20 Standard @Snapmaker U1 (0.4 nozzle);0.20 Strength @Snapmaker U1 (0.4 nozzle)")
+    _write(
+        tmp_path,
+        "Snapmaker",
+        "filament",
+        "Generic PLA @U1 0.4 nozzle",
+        renamed_from="Generic PLA",
+        nozzle_temperature=["205"],
+    )
+    _write(
+        tmp_path,
+        "Snapmaker",
+        "process",
+        "0.20mm Standard @Snapmaker U1 (0.4 nozzle)",
+        layer_height="0.2",
+        renamed_from="0.20 Standard @Snapmaker U1 (0.4 nozzle);0.20 Strength @Snapmaker U1 (0.4 nozzle)",
+    )
     return Library(tmp_path)
 
 
@@ -42,6 +64,7 @@ def test_old_names_resolve_to_the_renamed_profile(tmp_path):
 
 def test_slot_shows_the_new_name(tmp_path, monkeypatch):
     from app.engine import slicer
+
     monkeypatch.setattr(slicer, "_library", _lib(tmp_path))
     entry = {"type": "PLA", "color": "#FFFFFF", "profile": {"name": "Snapmaker PLA @U1"}}
     assert slots.apply({"index": 0}, entry)["profile"] == {"name": "Snapmaker PLA @U1 0.4 nozzle"}

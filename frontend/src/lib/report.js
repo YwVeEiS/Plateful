@@ -4,8 +4,20 @@
 
 /** Topics of HMS codes (backend errors._topic) and Klipper keys (backend errors.KLIPPER), each with texts. */
 export const TOPICS = ['nozzle_heater', 'bed_heater', 'fan', 'plate', 'motion', 'ams', 'camera', 'general'];
-export const KLIPPER = ['thermal_runaway', 'heater_not_heating', 'thermistor', 'move_out_of_range', 'must_home',
-  'extrude_cold', 'extrude_too_long', 'probe', 'endstop', 'driver', 'mcu', 'filament_runout'];
+export const KLIPPER = [
+  'thermal_runaway',
+  'heater_not_heating',
+  'thermistor',
+  'move_out_of_range',
+  'must_home',
+  'extrude_cold',
+  'extrude_too_long',
+  'probe',
+  'endstop',
+  'driver',
+  'mcu',
+  'filament_runout',
+];
 export const MAX_STEPS = 3;
 
 function steps(t, base) {
@@ -45,12 +57,26 @@ export function reportView(t, items, own = () => null) {
       if (p.heater) p.heater = heaterName(t, p.heater);
       return t(`report.klipper.${i.key}.text`, p);
     }
-    return (i.kind === 'print_error' && own(i.code)) || i.text || t('printers.reports_code', { code: codeText(i.display) });
+    return (
+      (i.kind === 'print_error' && own(i.code)) || i.text || t('printers.reports_code', { code: codeText(i.display) })
+    );
   };
   if (first.kind === 'klipper') {
-    return { text: text(first), steps: steps(t, `report.klipper.${first.key}`), wiki: null, code: null,
-      raw: first.raw, more: known.slice(1).map(text) };
+    return {
+      text: text(first),
+      steps: steps(t, `report.klipper.${first.key}`),
+      wiki: null,
+      code: null,
+      raw: first.raw,
+      more: known.slice(1).map(text),
+    };
   }
-  return { text: text(first), steps: steps(t, `report.topic.${TOPICS.includes(first.topic) ? first.topic : 'general'}`),
-    wiki: first.wiki || null, code: codeText(first.display), raw: null, more: known.slice(1).map(text) };
+  return {
+    text: text(first),
+    steps: steps(t, `report.topic.${TOPICS.includes(first.topic) ? first.topic : 'general'}`),
+    wiki: first.wiki || null,
+    code: codeText(first.display),
+    raw: null,
+    more: known.slice(1).map(text),
+  };
 }

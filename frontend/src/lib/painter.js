@@ -11,7 +11,18 @@
 // triangles (the split triangle itself is collapsed to a point for that). Hits on slot f belong to triangle
 // slotRoot[f]. Brush and fill always use the original vertices (view.base).
 
-import { TREE, decodeTree, splitVerts, collapse, forLeaves, leafCount, dominant, mapStates, maxState, isLeaf } from './paintTree.js';
+import {
+  TREE,
+  decodeTree,
+  splitVerts,
+  collapse,
+  forLeaves,
+  leafCount,
+  dominant,
+  mapStates,
+  maxState,
+  isLeaf,
+} from './paintTree.js';
 
 export const LAYERS = ['color', 'supports', 'seam'];
 export const MAX_COLORS = 16;
@@ -27,7 +38,10 @@ const UNDO_MAX = 30;
 const MIN_EDGE = 0.05; // mm: smallest edge when splitting
 const MAX_DEPTH = 10; // split at most this often (4^10 leaves per triangle)
 
-export function createPainter(THREE, { sources, objects, camera, dom, controls, root, palette = [], accent, onchange }) {
+export function createPainter(
+  THREE,
+  { sources, objects, camera, dom, controls, root, palette = [], accent, onchange },
+) {
   const entries = new Map(); // key → {key, n, views, layers, dirty, trees}
   const byGeo = new Map(); // Geometrie → {entry, view}
 
@@ -57,7 +71,18 @@ export function createPainter(THREE, { sources, objects, camera, dom, controls, 
       geo.computeBoundingBox();
       const base = geo.attributes.position.array.slice(0, n * 9);
       const baseNor = geo.attributes.normal ? geo.attributes.normal.array.slice(0, n * 9) : faceNormals(base);
-      const view = { entry: e, mesh: o, geo, offset, n, base, baseNor, extruder: o.userData?.extruder ?? 1, cache: null, pos: null };
+      const view = {
+        entry: e,
+        mesh: o,
+        geo,
+        offset,
+        n,
+        base,
+        baseNor,
+        extruder: o.userData?.extruder ?? 1,
+        cache: null,
+        pos: null,
+      };
       e.views.push(view);
       byGeo.set(geo, { entry: e, view });
     }
@@ -209,15 +234,21 @@ export function createPainter(THREE, { sources, objects, camera, dom, controls, 
     const b = view.base;
     const o = t * 9;
     let i = start;
-    forLeaves(node, [b[o], b[o + 1], b[o + 2]], [b[o + 3], b[o + 4], b[o + 5]], [b[o + 6], b[o + 7], b[o + 8]], (s, p, q, r) => {
-      const so = i * 9;
-      view.pos.set(p, so);
-      view.pos.set(q, so + 3);
-      view.pos.set(r, so + 6);
-      writeNormal(view.nor, view.pos, i);
-      writeColor(view, i, own ? shade(entry, view, gi, s, tmp) : shadeLeaf(view, s, entry.layers[L][gi], tmp));
-      i += 1;
-    });
+    forLeaves(
+      node,
+      [b[o], b[o + 1], b[o + 2]],
+      [b[o + 3], b[o + 4], b[o + 5]],
+      [b[o + 6], b[o + 7], b[o + 8]],
+      (s, p, q, r) => {
+        const so = i * 9;
+        view.pos.set(p, so);
+        view.pos.set(q, so + 3);
+        view.pos.set(r, so + 6);
+        writeNormal(view.nor, view.pos, i);
+        writeColor(view, i, own ? shade(entry, view, gi, s, tmp) : shadeLeaf(view, s, entry.layers[L][gi], tmp));
+        i += 1;
+      },
+    );
   }
 
   // create own buffers for a view (with room for more leaves) and draw everything
@@ -248,7 +279,8 @@ export function createPainter(THREE, { sources, objects, camera, dom, controls, 
     view.used = view.n;
     view.garbage = 0;
     view.stale = false;
-    for (let t = 0; t < view.n; t++) writeColor(view, t, shade(entry, view, view.offset + t, entry.layers[shown()][view.offset + t], tmp));
+    for (let t = 0; t < view.n; t++)
+      writeColor(view, t, shade(entry, view, view.offset + t, entry.layers[shown()][view.offset + t], tmp));
     for (const t of own) drawRoot(view, t);
     const g = view.geo;
     g.setAttribute('position', new THREE.BufferAttribute(view.pos, 3));
@@ -290,7 +322,8 @@ export function createPainter(THREE, { sources, objects, camera, dom, controls, 
   }
 
   function painted() {
-    for (const e of entries.values()) for (const l of LAYERS) if (e.trees[l].size || e.layers[l].some((v) => v)) return true;
+    for (const e of entries.values())
+      for (const l of LAYERS) if (e.trees[l].size || e.layers[l].some((v) => v)) return true;
     return false;
   }
 
@@ -425,7 +458,12 @@ export function createPainter(THREE, { sources, objects, camera, dom, controls, 
 
   const cursor = new THREE.Mesh(
     new THREE.SphereGeometry(1, 24, 16),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(accent || '#34c759'), transparent: true, opacity: 0.28, depthWrite: false }),
+    new THREE.MeshBasicMaterial({
+      color: new THREE.Color(accent || '#34c759'),
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+    }),
   );
   cursor.visible = false;
   cursor.renderOrder = 10;
@@ -509,7 +547,13 @@ export function createPainter(THREE, { sources, objects, camera, dom, controls, 
       const o = t * 9;
       const gi = view.offset + t;
       const old = current(entry, gi);
-      const node = paintNode(old, [pos[o], pos[o + 1], pos[o + 2]], [pos[o + 3], pos[o + 4], pos[o + 5]], [pos[o + 6], pos[o + 7], pos[o + 8]], 0);
+      const node = paintNode(
+        old,
+        [pos[o], pos[o + 1], pos[o + 2]],
+        [pos[o + 3], pos[o + 4], pos[o + 5]],
+        [pos[o + 6], pos[o + 7], pos[o + 8]],
+        0,
+      );
       if (node !== old) apply(entry, gi, node, touched);
     }
     return flush(touched);
@@ -531,7 +575,8 @@ export function createPainter(THREE, { sources, objects, camera, dom, controls, 
       if (current(entry, gi) !== v || !entry.dirty[layer][gi]) apply(entry, gi, v, touched);
       for (const u of adj[t]) {
         if (seen[u]) continue;
-        const dot = g.nor[t * 3] * g.nor[u * 3] + g.nor[t * 3 + 1] * g.nor[u * 3 + 1] + g.nor[t * 3 + 2] * g.nor[u * 3 + 2];
+        const dot =
+          g.nor[t * 3] * g.nor[u * 3] + g.nor[t * 3 + 1] * g.nor[u * 3 + 1] + g.nor[t * 3 + 2] * g.nor[u * 3 + 2];
         if (dot < lim) continue;
         seen[u] = 1;
         stack.push(u);
@@ -595,7 +640,8 @@ export function createPainter(THREE, { sources, objects, camera, dom, controls, 
     stroke = null;
     controls.enabled = true;
     // many discarded leaves: clean up the buffers
-    for (const e of entries.values()) for (const v of e.views) if (v.pos && v.garbage > Math.max(4096, v.used / 2)) rebuild(v);
+    for (const e of entries.values())
+      for (const v of e.views) if (v.pos && v.garbage > Math.max(4096, v.used / 2)) rebuild(v);
     if (changed) emit();
     else undo.pop();
   }

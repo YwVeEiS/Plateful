@@ -1,4 +1,5 @@
 """Plateful-Backend (FastAPI)."""
+
 import asyncio
 import sqlite3
 import time
@@ -52,7 +53,7 @@ UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     db.migrate()
-    wishes.forget_seen()   # job ids of another database (tests, restored backup) mean other jobs
+    wishes.forget_seen()  # job ids of another database (tests, restored backup) mean other jobs
     conn = db.connect()
     try:
         auth.bootstrap_admin(conn)
@@ -62,7 +63,7 @@ async def lifespan(app: FastAPI):
     if not app.state.testing:
         scheduler.start()
         await manager.start()
-        dispatch.kick()   # orders that waited while the server was down
+        dispatch.kick()  # orders that waited while the server was down
         cleaner = asyncio.create_task(printing.cleanup_loop())
         spool_sync = asyncio.create_task(spools.sync_loop())
         detector = asyncio.create_task(detect.loop())
@@ -77,8 +78,9 @@ async def lifespan(app: FastAPI):
     await manager.stop()
 
 
-app = FastAPI(title="Plateful", version=__version__, lifespan=lifespan,
-              docs_url="/api/docs", openapi_url="/api/openapi.json")
+app = FastAPI(
+    title="Plateful", version=__version__, lifespan=lifespan, docs_url="/api/docs", openapi_url="/api/openapi.json"
+)
 app.state.testing = False
 
 
@@ -103,7 +105,7 @@ REQUESTER_ALLOWED: tuple[tuple[str, str], ...] = (
     ("PATCH", "/api/files/"),
     ("DELETE", "/api/files/"),
 )
-REQUESTER_BLOCKED_BELOW = ("/prints", "/prefs", "/prefs/next")   # sub paths closed inside an allowed prefix
+REQUESTER_BLOCKED_BELOW = ("/prints", "/prefs", "/prefs/next")  # sub paths closed inside an allowed prefix
 
 
 def requester_allowed(method: str, path: str) -> bool:
@@ -189,8 +191,9 @@ class Gate:
 
 
 async def _deny(scope: Scope, receive: Receive, send: Send, status: int, code: str) -> None:
-    await JSONResponse({"detail": {"code": code}}, status_code=status,
-                       headers={"Cache-Control": "no-store"})(scope, receive, send)
+    await JSONResponse({"detail": {"code": code}}, status_code=status, headers={"Cache-Control": "no-store"})(
+        scope, receive, send
+    )
 
 
 app.add_middleware(Gate)
@@ -203,8 +206,13 @@ STARTED = round(time.time(), 3)
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "version": current_version(), "started": STARTED, "requirements_ok": requirements_ok(),
-            "engine": slicer.engine_info()}
+    return {
+        "ok": True,
+        "version": current_version(),
+        "started": STARTED,
+        "requirements_ok": requirements_ok(),
+        "engine": slicer.engine_info(),
+    }
 
 
 app.include_router(auth.router)

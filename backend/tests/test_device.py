@@ -1,4 +1,5 @@
 """Slicing on the device: package from the server, run in the built-in backend, result back."""
+
 import asyncio
 import io
 import json
@@ -26,7 +27,16 @@ def test_runner_accept(tmp_path):
     (w / "input.3mf").write_bytes(b"x")
     (w / "command.txt").write_text("geheim")
     job = slicer.SliceJob(source=w / "input.3mf", source_name="a.3mf", model_id="snapmaker_u1", workdir=w, plate=2)
-    cmd = ["/opt/orca", "--slice", "0", "--outputdir", str(w), "--load-settings", str(w / "machine.json"), str(w / "input.3mf")]
+    cmd = [
+        "/opt/orca",
+        "--slice",
+        "0",
+        "--outputdir",
+        str(w),
+        "--load-settings",
+        str(w / "machine.json"),
+        str(w / "input.3mf"),
+    ]
     states = []
 
     async def set_slice(sid, **kw):
@@ -42,8 +52,15 @@ def test_runner_accept(tmp_path):
         assert "command.txt" not in names and "input.3mf" in names and "device.json" in names
         with pytest.raises(HTTPException):
             device.accept(w, _zip({"../evil": "x", "device-result.json": "{}"}))
-        device.accept(w, _zip({"result.gcode.3mf": "g", "device-result.json": json.dumps(
-            {"code": 0, "log": "ok", "slice": "2", "secs": 1.5})}))
+        device.accept(
+            w,
+            _zip(
+                {
+                    "result.gcode.3mf": "g",
+                    "device-result.json": json.dumps({"code": 0, "log": "ok", "slice": "2", "secs": 1.5}),
+                }
+            ),
+        )
         return await task
 
     code, log, final, secs = asyncio.run(main())
@@ -56,12 +73,18 @@ def test_runner_accept(tmp_path):
 
 def test_device_endpoint(client, tmp_path, monkeypatch):
     orca = tmp_path / "orca.sh"
-    orca.write_text('#!/bin/sh\nfor a; do last="$a"; done\ncd "$(dirname "$last")" && printf gcode > result.gcode.3mf\n')
+    orca.write_text(
+        '#!/bin/sh\nfor a; do last="$a"; done\ncd "$(dirname "$last")" && printf gcode > result.gcode.3mf\n'
+    )
     orca.chmod(0o755)
     monkeypatch.setattr(config, "ORCA_BIN", str(orca))
     monkeypatch.setattr(config, "LOCAL_KEY", "k" * 32)
-    pkg = _zip({"device.json": json.dumps({"args": ["--slice", "0", "--outputdir", "{W}", "{W}/input.3mf"], "plate": 1}),
-                "input.3mf": "x"})
+    pkg = _zip(
+        {
+            "device.json": json.dumps({"args": ["--slice", "0", "--outputdir", "{W}", "{W}/input.3mf"], "plate": 1}),
+            "input.3mf": "x",
+        }
+    )
     h = {"host": "127.0.0.1:38321", "origin": "https://plateful.example"}
     r = client.post("/api/device/slice", content=pkg, headers={**h, "x-plateful-device": "falsch"})
     assert r.status_code == 403
@@ -76,16 +99,29 @@ def test_device_endpoint(client, tmp_path, monkeypatch):
 
 
 def test_args_checked():
-    ok = ["--slice", "0", "--outputdir", "{W}", "--export-3mf", "result.gcode.3mf", "--allow-newer-file",
-          "--load-settings", "{W}/machine.json;{W}/process.json", "--load-filaments", "{W}/filament_1.json",
-          "{W}/input.3mf"]
+    ok = [
+        "--slice",
+        "0",
+        "--outputdir",
+        "{W}",
+        "--export-3mf",
+        "result.gcode.3mf",
+        "--allow-newer-file",
+        "--load-settings",
+        "{W}/machine.json;{W}/process.json",
+        "--load-filaments",
+        "{W}/filament_1.json",
+        "{W}/input.3mf",
+    ]
     assert device._args_ok(ok)
-    assert device._args_ok(["--slice", "2", "--outputdir", "{W}", "--orient", "1", "--arrange", "1", "{W}/Teil (2).stl"])
+    assert device._args_ok(
+        ["--slice", "2", "--outputdir", "{W}", "--orient", "1", "--arrange", "1", "{W}/Teil (2).stl"]
+    )
     for bad in (
-        ok[:3] + ["/tmp"] + ok[4:],                       # output elsewhere
-        ok[:-1] + ["{W}/../x.3mf"],                       # out of the folder
+        ok[:3] + ["/tmp"] + ok[4:],  # output elsewhere
+        ok[:-1] + ["{W}/../x.3mf"],  # out of the folder
         ok[:-1] + ["/etc/passwd"],
-        ok[:8] + ["/Users/x/a.json"] + ok[9:],            # profile from outside
+        ok[:8] + ["/Users/x/a.json"] + ok[9:],  # profile from outside
         ok[:-1] + ["--datadir", "{W}", "{W}/input.3mf"],  # unknown switch
         ["--slice", "0"],
     ):
@@ -99,8 +135,12 @@ def test_device_endpoint_prefix_and_app_key(client, tmp_path, monkeypatch):
     monkeypatch.setattr(config, "ORCA_BIN", str(orca))
     monkeypatch.setattr(config, "ORCA_PREFIX", ["/bin/sh"])
     monkeypatch.setattr(config, "LOCAL_KEY", "k" * 32)
-    pkg = _zip({"device.json": json.dumps({"args": ["--slice", "0", "--outputdir", "{W}", "{W}/input.3mf"], "plate": 1}),
-                "input.3mf": "x"})
+    pkg = _zip(
+        {
+            "device.json": json.dumps({"args": ["--slice", "0", "--outputdir", "{W}", "{W}/input.3mf"], "plate": 1}),
+            "input.3mf": "x",
+        }
+    )
     r = client.post("/api/device/slice", content=pkg, headers={"host": "127.0.0.1:38321", "x-plateful-local": "k" * 32})
     assert r.status_code == 200, r.text
     z = zipfile.ZipFile(io.BytesIO(r.content))
@@ -139,8 +179,12 @@ def test_device_errors_keep_cors(client, tmp_path, monkeypatch):
     r = client.post("/api/device/slice", content=b"kein zip", headers=h)
     assert r.status_code == 400 and r.json()["detail"]["code"] == "device_zip_invalid"
     assert r.headers["access-control-allow-origin"] == "https://plateful.example"
-    pkg = _zip({"device.json": json.dumps({"args": ["--slice", "0", "--outputdir", "{W}", "{W}/input.3mf"], "plate": 1}),
-                "input.3mf": "x"})
+    pkg = _zip(
+        {
+            "device.json": json.dumps({"args": ["--slice", "0", "--outputdir", "{W}", "{W}/input.3mf"], "plate": 1}),
+            "input.3mf": "x",
+        }
+    )
     r = client.post("/api/device/slice", content=pkg, headers=h)
     assert r.status_code == 500 and r.json()["detail"]["code"]
     assert r.headers["access-control-allow-origin"] == "https://plateful.example"
@@ -149,6 +193,7 @@ def test_device_errors_keep_cors(client, tmp_path, monkeypatch):
 def test_layers_gcode_from_result(tmp_path):
     """Sliced on the device: no plate_N.gcode in the folder, the layer preview takes it from the result."""
     from app import printing
+
     res = tmp_path / "result.gcode.3mf"
     with zipfile.ZipFile(res, "w") as z:
         z.writestr("Metadata/plate_2.gcode", "; layer\nG1 X1 Y1 Z0.2 E1\n")
@@ -161,13 +206,17 @@ def test_layers_gcode_from_result(tmp_path):
 
 # --- Reuse: lean package, the device takes the meshes from its cache ------------------------------------
 
+
 def _mesh_3mf(path, build: str, n: int = 6000):
     """3MF like scene.write_mesh_3mf: one big mesh object, then the build items (the placement)."""
     import random
+
     rnd = random.Random(1)
     verts = "".join(f'<vertex x="{rnd.random():.6f}" y="{rnd.random():.6f}" z="{rnd.random():.6f}"/>' for _ in range(n))
-    model = (f'<?xml version="1.0"?><model><resources><object id="1" type="model"><mesh><vertices>{verts}'
-             f'</vertices></mesh></object></resources><build>{build}</build></model>')
+    model = (
+        f'<?xml version="1.0"?><model><resources><object id="1" type="model"><mesh><vertices>{verts}'
+        f"</vertices></mesh></object></resources><build>{build}</build></model>"
+    )
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("[Content_Types].xml", "<Types/>")
         z.writestr("3D/3dmodel.model", model)
@@ -180,9 +229,14 @@ def _workdir(tmp_path, build='<item objectid="1"/>'):
     w.mkdir(parents=True, exist_ok=True)
     (w / "machine.json").write_text("{}")
     members = _mesh_3mf(w / "input.3mf", build)
-    (w / "device.json").write_text(json.dumps(
-        {"args": ["--slice", "0", "--outputdir", "{W}", "--load-settings", "{W}/machine.json", "{W}/input.3mf"],
-         "plate": 1}))
+    (w / "device.json").write_text(
+        json.dumps(
+            {
+                "args": ["--slice", "0", "--outputdir", "{W}", "--load-settings", "{W}/machine.json", "{W}/input.3mf"],
+                "plate": 1,
+            }
+        )
+    )
     return w, members
 
 
@@ -196,8 +250,12 @@ def device_app(client, tmp_path, monkeypatch):
     monkeypatch.setattr(config, "LOCAL_KEY", "k" * 32)
 
     def slice_(pkg):
-        return client.post("/api/device/slice", content=pkg,
-                           headers={"host": "127.0.0.1:38321", "x-plateful-device": device.device_key()})
+        return client.post(
+            "/api/device/slice",
+            content=pkg,
+            headers={"host": "127.0.0.1:38321", "x-plateful-device": device.device_key()},
+        )
+
     return slice_
 
 
@@ -224,11 +282,11 @@ def test_lean_package_cache_miss(device_app, tmp_path):
 def test_lean_package_cache_hit(device_app, tmp_path):
     """Same model, new placement: the mesh comes from the cache, the package is a fraction of the full one."""
     w, _ = _workdir(tmp_path)
-    device_app(device.job_zip(w))                       # first slice: full package
+    device_app(device.job_zip(w))  # first slice: full package
     w, members = _workdir(tmp_path, '<item objectid="1" transform="1 0 0 0 1 0 0 0 1 20 30 0"/>')
     lean, full = device.job_zip_lean(w), device.job_zip(w)
     assert len(lean) * 10 < len(full), (len(lean), len(full))
-    assert _sliced_input(device_app(lean)) == members   # rebuilt byte for byte (member contents)
+    assert _sliced_input(device_app(lean)) == members  # rebuilt byte for byte (member contents)
     assert not list((tmp_path / "device").glob("*/*.piece"))
 
 
@@ -236,10 +294,12 @@ def test_lean_package_raw_mesh(device_app, tmp_path):
     w = tmp_path / "slices" / "6"
     w.mkdir(parents=True)
     import random
+
     stl = random.Random(3).randbytes(200_000)
     (w / "Teil.stl").write_bytes(stl)
-    (w / "device.json").write_text(json.dumps({"args": ["--slice", "0", "--outputdir", "{W}", "{W}/Teil.stl"],
-                                               "plate": 1}))
+    (w / "device.json").write_text(
+        json.dumps({"args": ["--slice", "0", "--outputdir", "{W}", "{W}/Teil.stl"], "plate": 1})
+    )
     assert device_app(device.job_zip_lean(w)).status_code == 409
     device_app(device.job_zip(w))
     r = device_app(device.job_zip_lean(w))
@@ -248,18 +308,23 @@ def test_lean_package_raw_mesh(device_app, tmp_path):
 
 def test_lean_manifest_checked(device_app, tmp_path):
     sha = "a" * 64
-    base = {"device.json": json.dumps({"args": ["--slice", "0", "--outputdir", "{W}", "{W}/input.3mf"], "plate": 1}),
-            f"{sha}.piece": "x"}
-    for files in ([{"name": "../x.3mf", "pieces": [sha]}],
-                  [{"name": "input.3mf", "members": [{"name": "../../evil", "pieces": [sha]}]}],
-                  [{"name": "input.3mf", "pieces": ["../" + sha]}],
-                  "kaputt"):
+    base = {
+        "device.json": json.dumps({"args": ["--slice", "0", "--outputdir", "{W}", "{W}/input.3mf"], "plate": 1}),
+        f"{sha}.piece": "x",
+    }
+    for files in (
+        [{"name": "../x.3mf", "pieces": [sha]}],
+        [{"name": "input.3mf", "members": [{"name": "../../evil", "pieces": [sha]}]}],
+        [{"name": "input.3mf", "pieces": ["../" + sha]}],
+        "kaputt",
+    ):
         r = device_app(_zip({**base, device.REUSE_MANIFEST: json.dumps({"v": 1, "files": files})}))
         assert r.status_code == 400 and r.json()["detail"]["code"] == "device_zip_invalid", files
 
 
 def test_cache_prune(tmp_path):
     import os
+
     for i, size in enumerate((10, 20, 30)):
         p = tmp_path / f"p{i}"
         p.write_bytes(b"x" * size)

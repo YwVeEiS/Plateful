@@ -9,6 +9,7 @@
 Hits found more than once (same host) are merged; `via` says how a printer was found first (ssdp|mdns|scan).
 Only works with host networking (no broadcasts arrive in the Docker bridge network).
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -20,8 +21,10 @@ from ..engine.catalog import BAMBU_MODEL_CODES
 from . import anycubic, mdns, moonraker, prusalink
 
 SSDP_PORT = 2021
-MSEARCH = (b"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1990\r\nMAN: \"ssdp:discover\"\r\n"
-           b"MX: 3\r\nST: urn:bambulab-com:device:3dprinter:1\r\n\r\n")
+MSEARCH = (
+    b'M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1990\r\nMAN: "ssdp:discover"\r\n'
+    b"MX: 3\r\nST: urn:bambulab-com:device:3dprinter:1\r\n\r\n"
+)
 
 
 def local_ip() -> str | None:
@@ -122,6 +125,7 @@ async def prusa_scan() -> list[dict]:
             return await prusalink.probe(host, None, None, timeout=2)
         except Exception:  # noqa: BLE001
             return None
+
     return await _scan(80, probe)
 
 
@@ -151,15 +155,18 @@ def ipaddress_key(host: str):
 
 async def anycubic_scan() -> list[dict]:
     """Anycubic printers answer their discovery document on port 18910, also with LAN Mode off (lan_mode False)."""
+
     async def probe(host, port):
         try:
             return await anycubic.probe(host, timeout=2)
         except Exception:  # noqa: BLE001
             return None
+
     return await _scan(anycubic.INFO_PORT, probe)
 
 
 async def discover() -> list[dict]:
     bambu, via_mdns, klipper, prusa, anyc = await asyncio.gather(
-        bambu_ssdp(), mdns.discover(), moonraker_scan(), prusa_scan(), anycubic_scan())
+        bambu_ssdp(), mdns.discover(), moonraker_scan(), prusa_scan(), anycubic_scan()
+    )
     return merge(bambu, via_mdns, klipper + prusa + anyc)

@@ -96,7 +96,8 @@ export default {
     push_android: 'The Android app tells you itself when a print is done.',
     push_unsupported: 'This browser cannot show notifications. The apps can.',
     apps_title: 'Apps',
-    apps_text: 'Plateful is also available as an app for Android and Mac. With it you can slice and print even without a server.',
+    apps_text:
+      'Plateful is also available as an app for Android and Mac. With it you can slice and print even without a server.',
     detect_title: 'Failure detection',
     detect_text: 'The camera can spot a print going wrong and pause it.',
     detect_setup: 'Set up failure detection',
@@ -105,7 +106,8 @@ export default {
   errors: {
     bambu_auth: 'The access code is wrong. Check it on the printer, it changes now and then.',
     bambu_refused: 'The printer does not accept the connection. Are LAN mode and developer mode on?',
-    bambu_busy: 'The printer has too many connections right now. Close Bambu Studio and the Bambu phone app and try again.',
+    bambu_busy:
+      'The printer has too many connections right now. Close Bambu Studio and the Bambu phone app and try again.',
   },
   more: {
     onboarding: 'Setup assistant',

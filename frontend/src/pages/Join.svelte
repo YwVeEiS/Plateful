@@ -28,7 +28,12 @@
     busy = true;
     error = '';
     try {
-      const r = await post('/auth/register', { username: username.trim(), password, display_name: displayName.trim(), code });
+      const r = await post('/auth/register', {
+        username: username.trim(),
+        password,
+        display_name: displayName.trim(),
+        code,
+      });
       setUser(r.user);
       go('/', { replace: true });
     } catch (err) {
@@ -48,9 +53,23 @@
 {:else}
   <AuthShell title={t('join.title')} text={t('join.text', { name: check.instance_name })}>
     <form onsubmit={submit}>
-      <Field label={t('fields.display_name')} hint={t('fields.display_name_hint')} bind:value={displayName} autocomplete="name" autofocus />
+      <Field
+        label={t('fields.display_name')}
+        hint={t('fields.display_name_hint')}
+        bind:value={displayName}
+        autocomplete="name"
+        autofocus
+      />
       <Field label={t('fields.username')} bind:value={username} autocomplete="username" required />
-      <Field label={t('fields.password')} hint={t('fields.password_hint')} type="password" bind:value={password} autocomplete="new-password" required error={error} />
+      <Field
+        label={t('fields.password')}
+        hint={t('fields.password_hint')}
+        type="password"
+        bind:value={password}
+        autocomplete="new-password"
+        required
+        {error}
+      />
       <Button size="lg" full type="submit" {busy}>{t('join.submit')}</Button>
     </form>
   </AuthShell>

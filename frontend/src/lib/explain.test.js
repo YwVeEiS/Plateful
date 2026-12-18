@@ -24,7 +24,10 @@ test('Feldlisten aus dem Backend gelesen', () => {
   assert.ok(filament.length >= 10, `FILAMENT_FIELDS: ${filament.length}`);
 });
 
-for (const [lang, dict] of [['de', de], ['en', en]]) {
+for (const [lang, dict] of [
+  ['de', de],
+  ['en', en],
+]) {
   test(`${lang}: jedes Feld hat alle Teile`, () => {
     for (const k of fields) {
       const e = dict.explain.f[k];

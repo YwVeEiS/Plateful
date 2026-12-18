@@ -15,11 +15,15 @@ export default {
       stringhell: 'Fäden zwischen den Spitzen',
     },
     check: {
-      benchy: 'Schau unter den Bug und auf den Bogen über der Kabine. Hängt etwas durch, wähle „Überhänge hängen durch“.',
-      'orca-cube': 'Miss die drei Seiten nach und vergleich sie mit der Größe im Slicer. Ist der Fuß breiter als der Rest, wähle „Elefantenfuß“.',
+      benchy:
+        'Schau unter den Bug und auf den Bogen über der Kabine. Hängt etwas durch, wähle „Überhänge hängen durch“.',
+      'orca-cube':
+        'Miss die drei Seiten nach und vergleich sie mit der Größe im Slicer. Ist der Fuß breiter als der Rest, wähle „Elefantenfuß“.',
       'voron-cube': 'Sind die Kanten gerade und die Löcher rund? Wülste an den Ecken deuten auf zu viel Material.',
-      tolerance: 'Dreh die Stifte: Der engste, der sich noch bewegt, zeigt das nötige Spiel. Die Passung-Kalibrierung trägt es für dich ein.',
-      stringhell: 'Zieht es Fäden zwischen den Spitzen, wähle „Fäden“. Die Rückzug-Kalibrierung findet den passenden Wert.',
+      tolerance:
+        'Dreh die Stifte: Der engste, der sich noch bewegt, zeigt das nötige Spiel. Die Passung-Kalibrierung trägt es für dich ein.',
+      stringhell:
+        'Zieht es Fäden zwischen den Spitzen, wähle „Fäden“. Die Rückzug-Kalibrierung findet den passenden Wert.',
     },
     next: {
       tolerance: 'Passung kalibrieren',

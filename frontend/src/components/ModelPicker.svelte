@@ -34,7 +34,9 @@
   });
   // QIDI Max4: Snapmaker Orca has no profile for it yet, point to the profile import
   const max4Missing = $derived(
-    !!all && words.some((w) => w.includes('qidi') || w.includes('max4')) && !all.some((m) => /qidi.*max\s*4/i.test(`${m.vendor} ${m.label}`)),
+    !!all &&
+      words.some((w) => w.includes('qidi') || w.includes('max4')) &&
+      !all.some((m) => /qidi.*max\s*4/i.test(`${m.vendor} ${m.label}`)),
   );
   const groups = $derived.by(() => {
     const out = [];
@@ -58,7 +60,11 @@
   {#each groups as g (g.key)}
     <List header={g.key}>
       {#each g.items as m (m.id)}
-        <Row title={m.own ? m.label : m.model} subtitle={m.nozzle ? t('add.nozzle', { n: m.nozzle }) : ''} onclick={() => onpick?.(m.id, m)}>
+        <Row
+          title={m.own ? m.label : m.model}
+          subtitle={m.nozzle ? t('add.nozzle', { n: m.nozzle }) : ''}
+          onclick={() => onpick?.(m.id, m)}
+        >
           {#snippet trailing()}
             {#if m.id === value}<span class="tick">✓</span>{/if}
           {/snippet}

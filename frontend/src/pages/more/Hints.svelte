@@ -29,27 +29,31 @@
     </Row>
   </List>
 
-  <List header={t('precheck.settings_header')} footer={expert ? t('expert.precheck_footer') : t('precheck.settings_footer')}>
+  <List
+    header={t('precheck.settings_header')}
+    footer={expert ? t('expert.precheck_footer') : t('precheck.settings_footer')}
+  >
     <Row title={t('precheck.settings_on')}>
       {#snippet trailing()}
         <Switch checked={hints.on} label={t('precheck.settings_on')} onchange={(v) => setSetting('precheck', v)} />
       {/snippet}
     </Row>
     {#if hints.hidden.length}
-      <Row
-        title={t('precheck.settings_show_hidden')}
-        value={String(hints.hidden.length)}
-        onclick={showHidden} />
+      <Row title={t('precheck.settings_show_hidden')} value={String(hints.hidden.length)} onclick={showHidden} />
     {/if}
   </List>
 
   {#if !session.user?.is_requester}
-  <List header={t('appearance.firstlayer_header')} footer={t('appearance.firstlayer_footer')}>
-    <Row title={t('appearance.firstlayer_on')}>
-      {#snippet trailing()}
-        <Switch checked={!!s.first_layer} label={t('appearance.firstlayer_on')} onchange={(v) => setSetting('first_layer', v)} />
-      {/snippet}
-    </Row>
-  </List>
+    <List header={t('appearance.firstlayer_header')} footer={t('appearance.firstlayer_footer')}>
+      <Row title={t('appearance.firstlayer_on')}>
+        {#snippet trailing()}
+          <Switch
+            checked={!!s.first_layer}
+            label={t('appearance.firstlayer_on')}
+            onchange={(v) => setSetting('first_layer', v)}
+          />
+        {/snippet}
+      </Row>
+    </List>
   {/if}
 </Page>

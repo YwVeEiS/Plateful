@@ -4,18 +4,50 @@ import { test, expect } from '@playwright/test';
 import { answer } from './fixtures/api.js';
 
 const lane = (index, type, color, extra = {}) => ({
-  index, label: `${Math.floor(index / 4) + 1}${'ABCD'[index % 4]}`, type, color, sub_type: null, vendor: 'QIDI',
-  loaded: null, empty: !type, detected: !!type, remain: null, spool_id: null, ...extra,
+  index,
+  label: `${Math.floor(index / 4) + 1}${'ABCD'[index % 4]}`,
+  type,
+  color,
+  sub_type: null,
+  vendor: 'QIDI',
+  loaded: null,
+  empty: !type,
+  detected: !!type,
+  remain: null,
+  spool_id: null,
+  ...extra,
 });
 const qidi = (changer) => ({
-  id: 4, name: 'Plus4', model: 'orca:Qidi X-Plus 4 0.4 nozzle', protocol: 'moonraker', host: 'printer.invalid', serial: null,
-  has_access_code: false, settings: {}, plate_clear: true, power_w_default: 120, cameras: [],
+  id: 4,
+  name: 'Plus4',
+  model: 'orca:Qidi X-Plus 4 0.4 nozzle',
+  protocol: 'moonraker',
+  host: 'printer.invalid',
+  serial: null,
+  has_access_code: false,
+  settings: {},
+  plate_clear: true,
+  power_w_default: 120,
+  cameras: [],
   state: {
-    status: 'idle', temps: { nozzle: [{ cur: 25, target: 0 }], bed: { cur: 25, target: 0 } }, updated: 1, fans: {},
-    skipped_objects: [], nozzle: null, changer,
+    status: 'idle',
+    temps: { nozzle: [{ cur: 25, target: 0 }], bed: { cur: 25, target: 0 } },
+    updated: 1,
+    fans: {},
+    skipped_objects: [],
+    nozzle: null,
+    changer,
     tools: changer
-      ? [lane(0, 'PLA', '#FAFAFA', { loaded: true }), lane(1, 'PLA', '#FF3B30'), lane(2, 'PETG', '#060606'), lane(3, null, null),
-          lane(4, 'PLA', '#34C759'), lane(5, null, null), lane(6, 'ABS', '#007AFF'), lane(7, 'PLA', '#FFCC00')]
+      ? [
+          lane(0, 'PLA', '#FAFAFA', { loaded: true }),
+          lane(1, 'PLA', '#FF3B30'),
+          lane(2, 'PETG', '#060606'),
+          lane(3, null, null),
+          lane(4, 'PLA', '#34C759'),
+          lane(5, null, null),
+          lane(6, 'ABS', '#007AFF'),
+          lane(7, 'PLA', '#FFCC00'),
+        ]
       : [lane(0, null, null)],
   },
 });

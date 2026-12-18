@@ -61,8 +61,14 @@ def test_clean_edit():
     ok = scene.clean_edit([{"src": 1, "m": ID + [10, 20, 0]}], 3)
     assert ok == [{"src": 1, "m": [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 10.0, 20.0, 0.0]}]
     assert scene.clean_edit(None, 3) is None
-    for bad in ([], [{"src": 3, "m": ID + [0, 0, 0]}], [{"src": 0, "m": ID}], [{"src": True, "m": ID + [0, 0, 0]}],
-                [{"src": 0, "m": [0] * 12}], [{"src": 0, "m": ID[:8] + [float("nan"), 0, 0, 0]}]):
+    for bad in (
+        [],
+        [{"src": 3, "m": ID + [0, 0, 0]}],
+        [{"src": 0, "m": ID}],
+        [{"src": True, "m": ID + [0, 0, 0]}],
+        [{"src": 0, "m": [0] * 12}],
+        [{"src": 0, "m": ID[:8] + [float("nan"), 0, 0, 0]}],
+    ):
         with pytest.raises(scene.EditError):
             scene.clean_edit(bad, 3)
 
@@ -111,9 +117,11 @@ def test_read_obj(tmp_path):
 
 # --- Malen (M5) ---
 
+
 def _pack(arr: bytes) -> str:
     import base64
     import gzip
+
     return base64.b64encode(gzip.compress(arr)).decode()
 
 
@@ -134,12 +142,12 @@ def test_clean_paint():
     assert scene.paint_enforces_supports(p)
     assert scene.clean_paint([]) is None
     for bad in (
-        [{"key": "../x.model#1", "n": 4, "color": _pack(bytes(4))}],   # not a valid key
+        [{"key": "../x.model#1", "n": 4, "color": _pack(bytes(4))}],  # not a valid key
         [{"key": 0, "n": 4, "color": _pack(bytes(4))}],
-        [{"key": "mesh", "n": 5, "color": _pack(bytes(4))}],             # length doesn't fit
+        [{"key": "mesh", "n": 5, "color": _pack(bytes(4))}],  # length doesn't fit
         [{"key": "mesh", "n": 4, "supports": _pack(bytes([3, 0, 0, 0]))}],  # supports only 0..2
         [{"key": "mesh", "n": 4, "color": "kein base64!"}],
-        [{"key": "mesh", "n": 4, "color": _pack(bytes(10_000))}],        # too large unpacked
+        [{"key": "mesh", "n": 4, "color": _pack(bytes(10_000))}],  # too large unpacked
     ):
         with pytest.raises(scene.EditError):
             scene.clean_paint(bad)
@@ -147,13 +155,15 @@ def test_clean_paint():
 
 def test_paint_project(tmp_path):
     K = scene.KEEP
-    obj = ('<model><resources><object id="1" type="model"><mesh><vertices/><triangles>'
-           '<triangle v1="0" v2="1" v3="2" paint_color="0C"/>'
-           '<triangle v1="0" v2="1" v3="3" slic3rpe:mmu_segmentation="8"/>'
-           '<triangle v1="1" v2="2" v3="3" paint_supports="4"/>'
-           '</triangles></mesh></object>'
-           '<object id="2" type="model"><mesh><vertices/><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object>'
-           '</resources></model>')
+    obj = (
+        '<model><resources><object id="1" type="model"><mesh><vertices/><triangles>'
+        '<triangle v1="0" v2="1" v3="2" paint_color="0C"/>'
+        '<triangle v1="0" v2="1" v3="3" slic3rpe:mmu_segmentation="8"/>'
+        '<triangle v1="1" v2="2" v3="3" paint_supports="4"/>'
+        "</triangles></mesh></object>"
+        '<object id="2" type="model"><mesh><vertices/><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object>'
+        "</resources></model>"
+    )
     src = tmp_path / "in.3mf"
     with zipfile.ZipFile(src, "w") as z:
         z.writestr("3D/3dmodel.model", "<model/>")
@@ -163,13 +173,15 @@ def test_paint_project(tmp_path):
     scene.paint_project(src, out, paint)
     with zipfile.ZipFile(out) as z:
         tris = re.findall(r"<triangle [^>]*/>", z.read("3D/Objects/object_1.model").decode())
-    assert 'paint_color="0C"' in tris[0]                       # unchanged
+    assert 'paint_color="0C"' in tris[0]  # unchanged
     assert 'paint_color="1C"' in tris[1] and "mmu_segmentation" not in tris[1] and 'paint_supports="8"' in tris[1]
     assert "paint_color" not in tris[2] and "paint_supports" not in tris[2]  # entfernt
-    assert tris[3] == '<triangle v1="0" v2="1" v3="2"/>'      # other object stays
-    for bad in ({"3D/Objects/object_1.model#1": {"n": 4, "color": bytes([1] * 4)}},  # number of triangles
-                {"3D/Objects/object_9.model#1": {"n": 1, "color": bytes([1])}},      # file missing
-                {"3D/Objects/object_1.model#7": {"n": 1, "color": bytes([1])}}):     # object missing
+    assert tris[3] == '<triangle v1="0" v2="1" v3="2"/>'  # other object stays
+    for bad in (
+        {"3D/Objects/object_1.model#1": {"n": 4, "color": bytes([1] * 4)}},  # number of triangles
+        {"3D/Objects/object_9.model#1": {"n": 1, "color": bytes([1])}},  # file missing
+        {"3D/Objects/object_1.model#7": {"n": 1, "color": bytes([1])}},
+    ):  # object missing
         with pytest.raises(scene.EditError):
             scene.paint_project(src, out, bad)
 
@@ -200,29 +212,36 @@ def test_write_mesh_3mf_paint(tmp_path):
 
 def test_grow_filaments():
     from app.engine import files3d
-    cfg = {"filament_settings_id": ["A", "B"], "filament_colour": ["#111111", "#222222"],
-           "nozzle_temperature": ["200", "201", "210", "211"], "filament_self_index": ["1", "1", "2", "2"],
-           "flush_volumes_matrix": ["0", "100", "200", "0"], "printable_area": ["0x0", "1x1"],
-           "inner_wall_speed": ["300", "400", "500", "600"], "wipe_tower_x": ["165"]}
+
+    cfg = {
+        "filament_settings_id": ["A", "B"],
+        "filament_colour": ["#111111", "#222222"],
+        "nozzle_temperature": ["200", "201", "210", "211"],
+        "filament_self_index": ["1", "1", "2", "2"],
+        "flush_volumes_matrix": ["0", "100", "200", "0"],
+        "printable_area": ["0x0", "1x1"],
+        "inner_wall_speed": ["300", "400", "500", "600"],
+        "wipe_tower_x": ["165"],
+    }
     files3d.grow_filaments(cfg, 3, {"printable_area"}, set(), ["#000000", "#000000", "#30D158"])
     assert cfg["filament_settings_id"] == ["A", "B", "B"]
     assert cfg["filament_colour"] == ["#111111", "#222222", "#30D158"]
     assert cfg["nozzle_temperature"] == ["200", "201", "210", "211", "210", "211"]
     assert cfg["filament_self_index"] == ["1", "1", "2", "2", "3", "3"]
     assert cfg["flush_volumes_matrix"] == ["0", "100", "200", "200", "0", "200", "200", "200", "0"]
-    assert cfg["printable_area"] == ["0x0", "1x1"]           # Maschine
+    assert cfg["printable_area"] == ["0x0", "1x1"]  # Maschine
     assert cfg["inner_wall_speed"] == ["300", "400", "500", "600"]  # process per nozzle, not a filament value
     assert cfg["wipe_tower_x"] == ["165"]
 
 
 def test_tree_states():
-    assert scene.tree_states("4801C3", 16) == {0, 1, 2, 4}      # 4 Kinder: 1, 2, 0, 4
+    assert scene.tree_states("4801C3", 16) == {0, 1, 2, 4}  # 4 Kinder: 1, 2, 0, 4
     assert scene.tree_states("0C", 16) == {3}
     for bad in ("", "3", "4801C", "4801C33", "G", "08", "48013"):  # too short, too long, not hex, state too high …
         with pytest.raises(scene.EditError):
             scene.tree_states(bad, 2 if bad == "08" else 16)
     with pytest.raises(scene.EditError):
-        scene.tree_states("4801C3", 2)                            # state 4 for supports
+        scene.tree_states("4801C3", 2)  # state 4 for supports
 
 
 def test_clean_paint_trees(tmp_path):
@@ -232,10 +251,10 @@ def test_clean_paint_trees(tmp_path):
     assert p["mesh"]["color_tree"] == {0: "4801C3"}
     assert scene.paint_colors(p) == 4
     for bad in (
-        {**item, "color_tree": _pack(b"1 4801C3\n")},              # triangle 1 is not a tree
-        {**item, "color_tree": _pack(b"0 4801C\n")},               # kaputter Code
+        {**item, "color_tree": _pack(b"1 4801C3\n")},  # triangle 1 is not a tree
+        {**item, "color_tree": _pack(b"0 4801C\n")},  # kaputter Code
         {key: v for key, v in item.items() if key != "color_tree"},  # tree missing
-        {**item, "color_tree": _pack(b"0 4801C3\n0 4\n")},         # doppelt
+        {**item, "color_tree": _pack(b"0 4801C3\n0 4\n")},  # doppelt
     ):
         with pytest.raises(scene.EditError):
             scene.clean_paint([bad])
@@ -256,6 +275,7 @@ def test_clean_paint_trees(tmp_path):
 
 # --- Parts and height ranges (M7) ---
 
+
 def _box_tris(cx, cy, cz, s):
     """Cube as triangles (Float32, outward-positive)."""
     h = s / 2
@@ -274,29 +294,44 @@ def _cube_stl(path, s=20):
     n = len(raw) // 36
     data = b"\0" * 80 + struct.pack("<I", n)
     for k in range(n):
-        data += struct.pack("<3f", 0, 0, 0) + raw[k * 36:(k + 1) * 36] + b"\0\0"
+        data += struct.pack("<3f", 0, 0, 0) + raw[k * 36 : (k + 1) * 36] + b"\0\0"
     path.write_bytes(data)
 
 
 def _parts():
-    return {"0": {"parts": [
-        {"kind": "negative", "name": "Loch", "mesh": _pack(_box_tris(0, 0, 10, 6))},
-        {"kind": "modifier", "name": "Dicht", "mesh": _pack(_box_tris(5, 5, 5, 8)),
-         "settings": {"sparse_infill_density": 80, "wall_loops": 4}},
-    ], "ranges": [{"min_z": 12, "max_z": 20, "settings": {"layer_height": 0.12, "extruder": 2}}]}}
+    return {
+        "0": {
+            "parts": [
+                {"kind": "negative", "name": "Loch", "mesh": _pack(_box_tris(0, 0, 10, 6))},
+                {
+                    "kind": "modifier",
+                    "name": "Dicht",
+                    "mesh": _pack(_box_tris(5, 5, 5, 8)),
+                    "settings": {"sparse_infill_density": 80, "wall_loops": 4},
+                },
+            ],
+            "ranges": [{"min_z": 12, "max_z": 20, "settings": {"layer_height": 0.12, "extruder": 2}}],
+        }
+    }
 
 
 def test_clean_parts():
     p = scene.clean_parts(_parts(), 1)
     assert [x["kind"] for x in p[0]["parts"]] == ["negative", "modifier"]
-    mixed = {"0": {"parts": [{"kind": k, "mesh": _pack(_box_tris(0, 0, 0, 1))} for k in ("part", "modifier", "negative")]}}
+    mixed = {
+        "0": {"parts": [{"kind": k, "mesh": _pack(_box_tris(0, 0, 0, 1))} for k in ("part", "modifier", "negative")]}
+    }
     assert [x["kind"] for x in scene.clean_parts(mixed, 1)[0]["parts"]] == ["negative", "modifier", "part"]
     assert p[0]["parts"][1]["settings"] == {"sparse_infill_density": "80%", "wall_loops": "4"}
     assert p[0]["ranges"][0]["settings"]["layer_height"] == "0.12"
-    for bad in ({"1": {"parts": []}}, {"0": {"parts": [{"kind": "x", "mesh": ""}]}}, ["x"],
-                {"0": {"parts": [{"kind": "modifier", "mesh": _pack(b"\0" * 10)}]}},
-                {"0": {"ranges": [{"min_z": 5, "max_z": 2}]}},
-                {"0": {"parts": [{"kind": "modifier", "mesh": _pack(_box_tris(0, 0, 0, 1)), "settings": {"bogus": 1}}]}}):
+    for bad in (
+        {"1": {"parts": []}},
+        {"0": {"parts": [{"kind": "x", "mesh": ""}]}},
+        ["x"],
+        {"0": {"parts": [{"kind": "modifier", "mesh": _pack(b"\0" * 10)}]}},
+        {"0": {"ranges": [{"min_z": 5, "max_z": 2}]}},
+        {"0": {"parts": [{"kind": "modifier", "mesh": _pack(_box_tris(0, 0, 0, 1)), "settings": {"bogus": 1}}]}},
+    ):
         with pytest.raises(scene.EditError):
             scene.clean_parts(bad, 1)
 
@@ -305,7 +340,9 @@ def test_write_mesh_3mf_parts(tmp_path):
     stl = tmp_path / "c.stl"
     _cube_stl(stl)
     out = tmp_path / "c.3mf"
-    scene.write_mesh_3mf(stl, out, [{"src": 0, "m": ID + [100, 100, 0]}], "Würfel", None, scene.clean_parts(_parts(), 1))
+    scene.write_mesh_3mf(
+        stl, out, [{"src": 0, "m": ID + [100, 100, 0]}], "Würfel", None, scene.clean_parts(_parts(), 1)
+    )
     with zipfile.ZipFile(out) as z:
         model = z.read("3D/3dmodel.model").decode()
         cfg = z.read("Metadata/model_settings.config").decode()
@@ -323,8 +360,10 @@ def test_parts_project_inline(project, tmp_path):
         for i in zin.infolist():
             d = zin.read(i.filename).decode()
             if i.filename == "3D/3dmodel.model":
-                d = d.replace('<object id="4" type="model"/>',
-                              '<object id="4" type="model"><mesh><vertices/><triangles/></mesh></object>')
+                d = d.replace(
+                    '<object id="4" type="model"/>',
+                    '<object id="4" type="model"><mesh><vertices/><triangles/></mesh></object>',
+                )
             z.writestr(i.filename, d)
     out = tmp_path / "o.3mf"
     parts = scene.clean_parts({"1": _parts()["0"]}, 3)
@@ -342,19 +381,29 @@ def test_parts_project_inline(project, tmp_path):
 
 def test_parts_project_components(tmp_path):
     # Bambu layout: object made of components with p:path
-    model = MODEL.replace('<object id="2" type="model"/>',
-                          '<object id="2" type="model"><components><component p:path="/3D/Objects/o.model" '
-                          'objectid="1" transform="1 0 0 0 1 0 0 0 1 0 0 0"/></components></object>')
+    model = MODEL.replace(
+        '<object id="2" type="model"/>',
+        '<object id="2" type="model"><components><component p:path="/3D/Objects/o.model" '
+        'objectid="1" transform="1 0 0 0 1 0 0 0 1 0 0 0"/></components></object>',
+    )
     src = tmp_path / "b.3mf"
     with zipfile.ZipFile(src, "w") as z:
         z.writestr("3D/3dmodel.model", model)
-        z.writestr("3D/_rels/3dmodel.model.rels", '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/Objects/o.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>')
-        z.writestr("Metadata/model_settings.config", SETTINGS.replace(
-            '<object id="2"><metadata key="name" value="Box"/></object>',
-            '<object id="2"><metadata key="name" value="Box"/><part id="1" subtype="normal_part"/></object>'))
+        z.writestr(
+            "3D/_rels/3dmodel.model.rels",
+            '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/Objects/o.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>',
+        )
+        z.writestr(
+            "Metadata/model_settings.config",
+            SETTINGS.replace(
+                '<object id="2"><metadata key="name" value="Box"/></object>',
+                '<object id="2"><metadata key="name" value="Box"/><part id="1" subtype="normal_part"/></object>',
+            ),
+        )
     out = tmp_path / "o.3mf"
-    scene.parts_project(src, out, {0: {"parts": scene.clean_parts(_parts(), 1)[0]["parts"], "ranges": []}},
-                        scene.source_objects(src))
+    scene.parts_project(
+        src, out, {0: {"parts": scene.clean_parts(_parts(), 1)[0]["parts"], "ranges": []}}, scene.source_objects(src)
+    )
     with zipfile.ZipFile(out) as z:
         m = z.read("3D/3dmodel.model").decode()
         side = z.read(scene.PARTS_FILE).decode()
@@ -369,23 +418,41 @@ def test_parts_project_components(tmp_path):
 
 # --- Mischfarben ---
 
+
 def test_clean_mixes():
-    assert scene.clean_mixes([{"a": 1, "b": 2, "ratio": 30}, {"a": 2, "b": 1, "ratio": 50}], 2) == "1,2,1,1,30;2,1,1,1,50"
+    assert (
+        scene.clean_mixes([{"a": 1, "b": 2, "ratio": 30}, {"a": 2, "b": 1, "ratio": 50}], 2) == "1,2,1,1,30;2,1,1,1,50"
+    )
     assert scene.clean_mixes([], 2) == ""
-    for bad in ([{"a": 1, "b": 1, "ratio": 50}], [{"a": 1, "b": 3, "ratio": 50}], [{"a": 1, "b": 2, "ratio": 99}],
-                [{"a": 1}], "x", [{"a": 1, "b": 2, "ratio": 50}] * 9):
+    for bad in (
+        [{"a": 1, "b": 1, "ratio": 50}],
+        [{"a": 1, "b": 3, "ratio": 50}],
+        [{"a": 1, "b": 2, "ratio": 99}],
+        [{"a": 1}],
+        "x",
+        [{"a": 1, "b": 2, "ratio": 50}] * 9,
+    ):
         with pytest.raises(scene.EditError):
             scene.clean_mixes(bad, 2)
 
 
 def test_resolve_mixes():
-    p = scene.clean_parts({"0": {"parts": [{"kind": "part", "mesh": _pack(_box_tris(0, 0, 0, 1)), "settings": {"extruder": "m2"}}],
-                                 "ranges": [{"min_z": 1, "max_z": 2, "settings": {"extruder": "m1"}}]}}, 1)
+    p = scene.clean_parts(
+        {
+            "0": {
+                "parts": [{"kind": "part", "mesh": _pack(_box_tris(0, 0, 0, 1)), "settings": {"extruder": "m2"}}],
+                "ranges": [{"min_z": 1, "max_z": 2, "settings": {"extruder": "m1"}}],
+            }
+        },
+        1,
+    )
     assert scene.parts_extruders(p) == 0
     scene.resolve_mixes(p, 4, 2)
     assert p[0]["parts"][0]["settings"]["extruder"] == "6" and p[0]["ranges"][0]["settings"]["extruder"] == "5"
     with pytest.raises(scene.EditError):
-        scene.resolve_mixes(scene.clean_parts({"0": {"ranges": [{"min_z": 1, "max_z": 2, "settings": {"extruder": "m3"}}]}}, 1), 2, 2)
+        scene.resolve_mixes(
+            scene.clean_parts({"0": {"ranges": [{"min_z": 1, "max_z": 2, "settings": {"extruder": "m3"}}]}}, 1), 2, 2
+        )
     with pytest.raises(scene.EditError):
         scene.clean_parts({"0": {"ranges": [{"min_z": 1, "max_z": 2, "settings": {"extruder": "m9"}}]}}, 1)
 

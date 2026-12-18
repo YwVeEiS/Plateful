@@ -54,7 +54,11 @@
     try {
       const r = await post('/admin/invites', { note, role, days });
       inviteOpen = false;
-      showLink(t('users.invite_link'), t('users.invite_link_text', { days: days === 1 ? t('users.day_one') : t('users.days', { n: days }) }), `${baseUrl}#/join/${r.code}`);
+      showLink(
+        t('users.invite_link'),
+        t('users.invite_link_text', { days: days === 1 ? t('users.day_one') : t('users.days', { n: days }) }),
+        `${baseUrl}#/join/${r.code}`,
+      );
       note = '';
       await load();
     } catch (err) {
@@ -108,7 +112,11 @@
     try {
       const r = await post(`/admin/users/${selected.id}/reset`);
       userOpen = false;
-      showLink(t('users.reset_link'), t('users.reset_text', { name: selected.display_name || selected.username }), `${baseUrl}#/reset/${r.token}`);
+      showLink(
+        t('users.reset_link'),
+        t('users.reset_text', { name: selected.display_name || selected.username }),
+        `${baseUrl}#/reset/${r.token}`,
+      );
     } catch (e) {
       toast(errorText(e), { kind: 'error' });
     }
@@ -144,7 +152,11 @@
           subtitle={`${t(`account.role_${i.role}`)} · ${t('users.expires', { date: formatDate(i.expires_at) })}`}
         >
           {#snippet trailing()}
-            <button class="icon-btn" title={t('common.copy')} onclick={() => showLink(t('users.invite_link'), '', `${baseUrl}#/join/${i.code}`)}>
+            <button
+              class="icon-btn"
+              title={t('common.copy')}
+              onclick={() => showLink(t('users.invite_link'), '', `${baseUrl}#/join/${i.code}`)}
+            >
               <Icon name="link" size={20} />
             </button>
             <button class="icon-btn danger" title={t('common.delete')} onclick={() => removeInvite(i.code)}>
@@ -170,7 +182,9 @@
               {#if u.disabled}<span class="tag red">{t('users.disabled')}</span>{/if}
             </span>
             <span class="footnote">
-              @{u.username} · {u.last_login ? t('users.last_login', { date: formatDate(u.last_login) }) : t('users.never')}
+              @{u.username} · {u.last_login
+                ? t('users.last_login', { date: formatDate(u.last_login) })
+                : t('users.never')}
             </span>
           </span>
         </span>
@@ -224,7 +238,12 @@
         <Row icon="person" tint="#8e8e93" title={t('users.make_user')} onclick={() => patchUser({ role: 'user' })} />
       {/if}
       {#if selected.role !== 'requester'}
-        <Row icon="sparkles" tint="#ff9500" title={t('users.make_requester')} onclick={() => patchUser({ role: 'requester' })} />
+        <Row
+          icon="sparkles"
+          tint="#ff9500"
+          title={t('users.make_requester')}
+          onclick={() => patchUser({ role: 'requester' })}
+        />
       {/if}
       <Row icon="key" tint="#ff9500" title={t('users.reset_link')} onclick={resetLink} />
       <Row

@@ -1,4 +1,5 @@
 """Library: list with search/sorting, last printed, rename, delete."""
+
 import struct
 
 from app import config, db
@@ -26,12 +27,19 @@ def _upload(client, name, size=10.0):
 def _slice_and_job(file_id, status):
     conn = db.connect()
     try:
-        conn.execute("INSERT INTO printers(name, model, protocol, host) VALUES ('U1', 'snapmaker_u1', 'moonraker', 'x')")
+        conn.execute(
+            "INSERT INTO printers(name, model, protocol, host) VALUES ('U1', 'snapmaker_u1', 'moonraker', 'x')"
+        )
         pid = conn.execute("SELECT MAX(id) FROM printers").fetchone()[0]
-        sid = conn.execute("INSERT INTO slices(file_id, user_id, printer_id, model, status) "
-                           "VALUES (?, 1, ?, 'snapmaker_u1', 'done')", (file_id, pid)).lastrowid
-        conn.execute("INSERT INTO jobs(slice_id, printer_id, user_id, name, status, started_at) "
-                     "VALUES (?, ?, 1, 'x', ?, '2030-01-01T00:00:00Z')", (sid, pid, status))
+        sid = conn.execute(
+            "INSERT INTO slices(file_id, user_id, printer_id, model, status) VALUES (?, 1, ?, 'snapmaker_u1', 'done')",
+            (file_id, pid),
+        ).lastrowid
+        conn.execute(
+            "INSERT INTO jobs(slice_id, printer_id, user_id, name, status, started_at) "
+            "VALUES (?, ?, 1, 'x', ?, '2030-01-01T00:00:00Z')",
+            (sid, pid, status),
+        )
         return sid
     finally:
         conn.close()
@@ -41,8 +49,10 @@ def test_list_search_sort(client, admin):
     a = _upload(client, "Becher.stl")
     b = _upload(client, "Haken_100%.stl", 12)
     c = _upload(client, "Zahnrad.stl", 14)
+
     def names(**q):
         return [f["name"] for f in client.get("/api/files", params=q).json()["files"]]
+
     assert names(sort="added") == ["Zahnrad.stl", "Haken_100%.stl", "Becher.stl"]
     assert names(sort="name") == ["Becher.stl", "Haken_100%.stl", "Zahnrad.stl"]
     assert names(q="haken") == ["Haken_100%.stl"]
@@ -90,20 +100,30 @@ def test_delete_keeps_history(client, admin):
 def _printed(file_id, status="done", printer="U1", types=("PLA",), params=None, output=None):
     """A slice with a result and a job that ran on the printer `printer`."""
     import json
+
     conn = db.connect()
     try:
-        pid = conn.execute("INSERT INTO printers(name, model, protocol, host) VALUES (?, 'snapmaker_u1', 'moonraker', 'x')",
-                           (printer,)).lastrowid
-        result = {"filament_types": list(types), "filament_colours": ["#FF0000"] * len(types),
-                  "grams": [12.5] * len(types), "seconds": 3600}
+        pid = conn.execute(
+            "INSERT INTO printers(name, model, protocol, host) VALUES (?, 'snapmaker_u1', 'moonraker', 'x')", (printer,)
+        ).lastrowid
+        result = {
+            "filament_types": list(types),
+            "filament_colours": ["#FF0000"] * len(types),
+            "grams": [12.5] * len(types),
+            "seconds": 3600,
+        }
         if output:
             result["output"] = output
-        sid = conn.execute("INSERT INTO slices(file_id, user_id, printer_id, model, status, params, result) "
-                           "VALUES (?, 1, ?, 'snapmaker_u1', 'done', ?, ?)",
-                           (file_id, pid, json.dumps(params or {}), json.dumps(result))).lastrowid
-        jid = conn.execute("INSERT INTO jobs(slice_id, printer_id, user_id, name, status, started_at, finished_at) "
-                           "VALUES (?, ?, 1, 'x', ?, '2030-01-01T00:00:00Z', '2030-01-01T01:00:00Z')",
-                           (sid, pid, status)).lastrowid
+        sid = conn.execute(
+            "INSERT INTO slices(file_id, user_id, printer_id, model, status, params, result) "
+            "VALUES (?, 1, ?, 'snapmaker_u1', 'done', ?, ?)",
+            (file_id, pid, json.dumps(params or {}), json.dumps(result)),
+        ).lastrowid
+        jid = conn.execute(
+            "INSERT INTO jobs(slice_id, printer_id, user_id, name, status, started_at, finished_at) "
+            "VALUES (?, ?, 1, 'x', ?, '2030-01-01T00:00:00Z', '2030-01-01T01:00:00Z')",
+            (sid, pid, status),
+        ).lastrowid
         return sid, jid
     finally:
         conn.close()
@@ -118,8 +138,10 @@ def test_favorite_and_filters(client, admin):
     assert r.status_code == 200 and r.json()["favorite"] is True and r.json()["name"] == "Haken.stl"
     _printed(a["id"])
     _printed(c["id"], status="cancelled")  # cancelled before it ran: not printed
+
     def names(**q):
         return sorted(f["name"] for f in client.get("/api/files", params=q).json()["files"])
+
     assert names(filter="all") == ["Becher.stl", "Haken.stl", "Zahnrad.stl"]
     assert names(filter="favorites") == ["Haken.stl"]
     assert names(filter="printed") == ["Becher.stl"]
@@ -139,8 +161,10 @@ def test_search_material_and_printer(client, admin):
     _upload(client, "Zahnrad.stl", 14)
     _printed(a["id"], printer="Werkstatt", types=("PETG", "TPU"))
     _printed(b["id"], printer="Keller", types=("PLA",))
+
     def names(q, **kw):
         return sorted(f["name"] for f in client.get("/api/files", params={"q": q, **kw}).json()["files"])
+
     assert names("tpu") == ["Becher.stl"]
     assert names("PLA") == ["Haken.stl"]
     assert names("keller") == ["Haken.stl"]
@@ -151,8 +175,12 @@ def test_search_material_and_printer(client, admin):
 
 def test_prints_history(client, admin):
     f = _upload(client, "Becher.stl")
-    params = {"basic": {"quality": "fine", "supports": "auto", "adhesion": "on", "strength": "normal"},
-              "plate_type": "textured", "advanced": {"wall_loops": "4"}, "mapping": [0]}
+    params = {
+        "basic": {"quality": "fine", "supports": "auto", "adhesion": "on", "strength": "normal"},
+        "plate_type": "textured",
+        "advanced": {"wall_loops": "4"},
+        "mapping": [0],
+    }
     sid1, j1 = _printed(f["id"], params=params, output="plate_1.gcode")
     sid2, j2 = _printed(f["id"], status="failed", types=("PETG",))
     (config.SLICES_DIR / str(sid1)).mkdir(parents=True)
@@ -170,8 +198,8 @@ def test_prints_history(client, admin):
     assert items[0]["status"] == "failed" and items[0]["slice_ready"] is False
     # slice folder cleaned up: the history and its settings stay, only "exactly the same" is gone
     import shutil
+
     shutil.rmtree(config.SLICES_DIR / str(sid1))
     items = client.get(f"/api/files/{f['id']}/prints").json()["items"]
     assert items[1]["settings"]["quality"] == "fine" and items[1]["slice_ready"] is False
     assert client.get("/api/files/9999/prints").status_code == 404
-

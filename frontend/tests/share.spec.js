@@ -12,7 +12,15 @@ async function mockApi(page) {
     const path = new URL(route.request().url()).pathname.replace(/^\/api/, '');
     if (path === '/import/resolve') {
       return route.fulfill({
-        json: { source: 'thingiverse', title: '', files: [], needs_browser: true, reason: 'thingiverse_blocked', link: LINK, url: LINK },
+        json: {
+          source: 'thingiverse',
+          title: '',
+          files: [],
+          needs_browser: true,
+          reason: 'thingiverse_blocked',
+          link: LINK,
+          url: LINK,
+        },
       });
     }
     if (route.request().method() !== 'GET') return route.fulfill({ json: {} });
@@ -45,14 +53,19 @@ for (const width of [320, 412]) {
       await expect(sheet.locator('a:has-text("Auf Thingiverse öffnen")')).toHaveAttribute('href', LINK);
       const over = await page.evaluate(() => {
         const b = document.querySelector('dialog[open] .body');
-        return Math.max(document.documentElement.scrollWidth - document.documentElement.clientWidth, b.scrollWidth - b.clientWidth);
+        return Math.max(
+          document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          b.scrollWidth - b.clientWidth,
+        );
       });
       expect(over).toBeLessThanOrEqual(0);
       expect(errors).toEqual([]);
     });
 
     test('Android-App: Schritt „Teilen“', async ({ page }) => {
-      await page.addInitScript(() => localStorage.setItem('plateful-app-origin', 'https://appassets.androidplatform.net'));
+      await page.addInitScript(() =>
+        localStorage.setItem('plateful-app-origin', 'https://appassets.androidplatform.net'),
+      );
       const sheet = await openSheet(page);
       await expect(sheet.locator('ol.steps li').nth(2)).toContainText('„Teilen“');
       await expect(sheet.locator('.note')).toContainText('Downloads');

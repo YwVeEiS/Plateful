@@ -1,4 +1,5 @@
 """Skipping objects before and during a print (engine/objects.py, /api/printers/{id}/objects, /api/jobs/{id}/skip)."""
+
 import asyncio
 import json
 
@@ -51,8 +52,10 @@ def test_read_klipper_labels(tmp_path):
     p = tmp_path / "p.gcode"
     p.write_text(KLIPPER)
     objs = objects.read(p)
-    assert [(o["id"], o["name"]) for o in objs] == [("Cube.stl_id_0_copy_0", "Cube.stl"),
-                                                    ("Cube.stl_id_0_copy_1", "Cube.stl (2)")]
+    assert [(o["id"], o["name"]) for o in objs] == [
+        ("Cube.stl_id_0_copy_0", "Cube.stl"),
+        ("Cube.stl_id_0_copy_1", "Cube.stl (2)"),
+    ]
     assert objs[1]["polygon"] == [[50, 50], [60, 50], [60, 60]]
 
 
@@ -76,15 +79,22 @@ class FakePrinter(Adapter):
 def setup(client, admin):
     conn = db.connect()
     try:
-        pid = conn.execute("INSERT INTO printers(name, model, protocol, host) "
-                           "VALUES ('P', 'bambu_p1s', 'bambu', 'x')").lastrowid
-        fid = conn.execute("INSERT INTO files(user_id, name, ext, size, sha256) "
-                           "VALUES (1, 'cubes.3mf', '.3mf', 1, 'x')").lastrowid
-        sid = conn.execute("INSERT INTO slices(file_id, user_id, printer_id, model, status, result, params) "
-                           "VALUES (?, 1, ?, 'bambu_p1s', 'done', ?, '{}')",
-                           (fid, pid, json.dumps({"output": "plate_1.gcode"}))).lastrowid
-        jid = conn.execute("INSERT INTO jobs(slice_id, printer_id, user_id, name, status, mapping, options, "
-                           "position) VALUES (?, ?, 1, 'cubes', 'queued', '[0]', '{}', 1)", (sid, pid)).lastrowid
+        pid = conn.execute(
+            "INSERT INTO printers(name, model, protocol, host) VALUES ('P', 'bambu_p1s', 'bambu', 'x')"
+        ).lastrowid
+        fid = conn.execute(
+            "INSERT INTO files(user_id, name, ext, size, sha256) VALUES (1, 'cubes.3mf', '.3mf', 1, 'x')"
+        ).lastrowid
+        sid = conn.execute(
+            "INSERT INTO slices(file_id, user_id, printer_id, model, status, result, params) "
+            "VALUES (?, 1, ?, 'bambu_p1s', 'done', ?, '{}')",
+            (fid, pid, json.dumps({"output": "plate_1.gcode"})),
+        ).lastrowid
+        jid = conn.execute(
+            "INSERT INTO jobs(slice_id, printer_id, user_id, name, status, mapping, options, "
+            "position) VALUES (?, ?, 1, 'cubes', 'queued', '[0]', '{}', 1)",
+            (sid, pid),
+        ).lastrowid
         conn.commit()
     finally:
         conn.close()
@@ -117,7 +127,10 @@ def test_skip_while_printing(client, setup):
     conn.commit()
     conn.close()
     a = manager.adapters[pid]
-    assert client.post(f"/api/printers/{pid}/objects/skip", json={"ids": ["9"]}).json()["detail"]["code"] == "printer_not_printing"
+    assert (
+        client.post(f"/api/printers/{pid}/objects/skip", json={"ids": ["9"]}).json()["detail"]["code"]
+        == "printer_not_printing"
+    )
     a.state = {**a.state, "status": "printing", "job_file": "cubes_5.gcode.3mf"}
     r = client.get(f"/api/printers/{pid}/objects")
     assert [o["name"] for o in r.json()["objects"]] == ["Cube.stl", "Cube.stl (2)"] and r.json()["job_id"] == jid
@@ -131,8 +144,10 @@ def test_skip_while_printing(client, setup):
 def test_chosen_skips_are_sent_after_the_start(client, setup, monkeypatch):
     pid, jid = setup
     conn = db.connect()
-    conn.execute("UPDATE jobs SET status = 'printing', remote_file = 'cubes_5.gcode.3mf', options = ? WHERE id = ?",
-                 (json.dumps({"skip": ["9"]}), jid))
+    conn.execute(
+        "UPDATE jobs SET status = 'printing', remote_file = 'cubes_5.gcode.3mf', options = ? WHERE id = ?",
+        (json.dumps({"skip": ["9"]}), jid),
+    )
     conn.commit()
     conn.close()
     a = manager.adapters[pid]

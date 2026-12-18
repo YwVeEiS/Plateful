@@ -11,9 +11,15 @@
 
   let noThumb = $state(false);
   const printer = $derived(order.printer_id ? printerById(order.printer_id) : null);
-  const names = (ids) => (ids ?? []).map((id) => printerById(id)?.name).filter(Boolean).join(', ');
+  const names = (ids) =>
+    (ids ?? [])
+      .map((id) => printerById(id)?.name)
+      .filter(Boolean)
+      .join(', ');
   const auto = $derived(!!printer?.settings?.auto_start);
-  const progress = $derived(order.status === 'printing' && printer?.state?.progress != null ? Math.round(printer.state.progress * 100) : null);
+  const progress = $derived(
+    order.status === 'printing' && printer?.state?.progress != null ? Math.round(printer.state.progress * 100) : null,
+  );
 
   const line = $derived.by(() => {
     const o = order;
@@ -56,14 +62,28 @@
             <i style:background={w.color || 'var(--fill)'} title={w.type || ''}></i>
           {/each}
         </span>
-        <span class="mat">{[...new Set(order.wants.map((w) => w.type).filter(Boolean))].join(' · ') || '–'} · {t('queue.mode', { mode: t(`pool.mode_${order.color_mode}`) })}</span>
+        <span class="mat">
+          {[...new Set(order.wants.map((w) => w.type).filter(Boolean))].join(' · ') || '–'} · {t('queue.mode', {
+            mode: t(`pool.mode_${order.color_mode}`),
+          })}
+        </span>
       </span>
-      <span class="state" class:ok={order.status === 'ready' && !order.reason} class:bad={order.status === 'failed' || order.reason}>{line}</span>
+      <span
+        class="state"
+        class:ok={order.status === 'ready' && !order.reason}
+        class:bad={order.status === 'failed' || order.reason}
+      >
+        {line}
+      </span>
     </span>
     {#if order.status === 'waiting' && onmove}
       <span class="move">
-        <button type="button" class="mv up" disabled={first} aria-label={t('queue.up')} onclick={() => onmove(-1)}><Icon name="chevron-down" size={18} stroke={2.4} /></button>
-        <button type="button" class="mv" disabled={last} aria-label={t('queue.down')} onclick={() => onmove(1)}><Icon name="chevron-down" size={18} stroke={2.4} /></button>
+        <button type="button" class="mv up" disabled={first} aria-label={t('queue.up')} onclick={() => onmove(-1)}>
+          <Icon name="chevron-down" size={18} stroke={2.4} />
+        </button>
+        <button type="button" class="mv" disabled={last} aria-label={t('queue.down')} onclick={() => onmove(1)}>
+          <Icon name="chevron-down" size={18} stroke={2.4} />
+        </button>
       </span>
     {/if}
   </div>
@@ -76,9 +96,13 @@
         <Button size="sm" kind="secondary" onclick={onrelease}>{t('queue.other')}</Button>
       {/if}
       {#if order.status === 'failed'}
-        <Button size="sm" kind="secondary" onclick={onrelease}><Icon name="refresh" size={16} stroke={2.2} />{t('queue.again')}</Button>
+        <Button size="sm" kind="secondary" onclick={onrelease}>
+          <Icon name="refresh" size={16} stroke={2.2} />{t('queue.again')}
+        </Button>
       {/if}
-      <Button size="sm" kind="plain" onclick={onremove} aria-label={t('queue.remove')}><Icon name="trash" size={16} stroke={2} /></Button>
+      <Button size="sm" kind="plain" onclick={onremove} aria-label={t('queue.remove')}>
+        <Icon name="trash" size={16} stroke={2} />
+      </Button>
     </div>
   {/if}
 </li>

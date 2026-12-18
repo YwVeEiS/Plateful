@@ -40,7 +40,9 @@
     error = null;
     try {
       const offset = append ? items.length : 0;
-      const r = await get(`/import/search?q=${encodeURIComponent(query)}&order=${order}&offset=${offset}&lang=${i18n.lang}`);
+      const r = await get(
+        `/import/search?q=${encodeURIComponent(query)}&order=${order}&offset=${offset}&lang=${i18n.lang}`,
+      );
       if (my !== seq) return;
       items = append ? [...items, ...r.items.filter((x) => !items.some((y) => y.id === x.id))] : r.items;
       total = r.total;
@@ -85,8 +87,14 @@
 <Page title={t('search.title')} backTo="/print" backLabel={t('print.title')} wide>
   <form class="bar" onsubmit={submit} role="search">
     <Icon name="search" size={18} stroke={2} />
-    <input type="search" bind:value={q} placeholder={t('search.placeholder')} aria-label={t('search.placeholder')}
-           autocomplete="off" enterkeyhint="search" />
+    <input
+      type="search"
+      bind:value={q}
+      placeholder={t('search.placeholder')}
+      aria-label={t('search.placeholder')}
+      autocomplete="off"
+      enterkeyhint="search"
+    />
     <Button size="sm" type="submit" disabled={!q.trim()}>{t('search.go')}</Button>
   </form>
   <div class="order"><Segmented options={orders} value={order} onchange={setOrder} label={t('search.order')} /></div>
@@ -109,7 +117,13 @@
           <button type="button" class="card" onclick={() => (openLink = it.url)}>
             <span class="img">
               {#if it.cover && !noImg[it.id]}
-                <img src={it.cover} alt="" loading="lazy" referrerpolicy="no-referrer" onerror={() => (noImg[it.id] = true)} />
+                <img
+                  src={it.cover}
+                  alt=""
+                  loading="lazy"
+                  referrerpolicy="no-referrer"
+                  onerror={() => (noImg[it.id] = true)}
+                />
               {:else}
                 <Icon name="cube" size={30} />
               {/if}
@@ -134,12 +148,33 @@
   <div class="elsewhere">
     <p class="caption">{t('search.elsewhere')}</p>
     <div class="links">
-      <Button kind="gray" size="sm" href={`https://makerworld.com/search/models?keyword=${enc(searched || q)}`}
-              target="_blank" rel="noopener noreferrer">MakerWorld</Button>
-      <Button kind="gray" size="sm" href={`https://www.thingiverse.com/search?q=${enc(searched || q)}&type=things`}
-              target="_blank" rel="noopener noreferrer">Thingiverse</Button>
-      <Button kind="gray" size="sm" href={`https://www.printables.com/search/models?q=${enc(searched || q)}`}
-              target="_blank" rel="noopener noreferrer">Printables</Button>
+      <Button
+        kind="gray"
+        size="sm"
+        href={`https://makerworld.com/search/models?keyword=${enc(searched || q)}`}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        MakerWorld
+      </Button>
+      <Button
+        kind="gray"
+        size="sm"
+        href={`https://www.thingiverse.com/search?q=${enc(searched || q)}&type=things`}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        Thingiverse
+      </Button>
+      <Button
+        kind="gray"
+        size="sm"
+        href={`https://www.printables.com/search/models?q=${enc(searched || q)}`}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        Printables
+      </Button>
     </div>
   </div>
 </Page>

@@ -40,4 +40,6 @@ const subset = { ...font, glyphs };
 
 mkdirSync(dirname(out), { recursive: true });
 writeFileSync(out, JSON.stringify(subset) + '\n');
-console.log(`${Object.keys(font.glyphs).length} → ${Object.keys(glyphs).length} glyphs, ${readFileSync(src).length} → ${readFileSync(out).length} bytes`);
+console.log(
+  `${Object.keys(font.glyphs).length} → ${Object.keys(glyphs).length} glyphs, ${readFileSync(src).length} → ${readFileSync(out).length} bytes`,
+);

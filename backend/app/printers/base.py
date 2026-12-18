@@ -16,6 +16,7 @@ Each adapter holds a connection to the printer and delivers a uniform state:
     active_tool  index of the tool or AMS slot that is printing right now (or None)
     skipped_objects  ids of the objects the printer skips in this print, current_object  the one printing now
 """
+
 from __future__ import annotations
 
 import json
@@ -36,13 +37,30 @@ class PrinterError(Exception):
 
 
 def empty_state() -> dict:
-    return {"status": "offline", "stage": None, "progress": None, "remaining": None, "elapsed": None,
-            "layer": None, "layers": None, "job_file": None, "job_name": None,
-            "temps": {}, "tools": [], "error": None, "message": None, "updated": None,
-            "light": None, "speed": None, "fans": {}, "active_tool": None,
-            "skipped_objects": [], "current_object": None,
-            "nozzle": None,  # what the printer reports: {"diameter": "0.4", "type": "hardened_steel" | None}
-            "changer": None}  # filament changer Plateful reads itself where it isn't the printer's own: "qidi_box"
+    return {
+        "status": "offline",
+        "stage": None,
+        "progress": None,
+        "remaining": None,
+        "elapsed": None,
+        "layer": None,
+        "layers": None,
+        "job_file": None,
+        "job_name": None,
+        "temps": {},
+        "tools": [],
+        "error": None,
+        "message": None,
+        "updated": None,
+        "light": None,
+        "speed": None,
+        "fans": {},
+        "active_tool": None,
+        "skipped_objects": [],
+        "current_object": None,
+        "nozzle": None,  # what the printer reports: {"diameter": "0.4", "type": "hardened_steel" | None}
+        "changer": None,
+    }  # filament changer Plateful reads itself where it isn't the printer's own: "qidi_box"
 
 
 # Speed levels as on Bambu (percent of normal speed)
@@ -88,10 +106,13 @@ class Adapter:
         if changed:
             settings["slots"] = kept
             from .. import db  # late: db isn't needed by the adapters otherwise
+
             conn = db.connect()
             try:
-                conn.execute("UPDATE printers SET settings = json_set(settings, '$.slots', json(?)) WHERE id = ?",
-                             (json.dumps(kept), self.id))
+                conn.execute(
+                    "UPDATE printers SET settings = json_set(settings, '$.slots', json(?)) WHERE id = ?",
+                    (json.dumps(kept), self.id),
+                )
                 conn.commit()
             finally:
                 conn.close()

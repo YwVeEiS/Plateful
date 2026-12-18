@@ -38,10 +38,26 @@ function editorWith(sizes, bed = 256, at = null) {
     geo.translate(0, 0, h / 2);
     return { src: i, object: new THREE.Mesh(geo) };
   });
-  const initial = sizes.map((_, i) => ({ src: i, m: new THREE.Matrix4().makeTranslation(...(at?.[i] ?? [bed / 2 + i * 20, bed / 2]), 0) }));
+  const initial = sizes.map((_, i) => ({
+    src: i,
+    m: new THREE.Matrix4().makeTranslation(...(at?.[i] ?? [bed / 2 + i * 20, bed / 2]), 0),
+  }));
   const events = [];
-  const dom = { addEventListener() {}, removeEventListener() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 1, height: 1 }) };
-  const ed = createEditor(THREE, { root, bed, camera: new THREE.PerspectiveCamera(), dom, controls: {}, sources, initial, onchange: (e) => events.push(e) });
+  const dom = {
+    addEventListener() {},
+    removeEventListener() {},
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 1, height: 1 }),
+  };
+  const ed = createEditor(THREE, {
+    root,
+    bed,
+    camera: new THREE.PerspectiveCamera(),
+    dom,
+    controls: {},
+    sources,
+    initial,
+    onchange: (e) => events.push(e),
+  });
   return { ed, events };
 }
 
@@ -77,7 +93,10 @@ test('fitToBed: ein Schritt rückgängig', () => {
 });
 
 test('fitToBed: mehrere Objekte ohne Auswahl', () => {
-  const { ed } = editorWith([[300, 40, 20], [30, 30, 30]]);
+  const { ed } = editorWith([
+    [300, 40, 20],
+    [30, 30, 30],
+  ]);
   const f = ed.fitToBed(4);
   assert.ok(f < 1);
   assert.equal(ed.outside(), false);
@@ -111,9 +130,15 @@ test('turn: nichts zu tun → kein Rückgängig-Schritt', () => {
 });
 
 test('turn: überlappen sich Objekte danach, wird neu angeordnet', () => {
-  const { ed } = editorWith([[10, 10, 60], [10, 10, 10]]); // 20 mm apart
+  const { ed } = editorWith([
+    [10, 10, 60],
+    [10, 10, 10],
+  ]); // 20 mm apart
   assert.deepEqual(ed.targetIndices(), [0, 1]);
-  ed.turn([{ index: 0, r: SIDE }, { index: 1, r: FLIP }]);
+  ed.turn([
+    { index: 0, r: SIDE },
+    { index: 1, r: FLIP },
+  ]);
   const [a, c] = ed.objects().map((o) => new THREE.Box3().setFromObject(o));
   // compare in the bed frame: both objects share the root, so x/y overlap in world space means overlap on the bed
   const overlap = a.min.x < c.max.x && a.max.x > c.min.x && a.min.z < c.max.z && a.max.z > c.min.z;
@@ -142,7 +167,17 @@ test('centerSingle: schon mittig → nichts, kein Rückgängig-Schritt', () => {
 });
 
 test('centerSingle: mehrere Objekte bleiben, wie sie sind', () => {
-  const { ed } = editorWith([[10, 10, 10], [10, 10, 10]], 256, [[30, 30], [60, 30]]);
+  const { ed } = editorWith(
+    [
+      [10, 10, 10],
+      [10, 10, 10],
+    ],
+    256,
+    [
+      [30, 30],
+      [60, 30],
+    ],
+  );
   assert.equal(ed.centerSingle(), false);
   assert.ok(Math.abs(ed.bounds().min.x - 25) < 1e-6);
 });

@@ -20,8 +20,16 @@
   }
 </script>
 
-{#if !isExpert(session.user?.settings)}<button class="help" type="button" onclick={show} aria-label={t('explain.open', { name: title })} data-help={key}><Icon name="info" size={16} stroke={2} /></button>
-{#if used}<InfoSheet bind:open {key} {title} base="purpose.help" />{/if}{/if}
+{#if !isExpert(session.user?.settings)}<button
+    class="help"
+    type="button"
+    onclick={show}
+    aria-label={t('explain.open', { name: title })}
+    data-help={key}
+  >
+    <Icon name="info" size={16} stroke={2} />
+  </button>
+  {#if used}<InfoSheet bind:open {key} {title} base="purpose.help" />{/if}{/if}
 
 <style>
   .help {

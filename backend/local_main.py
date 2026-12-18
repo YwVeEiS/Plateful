@@ -6,6 +6,7 @@ PLATEFUL_LOCAL_PORT, PLATEFUL_PARENT_PID, on Android also ORCA_PREFIX and PLATEF
 this program. It listens on 127.0.0.1 only
 and exits as soon as the app is no longer running.
 """
+
 import os
 import sys
 import threading

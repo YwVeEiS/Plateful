@@ -19,7 +19,8 @@ export default {
     rate_good: 'Gut',
     rate_bad: 'Ging was schief',
     rated_good: 'Danke! Als gelungen gemerkt.',
-    card_failed: 'Der letzte Druck ist nicht fertig geworden. Zeig, was passiert ist, dann gibt’s einen Vorschlag für den nächsten Versuch.',
+    card_failed:
+      'Der letzte Druck ist nicht fertig geworden. Zeig, was passiert ist, dann gibt’s einen Vorschlag für den nächsten Versuch.',
     card_done: '„{name}“ ist fertig. Sieht alles gut aus?',
     open: 'Hilfe holen',
     dismiss: 'Ausblenden',
@@ -33,10 +34,12 @@ export default {
     tips: 'Tipps',
     take: 'Übernehmen',
     to_profile: 'Auch ins Filamentprofil übernehmen',
-    to_profile_hint: 'Ab dann gilt der Wert für alles, was mit {slot} druckt: eigenes Profil auf Basis von „{profile}“.',
+    to_profile_hint:
+      'Ab dann gilt der Wert für alles, was mit {slot} druckt: eigenes Profil auf Basis von „{profile}“.',
     suffix: 'angepasst',
     to_profile_off: 'Der Slot hat inzwischen ein anderes Material oder der Drucker ist nicht erreichbar.',
-    model_hint: 'Gilt nur für den nächsten Druck dieses Modells. Die Druckseite zeigt ihn an und du kannst ihn zurücknehmen.',
+    model_hint:
+      'Gilt nur für den nächsten Druck dieses Modells. Die Druckseite zeigt ihn an und du kannst ihn zurücknehmen.',
     calibrate: 'Flow kalibrieren',
     calibrate_hint: 'Genauer als ein Schätzwert: ein Testdruck, dann das schönste Feld antippen.',
     applied: 'Übernommen. Der nächste Druck von „{name}“ nutzt den Vorschlag.',
@@ -114,7 +117,8 @@ export default {
     tip_cooling: 'Bei kleinen Teilen eine zweite Kopie danebenlegen, dann hat jede Schicht Zeit zum Abkühlen.',
     tip_watch_first: 'Die ersten Schichten zuschauen oder die Fehlererkennung einschalten.',
     tip_belts: 'Riemen prüfen: straff und die Zahnräder fest? Danach einmal neu referenzieren.',
-    tip_collision: 'Hat die Düse etwas gestreift? Hochgebogene Ecken oder Stützen sind die üblichen Ursachen. Leiser Modus fährt sanfter.',
+    tip_collision:
+      'Hat die Düse etwas gestreift? Hochgebogene Ecken oder Stützen sind die üblichen Ursachen. Leiser Modus fährt sanfter.',
     tip_support_pliers: 'Stützen lösen sich am besten, solange das Teil noch warm ist.',
     hint_title: 'Vorschlag aus „Ging schief“ aktiv',
     hint_undo: 'Zurücknehmen',

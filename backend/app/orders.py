@@ -8,6 +8,7 @@ dispatch.py hands it to the next free fitting printer, slices it there and then 
 Status: waiting → slicing → ready → sending → printing → done; failed / cancelled. While slicing or ready the
 printer is reserved for the order; "Another printer" (release) frees it.
 """
+
 from __future__ import annotations
 
 import json
@@ -30,8 +31,8 @@ router = APIRouter(prefix="/api/orders", tags=["orders"])
 
 STATUSES = ("waiting", "slicing", "ready", "sending", "printing", "done", "failed", "cancelled")
 OPEN = ("waiting", "slicing", "ready", "sending", "printing")
-RESERVING = ("slicing", "ready", "sending")   # the printer belongs to the order
-ENDED_SHOWN_HOURS = 24                        # finished orders stay in the list this long
+RESERVING = ("slicing", "ready", "sending")  # the printer belongs to the order
+ENDED_SHOWN_HOURS = 24  # finished orders stay in the list this long
 MAX_PLATES = 50
 
 
@@ -41,18 +42,31 @@ def _now() -> str:
 
 # --- Output --------------------------------------------------------------------------------------
 
+
 def public_order(r: dict, detail: bool = True) -> dict:
     spec = json.loads(r["spec"] or "{}")
     out = {
-        "id": r["id"], "user_id": r["user_id"], "file_id": r["file_id"], "name": r["name"],
-        "status": r["status"], "printer_id": r["printer_id"], "slice_id": r["slice_id"], "job_id": r["job_id"],
-        "position": r["position"], "reason": r["reason"], "color_mode": r["color_mode"],
-        "wants": json.loads(r["wants"] or "[]"), "allowed": json.loads(r["allowed"] or "[]"),
-        "skipped": json.loads(r["skipped"] or "[]"), "plate": spec.get("plate", 1),
-        "created_at": r["created_at"], "updated_at": r["updated_at"],
+        "id": r["id"],
+        "user_id": r["user_id"],
+        "file_id": r["file_id"],
+        "name": r["name"],
+        "status": r["status"],
+        "printer_id": r["printer_id"],
+        "slice_id": r["slice_id"],
+        "job_id": r["job_id"],
+        "position": r["position"],
+        "reason": r["reason"],
+        "color_mode": r["color_mode"],
+        "wants": json.loads(r["wants"] or "[]"),
+        "allowed": json.loads(r["allowed"] or "[]"),
+        "skipped": json.loads(r["skipped"] or "[]"),
+        "plate": spec.get("plate", 1),
+        "created_at": r["created_at"],
+        "updated_at": r["updated_at"],
     }
     if detail and r["status"] == "waiting":
         from . import dispatch
+
         out.update(dispatch.fitting(r))
     return out
 
@@ -92,6 +106,7 @@ def _own(r: dict | None, user: dict) -> dict:
 
 # --- Input ---------------------------------------------------------------------------------------
 
+
 class WantIn(BaseModel):
     type: str | None = Field(default=None, max_length=20)
     color: str | None = Field(default=None, pattern=r"^#?[0-9A-Fa-f]{6}$")
@@ -100,7 +115,7 @@ class WantIn(BaseModel):
 class OrderIn(BaseModel):
     file_id: int
     plate: int = Field(default=1, ge=1, le=200)
-    plates: list[int] = Field(default_factory=list, max_length=MAX_PLATES)   # further plates: one order each
+    plates: list[int] = Field(default_factory=list, max_length=MAX_PLATES)  # further plates: one order each
     use_creator: bool = False
     basic: dict = Field(default_factory=dict)
     advanced: dict = Field(default_factory=dict)
@@ -120,7 +135,7 @@ class OrderIn(BaseModel):
     wants: list[WantIn] = Field(default_factory=list, max_length=32)
     color_mode: str = Field(default="similar", pattern="^(similar|any|exact)$")
     allowed: list[int] = Field(default_factory=list, max_length=50)
-    wish_id: int | None = None   # family mode: the approved wish follows this order
+    wish_id: int | None = None  # family mode: the approved wish follows this order
 
 
 def _clean_wants(wants: list[WantIn]) -> list[dict]:
@@ -135,6 +150,7 @@ def _clean_wants(wants: list[WantIn]) -> list[dict]:
 def _check_scene(conn, body: OrderIn, f: dict) -> None:
     """Catch broken edits now instead of when a printer is free."""
     from .printing import model_path
+
     try:
         n_src = len(scene.project_items(model_path(f))) if f["ext"] == ".3mf" and body.edit else 1
         if body.edit is not None:
@@ -154,13 +170,15 @@ def _check_scene(conn, body: OrderIn, f: dict) -> None:
 
 # --- Routes --------------------------------------------------------------------------------------
 
+
 @router.post("", status_code=201)
 async def create_order(body: OrderIn, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
     """Queue a print for the next free fitting printer. Several plates or copies: one order per plate."""
     from .printing import _clean_options, _get_file
+
     f = _get_file(conn, body.file_id, user)
     if f.get("kind") == "calibration":
-        raise HTTPException(400, {"code": "order_calibration"})   # a calibration plate belongs to its printer
+        raise HTTPException(400, {"code": "order_calibration"})  # a calibration plate belongs to its printer
     _check_scene(conn, body, f)
     known = {r[0] for r in conn.execute("SELECT id FROM printers")}
     allowed = [p for p in dict.fromkeys(body.allowed) if p in known]
@@ -174,8 +192,11 @@ async def create_order(body: OrderIn, user: dict = Depends(current_user), conn: 
         specs += [{**base, "edit": e, "bounds": None} for e in body.extra_edits]
     elif not body.edit and f["ext"] == ".3mf":
         plates = {p.get("index") for p in json.loads(f["analysis"] or "{}").get("plates") or []}
-        specs += [{**base, "plate": p, "bounds": None, "thumbnail": None}
-                  for p in dict.fromkeys(body.plates) if p != body.plate and p in plates]
+        specs += [
+            {**base, "plate": p, "bounds": None, "thumbnail": None}
+            for p in dict.fromkeys(body.plates)
+            if p != body.plate and p in plates
+        ]
     wants = _clean_wants(body.wants)
     stem = Path(f["name"]).stem or "Druck"
     ids = []
@@ -186,34 +207,48 @@ async def create_order(body: OrderIn, user: dict = Depends(current_user), conn: 
             cur = conn.execute(
                 "INSERT INTO orders(user_id, file_id, name, spec, wants, color_mode, allowed, position) "
                 "VALUES (?,?,?,?,?,?,?,?)",
-                (user["id"], f["id"], name, json.dumps(spec), json.dumps(wants), body.color_mode,
-                 json.dumps(allowed), pos + k + 1))
+                (
+                    user["id"],
+                    f["id"],
+                    name,
+                    json.dumps(spec),
+                    json.dumps(wants),
+                    body.color_mode,
+                    json.dumps(allowed),
+                    pos + k + 1,
+                ),
+            )
             ids.append(cur.lastrowid)
     if body.wish_id:
         await _link_wish(conn, body.wish_id, ids[0], user)
     for i in ids:
         await announce(i)
     from . import dispatch
+
     dispatch.kick()
     return {"orders": [public_order(load(conn, i)) for i in ids]}
 
 
 async def _link_wish(conn, wish_id: int, order_id: int, user: dict) -> None:
     from . import wishes
+
     try:
         await wishes.approve(wish_id, wishes.ApproveIn(order_id=order_id), user, conn)
-    except HTTPException as e:   # the order runs anyway; the admin can see the wish on its page
+    except HTTPException as e:  # the order runs anyway; the admin can see the wish on its page
         log.info("Wish %s not linked: %s", wish_id, e.detail)
 
 
 @router.get("")
 def list_orders(user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
     """Open orders in their order, then the ones that ended in the last day."""
-    items = rows(conn.execute(
-        "SELECT * FROM orders WHERE status IN ('waiting','slicing','ready','sending','printing') "
-        "OR updated_at > datetime('now', ?) "
-        "ORDER BY CASE WHEN status IN ('done','failed','cancelled') THEN 1 ELSE 0 END, position, id",
-        (f"-{ENDED_SHOWN_HOURS} hours",)))
+    items = rows(
+        conn.execute(
+            "SELECT * FROM orders WHERE status IN ('waiting','slicing','ready','sending','printing') "
+            "OR updated_at > datetime('now', ?) "
+            "ORDER BY CASE WHEN status IN ('done','failed','cancelled') THEN 1 ELSE 0 END, position, id",
+            (f"-{ENDED_SHOWN_HOURS} hours",),
+        )
+    )
     return {"orders": [public_order(r) for r in items]}
 
 
@@ -231,14 +266,15 @@ def get_order(order_id: int, user: dict = Depends(current_user), conn: sqlite3.C
 
 
 class OrderPatch(BaseModel):
-    position: int | None = Field(default=None, ge=1)    # 1 = first of the open orders
+    position: int | None = Field(default=None, ge=1)  # 1 = first of the open orders
     color_mode: str | None = Field(default=None, pattern="^(similar|any|exact)$")
-    allowed: list[int] | None = Field(default=None, max_length=50)   # also forgets "Another printer"
+    allowed: list[int] | None = Field(default=None, max_length=50)  # also forgets "Another printer"
 
 
 @router.patch("/{order_id}")
-async def patch_order(order_id: int, body: OrderPatch, user: dict = Depends(current_user),
-                      conn: sqlite3.Connection = Depends(get_db)):
+async def patch_order(
+    order_id: int, body: OrderPatch, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)
+):
     r = _own(load(conn, order_id), user)
     if r["status"] not in OPEN:
         raise HTTPException(409, {"code": "order_ended"})
@@ -256,9 +292,13 @@ async def patch_order(order_id: int, body: OrderPatch, user: dict = Depends(curr
                 vals["skipped"] = "[]"
             set_order(conn, order_id, **vals)
         if body.position is not None:
-            ids = [x[0] for x in conn.execute(
-                "SELECT id FROM orders WHERE status IN ('waiting','slicing','ready','sending','printing') "
-                "ORDER BY position, id")]
+            ids = [
+                x[0]
+                for x in conn.execute(
+                    "SELECT id FROM orders WHERE status IN ('waiting','slicing','ready','sending','printing') "
+                    "ORDER BY position, id"
+                )
+            ]
             ids.remove(order_id)
             ids.insert(min(body.position, len(ids) + 1) - 1, order_id)
             for k, i in enumerate(ids, start=1):
@@ -267,6 +307,7 @@ async def patch_order(order_id: int, body: OrderPatch, user: dict = Depends(curr
     for i in moved or [order_id]:
         await announce(i)
     from . import dispatch
+
     dispatch.kick()
     return public_order(load(conn, order_id))
 
@@ -274,13 +315,17 @@ async def patch_order(order_id: int, body: OrderPatch, user: dict = Depends(curr
 async def _stop_slice(conn, r: dict) -> None:
     """Stop slicing the order's slice (if it still runs)."""
     from . import printing
+
     sid = r["slice_id"]
     if sid and r["status"] == "slicing":
         t = printing._slice_tasks.pop(sid, None)
         if t:
             t.cancel()
-        conn.execute("UPDATE slices SET status = 'cancelled', finished_at = ? WHERE id = ? "
-                     "AND status IN ('queued', 'slicing', 'device')", (_now(), sid))
+        conn.execute(
+            "UPDATE slices SET status = 'cancelled', finished_at = ? WHERE id = ? "
+            "AND status IN ('queued', 'slicing', 'device')",
+            (_now(), sid),
+        )
 
 
 @router.delete("/{order_id}")
@@ -294,6 +339,7 @@ async def delete_order(order_id: int, user: dict = Depends(current_user), conn: 
         set_order(conn, order_id, status="cancelled")
         await announce(order_id)
         from . import dispatch
+
         dispatch.kick()
     return {"ok": True}
 
@@ -303,21 +349,26 @@ class StartIn(BaseModel):
 
 
 @router.post("/{order_id}/start")
-async def start_order(order_id: int, body: StartIn | None = None, user: dict = Depends(current_user),
-                      conn: sqlite3.Connection = Depends(get_db)):
-    """"Plate clear? Start": print the sliced order on its printer. 409 plate_not_clear → ask first."""
+async def start_order(
+    order_id: int,
+    body: StartIn | None = None,
+    user: dict = Depends(current_user),
+    conn: sqlite3.Connection = Depends(get_db),
+):
+    """ "Plate clear? Start": print the sliced order on its printer. 409 plate_not_clear → ask first."""
     body = body or StartIn()
     r = _own(load(conn, order_id), user)
     if r["status"] != "ready":
         raise HTTPException(409, {"code": "order_not_ready"})
     from . import dispatch
+
     await dispatch.start(conn, r, body.plate_confirmed)
     return public_order(load(conn, order_id))
 
 
 @router.post("/{order_id}/release")
 async def release_order(order_id: int, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
-    """"Another printer": give the reserved printer back, the order waits for the next one (not this one).
+    """ "Another printer": give the reserved printer back, the order waits for the next one (not this one).
     A failed order waits again, too (print it again)."""
     r = _own(load(conn, order_id), user)
     if r["status"] not in ("slicing", "ready", "failed"):
@@ -326,10 +377,18 @@ async def release_order(order_id: int, user: dict = Depends(current_user), conn:
     if r["status"] in ("slicing", "ready") and r["printer_id"] and r["printer_id"] not in skipped:
         skipped.append(r["printer_id"])
     await _stop_slice(conn, r)
-    set_order(conn, order_id, status="waiting", printer_id=None, slice_id=None, job_id=None, reason=None,
-              skipped=json.dumps(skipped))
+    set_order(
+        conn,
+        order_id,
+        status="waiting",
+        printer_id=None,
+        slice_id=None,
+        job_id=None,
+        reason=None,
+        skipped=json.dumps(skipped),
+    )
     await announce(order_id)
     from . import dispatch
+
     dispatch.kick()
     return public_order(load(conn, order_id))
-

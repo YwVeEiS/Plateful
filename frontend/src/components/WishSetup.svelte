@@ -90,11 +90,20 @@
           <Segmented options={modeOpts} bind:value={mode} label={t('wishes.colors')} />
           {#if mode === 'pick'}
             {#if colors.length}
-              <p class="footnote hint">{maxColors > 1 ? t('wishes.color_hint_n', { n: maxColors }) : t('wishes.color_hint')}</p>
+              <p class="footnote hint">
+                {maxColors > 1 ? t('wishes.color_hint_n', { n: maxColors }) : t('wishes.color_hint')}
+              </p>
               <div class="dots" role="group" aria-label={t('wishes.colors')}>
                 {#each colors as c (c.color + c.material)}
                   {@const on = picked.some((p) => sameColor(p, c))}
-                  <button type="button" class="dot" class:on aria-pressed={on} onclick={() => toggle(c)} title={c.material}>
+                  <button
+                    type="button"
+                    class="dot"
+                    class:on
+                    aria-pressed={on}
+                    onclick={() => toggle(c)}
+                    title={c.material}
+                  >
                     <i style:background={c.color}></i>
                     <span>{c.material || '–'}</span>
                   </button>
@@ -109,18 +118,39 @@
         <section>
           <h2 class="h">{t('wishes.copies')}</h2>
           <div class="stepper">
-            <button type="button" onclick={() => (copies = Math.max(1, copies - 1))} disabled={copies <= 1} aria-label={t('wishes.less')}>−</button>
+            <button
+              type="button"
+              onclick={() => (copies = Math.max(1, copies - 1))}
+              disabled={copies <= 1}
+              aria-label={t('wishes.less')}
+            >
+              −
+            </button>
             <span class="n" aria-live="polite">{copies}</span>
-            <button type="button" onclick={() => (copies = Math.min(20, copies + 1))} disabled={copies >= 20} aria-label={t('wishes.more')}>+</button>
+            <button
+              type="button"
+              onclick={() => (copies = Math.min(20, copies + 1))}
+              disabled={copies >= 20}
+              aria-label={t('wishes.more')}
+            >
+              +
+            </button>
           </div>
         </section>
 
         <section>
           <label class="h" for="wish-note">{t('wishes.note')}</label>
-          <textarea id="wish-note" rows="3" maxlength="500" placeholder={t('wishes.note_hint')} bind:value={note}></textarea>
+          <textarea id="wish-note" rows="3" maxlength="500" placeholder={t('wishes.note_hint')} bind:value={note}
+          ></textarea>
         </section>
 
-        <Button size="lg" full busy={sending} disabled={mode === 'pick' && colors.length > 0 && !picked.length} onclick={send}>
+        <Button
+          size="lg"
+          full
+          busy={sending}
+          disabled={mode === 'pick' && colors.length > 0 && !picked.length}
+          onclick={send}
+        >
           <Icon name="sparkles" size={20} stroke={2} />{t('wishes.send')}
         </Button>
         <p class="footnote hint">{t('wishes.send_hint')}</p>

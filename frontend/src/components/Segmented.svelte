@@ -2,7 +2,12 @@
   // Segmented control (like UISegmentedControl): options = [{value, label}]
   let { options = [], value = $bindable(), onchange, label = '' } = $props();
 
-  const index = $derived(Math.max(0, options.findIndex((o) => o.value === value)));
+  const index = $derived(
+    Math.max(
+      0,
+      options.findIndex((o) => o.value === value),
+    ),
+  );
 
   function pick(v) {
     if (v === value) return;
@@ -14,7 +19,13 @@
 <div class="seg" role="radiogroup" aria-label={label} style:--n={options.length} style:--i={index}>
   <span class="thumb" aria-hidden="true"></span>
   {#each options as o (o.value)}
-    <button type="button" role="radio" aria-checked={o.value === value} class:active={o.value === value} onclick={() => pick(o.value)}>
+    <button
+      type="button"
+      role="radio"
+      aria-checked={o.value === value}
+      class:active={o.value === value}
+      onclick={() => pick(o.value)}
+    >
       {o.label}
     </button>
   {/each}

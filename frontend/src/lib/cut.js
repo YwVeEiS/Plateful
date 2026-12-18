@@ -165,7 +165,7 @@ export function cap(THREE, rings, h, up) {
       const [p, q, s] = up ? [all[a], all[b], all[c]] : [all[a], all[c], all[b]];
       // depending on the input Earcut returns either winding: bring it to the wanted direction
       const z = (q.x - p.x) * (s.y - p.y) - (q.y - p.y) * (s.x - p.x);
-      const t = (z > 0) === up ? [p, q, s] : [p, s, q];
+      const t = z > 0 === up ? [p, q, s] : [p, s, q];
       for (const v of t) out.push(v.x, v.y, h);
     }
   });
@@ -254,7 +254,10 @@ export function write3mf(parts) {
     }
     const vx = verts.map(([x, y, z]) => `<vertex x="${x}" y="${y}" z="${z}"/>`).join('');
     const tx = tris.map(([a, b, c]) => `<triangle v1="${a}" v2="${b}" v3="${c}"/>`).join('');
-    const safe = String(p.name).replace(/[<>&"]/g, '').slice(0, 80) || `Teil ${i + 1}`;
+    const safe =
+      String(p.name)
+        .replace(/[<>&"]/g, '')
+        .slice(0, 80) || `Teil ${i + 1}`;
     objects += `<object id="${i + 1}" name="${safe}" type="model"><mesh><vertices>${vx}</vertices><triangles>${tx}</triangles></mesh></object>`;
     items += `<item objectid="${i + 1}" transform="${p.m.map(num).join(' ')}"/>`;
   });

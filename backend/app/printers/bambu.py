@@ -6,6 +6,7 @@ every 5 minutes. `mc_percent` includes the preparation; Plateful counts the
 progress from the first layer. The FTPS data channel must reuse the TLS session. On
 upload send close_notify (otherwise the X1 reports "426"), but wait only briefly for the answer (the P1 sends none).
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -29,16 +30,46 @@ from .base import SPEED_LEVELS, Adapter, PrinterError, empty_state
 
 log = logging.getLogger("plateful.bambu")
 
-STATUS = {"IDLE": "idle", "PREPARE": "preparing", "SLICING": "preparing", "RUNNING": "printing",
-          "PAUSE": "paused", "FINISH": "finished", "FAILED": "error", "INIT": "idle", "OFFLINE": "offline"}
+STATUS = {
+    "IDLE": "idle",
+    "PREPARE": "preparing",
+    "SLICING": "preparing",
+    "RUNNING": "printing",
+    "PAUSE": "paused",
+    "FINISH": "finished",
+    "FAILED": "error",
+    "INIT": "idle",
+    "OFFLINE": "offline",
+}
 NOZZLE_TYPES = ("brass", "stainless_steel", "hardened_steel")
 PRINT_CANCELLED = 0x0300400C  # print_error after a cancelled print ("The task was canceled")
 # Step before/between the print (stg_cur) → key for the web app
-STAGES = {1: "leveling", 2: "heating_bed", 3: "vibration", 4: "changing_filament", 6: "runout",
-          7: "heating_nozzle", 8: "calibrating", 9: "scanning", 10: "inspecting", 11: "identifying_plate",
-          13: "homing", 14: "cleaning", 16: "paused_user", 17: "paused_cover", 19: "calibrating",
-          20: "paused_nozzle_temp", 21: "paused_bed_temp", 22: "unloading", 24: "loading", 26: "paused_ams",
-          29: "cooling_chamber", 30: "paused_gcode", 34: "paused_first_layer", 35: "paused_clog"}
+STAGES = {
+    1: "leveling",
+    2: "heating_bed",
+    3: "vibration",
+    4: "changing_filament",
+    6: "runout",
+    7: "heating_nozzle",
+    8: "calibrating",
+    9: "scanning",
+    10: "inspecting",
+    11: "identifying_plate",
+    13: "homing",
+    14: "cleaning",
+    16: "paused_user",
+    17: "paused_cover",
+    19: "calibrating",
+    20: "paused_nozzle_temp",
+    21: "paused_bed_temp",
+    22: "unloading",
+    24: "loading",
+    26: "paused_ams",
+    29: "cooling_chamber",
+    30: "paused_gcode",
+    34: "paused_first_layer",
+    35: "paused_clog",
+}
 PUSHALL_EVERY = 300
 EXTERNAL_SPOOL = 254
 
@@ -177,8 +208,7 @@ class BambuAdapter(Adapter):
                 self._last_push = time.time()
             with self._lock:
                 raw = json.loads(json.dumps(self.raw.get("print", {})))
-            await self._changed(self._normalize(raw) if self.connected else
-                                {**empty_state(), "error": None})
+            await self._changed(self._normalize(raw) if self.connected else {**empty_state(), "error": None})
             await asyncio.sleep(0.5)
 
     # --- State -----------------------------------------------------------------
@@ -224,7 +254,9 @@ class BambuAdapter(Adapter):
             st["message"] = ";".join(f"{h.get('attr', 0):08X}_{h.get('code', 0):08X}" for h in hms[:3])
 
         st["temps"] = {
-            "nozzle": [{"cur": round(p.get("nozzle_temper") or 0), "target": round(p.get("nozzle_target_temper") or 0)}],
+            "nozzle": [
+                {"cur": round(p.get("nozzle_temper") or 0), "target": round(p.get("nozzle_target_temper") or 0)}
+            ],
             "bed": {"cur": round(p.get("bed_temper") or 0), "target": round(p.get("bed_target_temper") or 0)},
             # P1 has no chamber sensor and still reports a fixed value
             "chamber": _chamber(p) if self._x1_like() else None,
@@ -243,8 +275,9 @@ class BambuAdapter(Adapter):
                 index = uid * 4 + tid
                 ttype = tray.get("tray_type") or None
                 present = None if exist is None else bool(exist >> index & 1)
-                tools.append({**self._tool(index, f"{'ABCD'[uid] if uid < 4 else uid}{tid + 1}", tray, ttype, present),
-                              **damp})
+                tools.append(
+                    {**self._tool(index, f"{'ABCD'[uid] if uid < 4 else uid}{tid + 1}", tray, ttype, present), **damp}
+                )
         vt = p.get("vt_tray")
         if vt:
             tools.append(self._tool(EXTERNAL_SPOOL, "ext", vt, vt.get("tray_type") or None))
@@ -366,24 +399,36 @@ class BambuAdapter(Adapter):
             raise PrinterError("upload_failed", str(e)) from None
         if start:
             with zipfile.ZipFile(path) as z:
-                gname = next((n for n in z.namelist() if n.startswith("Metadata/plate_") and n.endswith(".gcode")),
-                             "Metadata/plate_1.gcode")
+                gname = next(
+                    (n for n in z.namelist() if n.startswith("Metadata/plate_") and n.endswith(".gcode")),
+                    "Metadata/plate_1.gcode",
+                )
                 md5 = hashlib.md5(z.read(gname)).hexdigest().upper()
             use_ams = any(m is not None and 0 <= m < EXTERNAL_SPOOL for m in mapping)
             ams_mapping = [m if m is not None and m >= 0 else -1 for m in mapping] or [0]
             self._seq += 1
-            cmd = {"print": {
-                "sequence_id": str(self._seq), "command": "project_file", "param": gname,
-                "project_id": "0", "profile_id": "0", "task_id": "0", "subtask_id": "0",
-                "subtask_name": remote_name.removesuffix(".gcode.3mf"),
-                "url": f"file:///sdcard/{remote_name}", "md5": md5,
-                "timelapse": bool(options.get("timelapse", False)),
-                "bed_type": "auto",
-                "bed_levelling": bool(options.get("bed_level", True)),
-                "flow_cali": bool(options.get("flow_cali", False)),
-                "vibration_cali": False, "layer_inspect": False,
-                "use_ams": use_ams, "ams_mapping": ams_mapping if use_ams else [],
-            }}
+            cmd = {
+                "print": {
+                    "sequence_id": str(self._seq),
+                    "command": "project_file",
+                    "param": gname,
+                    "project_id": "0",
+                    "profile_id": "0",
+                    "task_id": "0",
+                    "subtask_id": "0",
+                    "subtask_name": remote_name.removesuffix(".gcode.3mf"),
+                    "url": f"file:///sdcard/{remote_name}",
+                    "md5": md5,
+                    "timelapse": bool(options.get("timelapse", False)),
+                    "bed_type": "auto",
+                    "bed_levelling": bool(options.get("bed_level", True)),
+                    "flow_cali": bool(options.get("flow_cali", False)),
+                    "vibration_cali": False,
+                    "layer_inspect": False,
+                    "use_ams": use_ams,
+                    "ams_mapping": ams_mapping if use_ams else [],
+                }
+            }
             self._publish(cmd)
         return remote_name
 
@@ -402,14 +447,18 @@ class BambuAdapter(Adapter):
         # P1/A1: JPEG stream on port 6000; X1: RTSPS video stream on 322 ("LAN Mode Liveview" on at the printer)
         code = self.printer.get("access_code") or ""
         if self._x1_like():
-            return {"kind": "rtsps", "code": code,
-                    "url": f"rtsps://bblp:{quote(code, safe='')}@{self.printer['host']}:322/streaming/live/1"}
+            return {
+                "kind": "rtsps",
+                "code": code,
+                "url": f"rtsps://bblp:{quote(code, safe='')}@{self.printer['host']}:322/streaming/live/1",
+            }
         return {"kind": "bambu", "host": self.printer["host"], "code": code}
 
     def _gcode_line(self, script: str) -> None:
         self._seq += 1
-        self._publish({"print": {"sequence_id": str(self._seq), "command": "gcode_line",
-                                 "param": script.strip() + "\n"}})
+        self._publish(
+            {"print": {"sequence_id": str(self._seq), "command": "gcode_line", "param": script.strip() + "\n"}}
+        )
 
     async def control(self, kind: str, args: dict) -> None:
         if not self.connected:
@@ -417,9 +466,20 @@ class BambuAdapter(Adapter):
         self._seq += 1
         seq = str(self._seq)
         if kind == "light":
-            self._publish({"system": {"sequence_id": seq, "command": "ledctrl", "led_node": "chamber_light",
-                                      "led_mode": "on" if args.get("on") else "off", "led_on_time": 500,
-                                      "led_off_time": 500, "loop_times": 0, "interval_time": 0}})
+            self._publish(
+                {
+                    "system": {
+                        "sequence_id": seq,
+                        "command": "ledctrl",
+                        "led_node": "chamber_light",
+                        "led_mode": "on" if args.get("on") else "off",
+                        "led_on_time": 500,
+                        "led_off_time": 500,
+                        "loop_times": 0,
+                        "interval_time": 0,
+                    }
+                }
+            )
         elif kind == "temp":
             bed = args.get("heater") == "bed"
             target = _num(args.get("target"), 0, 110 if bed else 300)
@@ -452,8 +512,17 @@ class BambuAdapter(Adapter):
             tool = int(args.get("tool") if args.get("tool") is not None else 0)
             temp = int(_num(args.get("temp") or 220, 150, 300))
             target = 255 if args.get("action") == "unload" else tool
-            self._publish({"print": {"sequence_id": seq, "command": "ams_change_filament", "target": target,
-                                     "curr_temp": temp, "tar_temp": temp}})
+            self._publish(
+                {
+                    "print": {
+                        "sequence_id": seq,
+                        "command": "ams_change_filament",
+                        "target": target,
+                        "curr_temp": temp,
+                        "tar_temp": temp,
+                    }
+                }
+            )
         elif kind == "gcode":
             script = str(args.get("script") or "").strip()
             if not script or len(script) > 2000:
@@ -509,6 +578,7 @@ def _nozzle_str(v) -> str:
 
 
 # --- FTPS ------------------------------------------------------------------------------
+
 
 class _ImplicitFTPS(ftplib.FTP_TLS):
     """Bambu: implicit TLS on 990, data channel reuses the TLS session; close_notify is sent but its answer
@@ -584,13 +654,15 @@ def _quit(f) -> None:
         f.close()
 
 
-_MONTHS = {m: i for i, m in enumerate(("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov",
-                                       "Dec"), 1)}
+_MONTHS = {
+    m: i for i, m in enumerate(("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"), 1)
+}
 
 
 def parse_list(lines: list[str]) -> list[dict]:
     """Unix LIST lines of the Bambu FTP: [{"name", "size", "dir", "modified"}]."""
     import datetime as dt
+
     out = []
     now = dt.datetime.now()
     for ln in lines:
@@ -609,14 +681,21 @@ def parse_list(lines: list[str]) -> list[dict]:
             modified = d.timestamp()
         except (KeyError, ValueError):
             pass
-        out.append({"name": name, "size": int(size) if size.isdigit() else None, "dir": mode.startswith("d"),
-                    "modified": modified})
+        out.append(
+            {
+                "name": name,
+                "size": int(size) if size.isdigit() else None,
+                "dir": mode.startswith("d"),
+                "modified": modified,
+            }
+        )
     return out
 
 
 def _video_time(name: str) -> float | None:
     """video_2026-11-28_16-47-00.avi → Unix time."""
     import datetime as dt
+
     m = re.search(r"(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})-(\d{2})", name)
     if not m:
         return None
@@ -647,8 +726,14 @@ def ftps_timelapses(host: str, code: str) -> list[dict]:
         if x["dir"] or not x["name"].lower().endswith((".avi", ".mp4")):
             continue
         jpg = x["name"].rsplit(".", 1)[0] + ".jpg"
-        out.append({"name": x["name"], "size": x["size"], "modified": _video_time(x["name"]) or x["modified"],
-                    "thumb": jpg if jpg in tnames else None})
+        out.append(
+            {
+                "name": x["name"],
+                "size": x["size"],
+                "modified": _video_time(x["name"]) or x["modified"],
+                "thumb": jpg if jpg in tnames else None,
+            }
+        )
     return out
 
 
@@ -766,5 +851,7 @@ def _humidity(unit: dict) -> dict:
     dampest and 5 the driest (Bambu Studio draws level 1 as a full drop and its colour scale starts red);
     newer firmware also sends `humidity_raw` in percent."""
     level, raw = _int(unit.get("humidity")), _int(unit.get("humidity_raw"))
-    return {"humidity_level": level if level and level <= 5 else None,
-            "humidity": raw if raw is not None and raw <= 100 else None}
+    return {
+        "humidity_level": level if level and level <= 5 else None,
+        "humidity": raw if raw is not None and raw <= 100 else None,
+    }

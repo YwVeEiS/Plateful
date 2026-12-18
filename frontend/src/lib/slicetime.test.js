@@ -21,7 +21,10 @@ test('Zeile zum Ergebnis', () => {
   // Cache vor der Zeit
   assert.deepEqual(sliceTimeText({ cached: true, slice_seconds: 3 }), { key: 'slicetime.cached', vars: {} });
   // ältere Slices: nur Orcas eigene Zeit
-  assert.deepEqual(sliceTimeText({ slice_seconds: 3.04 }, false, 'en'), { key: 'slicetime.server', vars: { time: '3.0 s' } });
+  assert.deepEqual(sliceTimeText({ slice_seconds: 3.04 }, false, 'en'), {
+    key: 'slicetime.server',
+    vars: { time: '3.0 s' },
+  });
   assert.equal(sliceTimeText({ slice_seconds: 0 }), null);
   assert.deepEqual(sliceTimeText({}, true), { key: 'print.sliced_device', vars: {} });
   assert.equal(sliceTimeText(null), null);

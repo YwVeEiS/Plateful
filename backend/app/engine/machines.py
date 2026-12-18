@@ -9,6 +9,7 @@ Process and filament profiles are matched to a printer the way Orca does it: `co
 (inherited values count) or, when that is empty, `compatible_printers_condition`. Filaments without any
 restriction (OrcaFilamentLibrary, "Generic PLA @System") are used when the printer has none of its own.
 """
+
 from __future__ import annotations
 
 import re
@@ -45,13 +46,16 @@ def clear_cache() -> None:
 
 # --- compatible_printers_condition ---------------------------------------------------------
 
-_TOKEN = re.compile(r"""\s*(?:
+_TOKEN = re.compile(
+    r"""\s*(?:
     (?P<regex>/(?:\\.|[^/\\])*/)
   | (?P<str>"(?:\\.|[^"\\])*")
   | (?P<num>-?\d+(?:\.\d+)?)
   | (?P<op>==|!=|=~|!~|<=|>=|<|>|\(|\)|!|\[|\])
   | (?P<word>[A-Za-z_][A-Za-z0-9_]*)
-)""", re.X)
+)""",
+    re.X,
+)
 
 
 class _CondError(Exception):
@@ -64,7 +68,7 @@ def _tokens(s: str) -> list[tuple[str, str]]:
     while pos < len(s):
         m = _TOKEN.match(s, pos)
         if not m or m.end() == pos:
-            raise _CondError(s[pos:pos + 20])
+            raise _CondError(s[pos : pos + 20])
         kind = m.lastgroup
         out.append((kind, m.group(kind)))
         pos = m.end()
@@ -199,6 +203,7 @@ def condition_matches(cond: str, machine: dict) -> bool:
 
 # --- listing -----------------------------------------------------------------------------
 
+
 def _vendor_of(lib: Library, machine: str) -> str | None:
     hit = lib.raw("machine", machine)
     return hit[0] if hit else None
@@ -235,6 +240,7 @@ def protocols_for(protocol: str) -> tuple[str, ...]:
 
 def machine_list(lib: Library) -> list[dict]:
     """All instantiable system printers: [{id, label, vendor, model, nozzle, protocol}]."""
+
     def make():
         out = []
         for name in lib.names("machine"):
@@ -246,18 +252,25 @@ def machine_list(lib: Library) -> list[dict]:
             if not flat.get("printable_area"):
                 continue
             nozzle = str(first_value(flat.get("nozzle_diameter")) or "")
-            out.append({
-                "id": ORCA + name, "label": name, "vendor": vendor,
-                "model": str(flat.get("printer_model") or name), "nozzle": nozzle,
-                "protocol": protocol_for(vendor, name),
-            })
+            out.append(
+                {
+                    "id": ORCA + name,
+                    "label": name,
+                    "vendor": vendor,
+                    "model": str(flat.get("printer_model") or name),
+                    "nozzle": nozzle,
+                    "protocol": protocol_for(vendor, name),
+                }
+            )
         out.sort(key=lambda x: (x["vendor"].lower(), x["model"].lower(), _num(x["nozzle"]) or 0))
         return out
+
     return _cached(lib, "machine_list", make)
 
 
 def universal(lib: Library, kind: str) -> list[str]:
     """Profiles without any printer restriction (e.g. "Generic PLA @System")."""
+
     def make():
         out = []
         for name in lib.names(kind):
@@ -268,11 +281,13 @@ def universal(lib: Library, kind: str) -> list[str]:
             if not d.get("compatible_printers") and not d.get("compatible_printers_condition"):
                 out.append(name)
         return out
+
     return _cached(lib, f"universal\0{kind}", make)
 
 
 def compatible(lib: Library, kind: str, machine_name: str, machine_flat: dict) -> list[str]:
     """Process or filament profiles Orca would offer for this printer."""
+
     def make():
         own, universal = [], []
         printers = lib.printers_for(machine_name)
@@ -293,10 +308,12 @@ def compatible(lib: Library, kind: str, machine_name: str, machine_flat: dict) -
             else:
                 universal.append(name)
         return own or universal
+
     return _cached(lib, f"compat\0{kind}\0{machine_name}", make)
 
 
 # --- model dicts ---------------------------------------------------------------------------
+
 
 def _layer(lib: Library, name: str) -> float | None:
     try:
@@ -357,7 +374,7 @@ def model_from_machine(lib: Library, model_id: str, machine_name: str, flat: dic
 
 
 def orca_model(lib: Library, model_id: str) -> dict:
-    name = model_id[len(ORCA):]
+    name = model_id[len(ORCA) :]
 
     def make():
         vendor = _vendor_of(lib, name)
@@ -370,6 +387,7 @@ def orca_model(lib: Library, model_id: str) -> dict:
         if str(lib.raw("machine", name, vendor)[1].get("instantiation", "true")) != "true":
             raise KeyError(model_id)
         return model_from_machine(lib, model_id, name, flat)
+
     return _cached(lib, f"model\0{model_id}", make)
 
 
@@ -381,7 +399,7 @@ def user_model(model_id: str) -> dict:
     if user_resolver is None:
         raise KeyError(model_id)
     try:
-        pid = int(model_id[len(USER):])
+        pid = int(model_id[len(USER) :])
     except ValueError:
         raise KeyError(model_id) from None
     return user_resolver(pid)

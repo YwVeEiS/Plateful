@@ -20,6 +20,7 @@ def test_chamber_missing():
 
 def _adapter():
     from app.printers.bambu import BambuAdapter
+
     return BambuAdapter({"id": 1, "model": "bambu_x1c", "host": "127.0.0.1"}, lambda *a: None)
 
 

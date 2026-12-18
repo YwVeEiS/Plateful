@@ -54,7 +54,12 @@
   {#each tools as tl (tl.index)}
     <Row title={slotName(tl)} subtitle={slotText(tl)} onclick={() => (slotFor = tl)} chevron>
       {#snippet trailing()}
-        <span class="swatch" class:empty={tl.empty} style:background={tl.empty ? 'transparent' : tl.color || 'var(--fill)'} style:color={onColor(tl.color)}>
+        <span
+          class="swatch"
+          class:empty={tl.empty}
+          style:background={tl.empty ? 'transparent' : tl.color || 'var(--fill)'}
+          style:color={onColor(tl.color)}
+        >
           {tl.label === 'ext' ? 'E' : tl.label}
         </span>
       {/snippet}

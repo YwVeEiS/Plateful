@@ -1,4 +1,5 @@
 """Android app: start Orca through the loader, name resolution without /etc/resolv.conf, sign-in of the start page."""
+
 import socket
 import struct
 import threading
@@ -26,8 +27,15 @@ def test_orca_prefix_in_command(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "ORCA_BIN", "/n/liborca.so")
     src = tmp_path / "m.3mf"
     src.write_bytes(b"x")
-    job = slicer.SliceJob(source=src, source_name="m.3mf", model_id="snapmaker_u1", workdir=tmp_path / "w",
-                          plate_type="smooth", filaments=["Snapmaker PLA Basic @U1"], use_creator=True)
+    job = slicer.SliceJob(
+        source=src,
+        source_name="m.3mf",
+        model_id="snapmaker_u1",
+        workdir=tmp_path / "w",
+        plate_type="smooth",
+        filaments=["Snapmaker PLA Basic @U1"],
+        use_creator=True,
+    )
     job.workdir.mkdir()
     monkeypatch.setattr(slicer.files3d, "prepare_project", lambda a, b, *r: b.write_bytes(a.read_bytes()))
     cmd = slicer.build_command(job)
@@ -57,9 +65,9 @@ def _dns_server(answers: dict[str, str]):
             qid = msg[:2]
             i, labels = 12, []
             while msg[i]:
-                labels.append(msg[i + 1:i + 1 + msg[i]].decode())
+                labels.append(msg[i + 1 : i + 1 + msg[i]].decode())
                 i += msg[i] + 1
-            q = msg[12:i + 5]
+            q = msg[12 : i + 5]
             qtype = struct.unpack_from(">H", msg, i + 1)[0]
             name = ".".join(labels)
             seen.append((name, qtype))
@@ -143,6 +151,7 @@ def test_bambu_print_file_names_the_printer_model(tmp_path):
     import zipfile
 
     from app.engine import slicer
+
     def result(model):
         src = tmp_path / f"{model}.gcode.3mf"
         with zipfile.ZipFile(src, "w") as z:
@@ -150,6 +159,7 @@ def test_bambu_print_file_names_the_printer_model(tmp_path):
             z.writestr("Metadata/slice_info.config", f"<config>{plate * 3}</config>")
             z.writestr("Metadata/project_settings.config", f'{{"printer_model": "{model}"}}')
         return slicer._printer_model_id(src)
+
     fix = result("Bambu Lab X1 Carbon")
     assert fix["Metadata/slice_info.config"].count(b'key="printer_model_id" value="BL-P001"') == 3  # every plate
     assert result("Snapmaker U1") == {}
@@ -160,18 +170,33 @@ def test_bambu_print_file_holds_only_the_wanted_plate(tmp_path):
     import zipfile
 
     from app.engine import gcode, slicer
+
     src = tmp_path / "result.gcode.3mf"
     with zipfile.ZipFile(src, "w") as z:
         for n in (1, 2, 3):
-            for f in (f"plate_{n}.gcode", f"plate_{n}.gcode.md5", f"plate_{n}.png", f"plate_{n}_small.png",
-                      f"top_{n}.png", f"plate_no_light_{n}.png"):
+            for f in (
+                f"plate_{n}.gcode",
+                f"plate_{n}.gcode.md5",
+                f"plate_{n}.png",
+                f"plate_{n}_small.png",
+                f"top_{n}.png",
+                f"plate_no_light_{n}.png",
+            ):
                 z.writestr("Metadata/" + f, f)
-        z.writestr("Metadata/slice_info.config", "<config>" + "".join(
-            f'\n  <plate>\n    <metadata key="index" value="{n}"/>\n  </plate>' for n in (1, 2, 3)) + "\n</config>")
+        z.writestr(
+            "Metadata/slice_info.config",
+            "<config>"
+            + "".join(f'\n  <plate>\n    <metadata key="index" value="{n}"/>\n  </plate>' for n in (1, 2, 3))
+            + "\n</config>",
+        )
         z.writestr("Metadata/project_settings.config", '{"printer_model": "Bambu Lab P1S"}')
         z.writestr("_rels/.rels", '<R>\n <Relationship Target="/Metadata/plate_1.png" Id="a"/>\n</R>')
-        z.writestr("Metadata/_rels/model_settings.config.rels", "<R>\n" + "".join(
-            f' <Relationship Target="/Metadata/plate_{n}.gcode" Id="r{n}"/>\n' for n in (1, 2, 3)) + "</R>")
+        z.writestr(
+            "Metadata/_rels/model_settings.config.rels",
+            "<R>\n"
+            + "".join(f' <Relationship Target="/Metadata/plate_{n}.gcode" Id="r{n}"/>\n' for n in (1, 2, 3))
+            + "</R>",
+        )
     replace, drop = slicer._one_plate(src, 2)
     out = tmp_path / "print.gcode.3mf"
     gcode.rewrite_3mf(src, out, replace, drop)
@@ -190,14 +215,23 @@ def test_bambu_print_file_holds_only_the_wanted_plate(tmp_path):
 def test_bambu_print_file_describes_the_nozzle():
     """Without the nozzle in slice_info.config an X1 pauses at the start (0500803C)."""
     from app.engine import slicer
-    text = ('<config>\n  <header>\n    <header_item key="X-SM-Client-Type" value="slicer"/>\n'
-            '    <header_item key="X-SM-Client-Version" value=""/>\n  </header>\n  <plate>\n'
-            '    <metadata key="index" value="1"/>\n    <metadata key="printer_model_id" value="BL-P001"/>\n'
-            '    <filament id="2" type="PLA" color="#F4F400" used_m="3.72" used_g="11.10" />\n'
-            '    <warning msg="x" level="1" />\n  </plate>\n</config>')
-    out = slicer._bbl_header(slicer._nozzle_info(text, {"nozzle_diameter": ["0.4"], "nozzle_volume_type": ["High Flow"]}))
-    assert '<metadata key="extruder_type" value="0"/>' in out and '<metadata key="nozzle_volume_type" value="1"/>' in out
+
+    text = (
+        '<config>\n  <header>\n    <header_item key="X-SM-Client-Type" value="slicer"/>\n'
+        '    <header_item key="X-SM-Client-Version" value=""/>\n  </header>\n  <plate>\n'
+        '    <metadata key="index" value="1"/>\n    <metadata key="printer_model_id" value="BL-P001"/>\n'
+        '    <filament id="2" type="PLA" color="#F4F400" used_m="3.72" used_g="11.10" />\n'
+        '    <warning msg="x" level="1" />\n  </plate>\n</config>'
+    )
+    out = slicer._bbl_header(
+        slicer._nozzle_info(text, {"nozzle_diameter": ["0.4"], "nozzle_volume_type": ["High Flow"]})
+    )
+    assert (
+        '<metadata key="extruder_type" value="0"/>' in out and '<metadata key="nozzle_volume_type" value="1"/>' in out
+    )
     assert 'used_g="11.10" group_id="0" nozzle_diameter="0.40" volume_type="High Flow"/>' in out
-    assert out.index('<nozzle id="0" extruder_id="1" nozzle_diameter="0.4" volume_type="High Flow"/>') < out.index("<warning")
+    assert out.index('<nozzle id="0" extruder_id="1" nozzle_diameter="0.4" volume_type="High Flow"/>') < out.index(
+        "<warning"
+    )
     assert 'X-BBL-Client-Version" value="02.08.01.55"' in out and "X-SM" not in out
     assert slicer._nozzle_info(out, {}) == out  # already there

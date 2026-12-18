@@ -51,18 +51,24 @@
   let applying = $state(false);
   let tests = $state([]);
 
-  const printer = $derived(c ? store.printers.find((p) => p.id === c.printer_id) ?? null : null);
+  const printer = $derived(c ? (store.printers.find((p) => p.id === c.printer_id) ?? null) : null);
   const tool = $derived(c && printer ? (printer.state?.tools ?? []).find((x) => x.index === c.tool) : null);
   const slice = $derived(sliceId != null ? store.slices[sliceId] : null);
   const result = $derived(slice?.status === 'done' ? slice.result : null);
-  const job = $derived(c?.slice_id ? store.jobs.filter((j) => j.slice_id === c.slice_id).sort((a, b) => b.id - a.id)[0] : null);
+  const job = $derived(
+    c?.slice_id ? store.jobs.filter((j) => j.slice_id === c.slice_id).sort((a, b) => b.id - a.id)[0] : null,
+  );
   const progress = $derived(Math.round((printer?.state?.progress ?? 0) * 100));
   const cam = $derived(printer?.cameras?.[0]?.id);
   const closed = $derived(c && ['applied', 'discarded'].includes(c.status));
   const pick = $derived(c && !closed && (c.status === 'printed' || evaluating));
   const bambu = $derived(c?.flavor === 'bambu');
   const title = $derived(c ? `${t(`calib.kind.${c.kind}`)} · ${c.material}` : t('calib.title'));
-  const slotText = $derived(c ? `${printer?.name ?? ''} · ${tool?.label === 'ext' ? t('printers.external') : `T${tool?.label ?? c.tool + 1}`.replace(/^T(\D)/, '$1')}` : '');
+  const slotText = $derived(
+    c
+      ? `${printer?.name ?? ''} · ${tool?.label === 'ext' ? t('printers.external') : `T${tool?.label ?? c.tool + 1}`.replace(/^T(\D)/, '$1')}`
+      : '',
+  );
 
   async function load() {
     try {
@@ -81,7 +87,9 @@
       }
       if (c.status === 'prepared' && sliceId == null && !slicing) sliceNow();
       if (!tests.length) {
-        get(`/calibrations/tests?printer_id=${c.printer_id}&tool=${c.tool}`).then((r) => (tests = r.tests)).catch(() => {});
+        get(`/calibrations/tests?printer_id=${c.printer_id}&tool=${c.tool}`)
+          .then((r) => (tests = r.tests))
+          .catch(() => {});
       }
     } catch (e) {
       loadError = e;
@@ -106,8 +114,12 @@
     try {
       const p = store.printers.find((x) => x.id === c.printer_id);
       const s = await post('/slices', {
-        file_id: c.file_id, printer_id: c.printer_id, plate: 1, mapping: [c.tool],
-        plate_type: p?.settings?.plate ?? null, basic: { quality: 'standard' },
+        file_id: c.file_id,
+        printer_id: c.printer_id,
+        plate: 1,
+        mapping: [c.tool],
+        plate_type: p?.settings?.plate ?? null,
+        basic: { quality: 'standard' },
       });
       if (!store.slices[s.id] || store.slices[s.id].status === 'queued') store.slices[s.id] = s;
       sliceId = s.id;
@@ -140,8 +152,12 @@
     sending = true;
     error = '';
     try {
-      const j = await post('/jobs', { slice_id: sliceId, action: 'print', plate_confirmed: true,
-        options: bambu ? { flow_cali: false } : {} });
+      const j = await post('/jobs', {
+        slice_id: sliceId,
+        action: 'print',
+        plate_confirmed: true,
+        options: bambu ? { flow_cali: false } : {},
+      });
       upsertJob(j);
       asking = false;
       await load();
@@ -204,7 +220,9 @@
   // unchanged values (pressure advance was already on) are left out
   const changed = (list) => list.filter((v) => v.old !== v.new);
   const preview = $derived(c?.result ? changed(changes(c.base?.values, c.result)) : []);
-  const after = $derived(c?.status === 'applied' ? changed(changes(applied?.old ?? c.base?.values, applied?.new ?? c.result)) : []);
+  const after = $derived(
+    c?.status === 'applied' ? changed(changes(applied?.old ?? c.base?.values, applied?.new ?? c.result)) : [],
+  );
   const next = $derived(c ? nextTest(tests, c.kind) : null);
   const fitValue = $derived(c?.kind === 'fit' ? (applied?.new ?? c.result)?.xy_hole_compensation : null);
   const limits = $derived(c?.kind === 'overhang' ? (applied?.new ?? c.result) : null);
@@ -212,7 +230,9 @@
   const capped = $derived.by(() => {
     if (c?.kind !== 'overhang' || !c.choice) return null;
     const f = (c.layout?.fins ?? []).find((x) => x.n === c.choice);
-    return f && c.layout?.max_angle && f.angle > c.layout.max_angle ? { a: `${f.angle}°`, max: `${c.layout.max_angle}°` } : null;
+    return f && c.layout?.max_angle && f.angle > c.layout.max_angle
+      ? { a: `${f.angle}°`, max: `${c.layout.max_angle}°` }
+      : null;
   });
   // what to describe the result with: the "kept per printer and material" tests have no profile name
   const own = $derived(c && ['fit', 'overhang'].includes(c.kind));
@@ -230,38 +250,62 @@
     {#if c.status === 'applied'}
       {#if c.kind === 'fit'}
         <div class="box ok">
-          <p class="big">{t('calib.fit_saved', { v: clearance(fitValue), material: c.material, printer: printer?.name ?? '' })}</p>
+          <p class="big">
+            {t('calib.fit_saved', { v: clearance(fitValue), material: c.material, printer: printer?.name ?? '' })}
+          </p>
           <p class="sub">{t('calib.fit_use')}</p>
         </div>
       {:else if c.kind === 'overhang'}
         <div class="box ok">
-          <p class="big">{t('calib.overhang_saved', { a: formatValue('overhang_angle', limits?.overhang_angle), b: formatValue('bridge_length', limits?.bridge_length), material: c.material, printer: printer?.name ?? '' })}</p>
+          <p class="big">
+            {t('calib.overhang_saved', {
+              a: formatValue('overhang_angle', limits?.overhang_angle),
+              b: formatValue('bridge_length', limits?.bridge_length),
+              material: c.material,
+              printer: printer?.name ?? '',
+            })}
+          </p>
           <p class="sub">{t('calib.overhang_use')}</p>
         </div>
       {:else}
         <div class="box ok">
-          <p class="big">{t(applied?.created === false ? 'calib.applied_upd' : 'calib.applied_new', { name: applied?.name ?? '' })}</p>
+          <p class="big">
+            {t(applied?.created === false ? 'calib.applied_upd' : 'calib.applied_new', { name: applied?.name ?? '' })}
+          </p>
         </div>
       {/if}
       {#if after.length}
         <List header={t('calib.old_new')}>
           {#each after as v (v.key)}
             <Row title={t(`calib.value.${v.key}`)}>
-              {#snippet trailing()}<span class="val">{formatValue(v.key, v.old)} → <b>{formatValue(v.key, v.new)}</b></span>{/snippet}
+              {#snippet trailing()}<span class="val">
+                  {formatValue(v.key, v.old)} → <b>{formatValue(v.key, v.new)}</b>
+                </span>{/snippet}
             </Row>
           {/each}
         </List>
       {/if}
       <div class="buttons">
         {#if next}
-          <Button size="lg" full onclick={() => go(`/more/calibrate?printer=${c.printer_id}&tool=${c.tool}`)}>{t('calib.next_test')}: {t(`calib.kind.${next}`)}</Button>
+          <Button size="lg" full onclick={() => go(`/more/calibrate?printer=${c.printer_id}&tool=${c.tool}`)}>
+            {t('calib.next_test')}: {t(`calib.kind.${next}`)}
+          </Button>
         {/if}
-        <Button kind={next ? 'plain' : 'primary'} size="lg" full onclick={() => go(`/more/calibrate?printer=${c.printer_id}&tool=${c.tool}`)}>{t('calib.to_list')}</Button>
+        <Button
+          kind={next ? 'plain' : 'primary'}
+          size="lg"
+          full
+          onclick={() => go(`/more/calibrate?printer=${c.printer_id}&tool=${c.tool}`)}
+        >
+          {t('calib.to_list')}
+        </Button>
       </div>
     {:else if c.status === 'discarded'}
       <div class="box"><p>{t('calib.discarded')}</p></div>
       <div class="buttons">
-        <Button size="lg" full onclick={() => go(`/more/calibrate?printer=${c.printer_id}&tool=${c.tool}`)}>{t('calib.to_list')}</Button>
+        <Button size="lg" full onclick={() => go(`/more/calibrate?printer=${c.printer_id}&tool=${c.tool}`)}>
+          {t('calib.to_list')}
+        </Button>
       </div>
     {:else if pick}
       <div class="eval">
@@ -272,22 +316,39 @@
             <CalibPick calib={c} choice={c.choice} onpick={choose} disabled={choosing || applying} />
           {/if}
           <!-- fit and shrinkage are evaluated off the printer: no camera -->
-          {#if cam && !['fit', 'shrink'].includes(c.kind)}<div class="cam"><Camera printerId={printer.id} {cam} every={6} /></div>{/if}
+          {#if cam && !['fit', 'shrink'].includes(c.kind)}<div class="cam">
+              <Camera printerId={printer.id} {cam} every={6} />
+            </div>{/if}
         </div>
         <div class="right">
           <p class="lead">{t(PICK[c.kind]?.[0] ?? 'calib.pick_band')}</p>
           {#if PICK[c.kind]?.[1]}<p class="hint">{t(PICK[c.kind][1])}</p>{/if}
           {#if c.kind === 'fit' && c.result}
-            <div class="box ok"><p class="big">{t('calib.fit_result', { v: clearance(c.result.xy_hole_compensation) })}</p></div>
+            <div class="box ok">
+              <p class="big">{t('calib.fit_result', { v: clearance(c.result.xy_hole_compensation) })}</p>
+            </div>
           {/if}
           {#if c.kind === 'overhang'}
             {#if c.result}
               <div class="box ok">
-                <p class="big">{t('calib.overhang_result', { a: formatValue('overhang_angle', c.result.overhang_angle), b: formatValue('bridge_length', c.result.bridge_length) })}</p>
+                <p class="big">
+                  {t('calib.overhang_result', {
+                    a: formatValue('overhang_angle', c.result.overhang_angle),
+                    b: formatValue('bridge_length', c.result.bridge_length),
+                  })}
+                </p>
                 {#if capped}<p class="sub small">{t('calib.overhang_capped', capped)}</p>{/if}
               </div>
             {:else}
-              <p class="hint">{t(c.choice ? 'calib.pick_bridge' : c.picks?.bridge ? 'calib.pick_overhang' : 'calib.pick_overhang_start')}</p>
+              <p class="hint">
+                {t(
+                  c.choice
+                    ? 'calib.pick_bridge'
+                    : c.picks?.bridge
+                      ? 'calib.pick_overhang'
+                      : 'calib.pick_overhang_start',
+                )}
+              </p>
             {/if}
             <p class="hint small">{t('calib.overhang_warn')}</p>
           {/if}
@@ -295,13 +356,17 @@
             <List header={t('calib.old_new')}>
               {#each preview as v (v.key)}
                 <Row title={t(`calib.value.${v.key}`)}>
-                  {#snippet trailing()}<span class="val">{formatValue(v.key, v.old)} → <b>{formatValue(v.key, v.new)}</b></span>{/snippet}
+                  {#snippet trailing()}<span class="val">
+                      {formatValue(v.key, v.old)} → <b>{formatValue(v.key, v.new)}</b>
+                    </span>{/snippet}
                 </Row>
               {/each}
             </List>
           {/if}
           <div class="buttons">
-            <Button size="lg" full busy={applying} disabled={!c.choice || !c.result || choosing} onclick={apply}>{t(own ? 'calib.fit_save' : 'calib.apply')}</Button>
+            <Button size="lg" full busy={applying} disabled={!c.choice || !c.result || choosing} onclick={apply}>
+              {t(own ? 'calib.fit_save' : 'calib.apply')}
+            </Button>
             <Button kind="plain" full onclick={discard}>{t('calib.discard')}</Button>
           </div>
         </div>
@@ -326,7 +391,13 @@
         {#if cam}<div class="cam wide"><Camera printerId={printer.id} {cam} live /></div>{/if}
       {:else if result}
         <h3 class="sec">{t('calib.preview')}</h3>
-        <div class="layers"><LayerView {sliceId} bed={BED[printer?.model] ?? 256} filaments={[{ color: tool?.color || null, type: tool?.type || null, slot: null }]} /></div>
+        <div class="layers">
+          <LayerView
+            {sliceId}
+            bed={BED[printer?.model] ?? 256}
+            filaments={[{ color: tool?.color || null, type: tool?.type || null, slot: null }]}
+          />
+        </div>
         {#if job?.status === 'failed' || job?.status === 'cancelled'}<p class="hint">{t('calib.print_failed')}</p>{/if}
       {/if}
 

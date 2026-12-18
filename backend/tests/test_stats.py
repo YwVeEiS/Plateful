@@ -1,4 +1,5 @@
 """History, statistics and cost estimate."""
+
 import json
 
 from app import db
@@ -7,15 +8,23 @@ from app import db
 def _seed():
     conn = db.connect()
     try:
-        pid = conn.execute("INSERT INTO printers(name, model, protocol, host) VALUES ('U1', 'm', 'moonraker', 'x')"
-                           ).lastrowid
-        fid = conn.execute("INSERT INTO files(user_id, name, ext, size, sha256) VALUES (1, 'clip.stl', '.stl', 1, 'x')"
-                           ).lastrowid
-        res = {"grams": [10.0, 5.0], "seconds": 3600, "filament_types": ["PLA", "PETG"],
-               "filament_colours": ["#FF0000", "#FFFFFF"]}
-        sid = conn.execute("INSERT INTO slices(file_id, user_id, printer_id, model, status, result, params) "
-                           "VALUES (?, 1, ?, 'm', 'done', ?, ?)",
-                           (fid, pid, json.dumps(res), json.dumps({"mapping": [0, 1]}))).lastrowid
+        pid = conn.execute(
+            "INSERT INTO printers(name, model, protocol, host) VALUES ('U1', 'm', 'moonraker', 'x')"
+        ).lastrowid
+        fid = conn.execute(
+            "INSERT INTO files(user_id, name, ext, size, sha256) VALUES (1, 'clip.stl', '.stl', 1, 'x')"
+        ).lastrowid
+        res = {
+            "grams": [10.0, 5.0],
+            "seconds": 3600,
+            "filament_types": ["PLA", "PETG"],
+            "filament_colours": ["#FF0000", "#FFFFFF"],
+        }
+        sid = conn.execute(
+            "INSERT INTO slices(file_id, user_id, printer_id, model, status, result, params) "
+            "VALUES (?, 1, ?, 'm', 'done', ?, ?)",
+            (fid, pid, json.dumps(res), json.dumps({"mapping": [0, 1]})),
+        ).lastrowid
         jobs = []
         for name, status, start, end in [
             ("Clip", "done", "2026-11-01 10:00:00", "2026-11-01 11:00:00"),
@@ -23,14 +32,24 @@ def _seed():
             ("Haken", "done", "2026-10-05 08:00:00", "2026-10-05 10:00:00"),
             ("Nie gestartet", "cancelled", None, "2026-11-03 10:00:00"),
         ]:
-            jobs.append(conn.execute(
-                "INSERT INTO jobs(slice_id, printer_id, user_id, name, status, started_at, finished_at) "
-                "VALUES (?, ?, 1, ?, ?, ?, ?)", (sid, pid, name, status, start, end)).lastrowid)
+            jobs.append(
+                conn.execute(
+                    "INSERT INTO jobs(slice_id, printer_id, user_id, name, status, started_at, finished_at) "
+                    "VALUES (?, ?, 1, ?, ?, ?, ?)",
+                    (sid, pid, name, status, start, end),
+                ).lastrowid
+            )
         # first job has real usage with a spool price
-        conn.execute("INSERT INTO spool_usage(job_id, printer_id, spool_id, tool, filament, material, color, grams, "
-                     "cost, booked) VALUES (?, ?, 7, 0, 0, 'PLA', '#FF0000', 10, 0.25, 1)", (jobs[0], pid))
-        conn.execute("INSERT INTO spool_usage(job_id, printer_id, spool_id, tool, filament, material, color, grams, "
-                     "cost, booked) VALUES (?, ?, NULL, 0, 0, 'PLA', '#FF0000', 3, 0.06, 1)", (jobs[1], pid))
+        conn.execute(
+            "INSERT INTO spool_usage(job_id, printer_id, spool_id, tool, filament, material, color, grams, "
+            "cost, booked) VALUES (?, ?, 7, 0, 0, 'PLA', '#FF0000', 10, 0.25, 1)",
+            (jobs[0], pid),
+        )
+        conn.execute(
+            "INSERT INTO spool_usage(job_id, printer_id, spool_id, tool, filament, material, color, grams, "
+            "cost, booked) VALUES (?, ?, NULL, 0, 0, 'PLA', '#FF0000', 3, 0.06, 1)",
+            (jobs[1], pid),
+        )
         conn.commit()
     finally:
         conn.close()
@@ -81,6 +100,7 @@ def test_slice_cost_short_spool(client, admin, monkeypatch):
 
     monkeypatch.setattr(spools, "all_spools", all_spools)
     tools = [{"index": 0, "label": "1", "spool_id": 7}, {"index": 1, "label": "2", "spool_id": 8}]
+
     class Fake:
         state = {"tools": tools}
 
@@ -97,7 +117,7 @@ def test_power_defaults():
 
     assert catalog.power_watts("bambu_p1s") == 110 and catalog.power_watts("bambu_x1c") == 120
     assert catalog.power_watts("snapmaker_u1") == 130
-    assert catalog.power_watts("Prusa CORE One") == 90 and catalog.power_watts("Prusa MK4S") == 90   # by name
+    assert catalog.power_watts("Prusa CORE One") == 90 and catalog.power_watts("Prusa MK4S") == 90  # by name
     assert catalog.power_watts("unknown") == catalog.POWER_W_DEFAULT == 120
     assert catalog.power_watts(None) == 120
 
@@ -106,7 +126,7 @@ def test_power_per_job_and_totals(client, admin):
     """Electricity = watts × real print time × price; model 'm' is unknown → 120 W default, price 0.35 €/kWh."""
     pid, sid, jobs = _seed()
     items = client.get("/api/history").json()["items"]
-    failed = items[0]   # 30 min: 0.06 kWh → 0.021 €
+    failed = items[0]  # 30 min: 0.06 kWh → 0.021 €
     assert failed["power_w"] == 120 and failed["energy_kwh"] == 0.06 and failed["energy_cost"] == 0.02
     assert failed["cost_total"] == round(failed["cost"] + 0.021, 2)
     s = client.get("/api/stats", params={"days": 0}).json()
@@ -127,7 +147,7 @@ def test_power_own_watts_and_price(client, admin):
     assert r.status_code == 200, r.text
     client.put("/api/admin/settings", json={"price_per_kwh": 0.5})
     t = client.get("/api/stats", params={"days": 0}).json()["totals"]
-    assert t["energy_kwh"] == 0.7 and t["energy_cost"] == 0.35   # 3.5 h × 200 W, 0.5 €/kWh
+    assert t["energy_kwh"] == 0.7 and t["energy_cost"] == 0.35  # 3.5 h × 200 W, 0.5 €/kWh
     # 0 = back to the model default
     client.patch(f"/api/printers/{pid}", json={"power_w": 0})
     conn = db.connect()
@@ -164,21 +184,43 @@ def _seed_many(n: int = 400):
     rnd = random.Random(7)
     conn = db.connect()
     try:
-        printers = [conn.execute("INSERT INTO printers(name, model, protocol, host, settings) VALUES (?, ?, 'moonraker', 'x', ?)",
-                                 (name, model, json.dumps(st))).lastrowid
-                    for name, model, st in [("U1", "snapmaker-u1", {}), ("P1S", "m", {"power_w": 140}),
-                                            ("X1C", "bambu-x1c", {"power_w": 0})]]
-        files = [conn.execute("INSERT INTO files(user_id, name, ext, size, sha256, deleted_at) VALUES (1, ?, '.3mf', 1, 'x', ?)",
-                              (f"m{i}.3mf", "2026-01-01" if i % 4 == 0 else None)).lastrowid for i in range(12)]
+        printers = [
+            conn.execute(
+                "INSERT INTO printers(name, model, protocol, host, settings) VALUES (?, ?, 'moonraker', 'x', ?)",
+                (name, model, json.dumps(st)),
+            ).lastrowid
+            for name, model, st in [
+                ("U1", "snapmaker-u1", {}),
+                ("P1S", "m", {"power_w": 140}),
+                ("X1C", "bambu-x1c", {"power_w": 0}),
+            ]
+        ]
+        files = [
+            conn.execute(
+                "INSERT INTO files(user_id, name, ext, size, sha256, deleted_at) VALUES (1, ?, '.3mf', 1, 'x', ?)",
+                (f"m{i}.3mf", "2026-01-01" if i % 4 == 0 else None),
+            ).lastrowid
+            for i in range(12)
+        ]
         slices = []
         for _i in range(40):
             k = rnd.randint(1, 3)
-            res = {"seconds": rnd.randint(600, 30000), "grams": [round(rnd.uniform(0, 120), 2) for _ in range(k)],
-                   "filament_types": [rnd.choice(["PLA", "petg", "ASA"]) for _ in range(k)],
-                   "filament_colours": [rnd.choice(["#FF0000", "#ffffffff", "#000000"]) for _ in range(k)]}
-            slices.append((conn.execute("INSERT INTO slices(file_id, user_id, printer_id, model, status, result) "
-                                        "VALUES (?, 1, ?, 'm', 'done', ?)",
-                                        (rnd.choice(files), printers[0], json.dumps(res))).lastrowid, res))
+            res = {
+                "seconds": rnd.randint(600, 30000),
+                "grams": [round(rnd.uniform(0, 120), 2) for _ in range(k)],
+                "filament_types": [rnd.choice(["PLA", "petg", "ASA"]) for _ in range(k)],
+                "filament_colours": [rnd.choice(["#FF0000", "#ffffffff", "#000000"]) for _ in range(k)],
+            }
+            slices.append(
+                (
+                    conn.execute(
+                        "INSERT INTO slices(file_id, user_id, printer_id, model, status, result) "
+                        "VALUES (?, 1, ?, 'm', 'done', ?)",
+                        (rnd.choice(files), printers[0], json.dumps(res)),
+                    ).lastrowid,
+                    res,
+                )
+            )
         (config.DATA_DIR / "history").mkdir(parents=True, exist_ok=True)
         for _i in range(n):
             sid, res = rnd.choice(slices)
@@ -188,19 +230,36 @@ def _seed_many(n: int = 400):
             jid = conn.execute(
                 "INSERT INTO jobs(slice_id, printer_id, user_id, name, status, started_at, finished_at, error) "
                 f"VALUES (?, ?, 1, ?, ?, {start}, datetime({start}, '+{rnd.randint(-5, 40000)} seconds'), ?)",
-                (sid, rnd.choice(printers), f"Teil {rnd.randint(1, 30)}", status,
-                 json.dumps({"code": "x"}) if status == "failed" else None)).lastrowid
+                (
+                    sid,
+                    rnd.choice(printers),
+                    f"Teil {rnd.randint(1, 30)}",
+                    status,
+                    json.dumps({"code": "x"}) if status == "failed" else None,
+                ),
+            ).lastrowid
             if rnd.random() < 0.8:
                 for f, g in enumerate(res["grams"]):
                     gr = round(g * rnd.uniform(0.1, 1), 2)
-                    conn.execute("INSERT INTO spool_usage(job_id, printer_id, spool_id, filament, material, color, grams, "
-                                 "cost) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                                 (jid, printers[0], rnd.choice([None, 3]), f,
-                                  rnd.choice([res["filament_types"][f], None]), rnd.choice([res["filament_colours"][f], None]),
-                                  gr, rnd.choice([round(gr * 0.025, 3), None])))
+                    conn.execute(
+                        "INSERT INTO spool_usage(job_id, printer_id, spool_id, filament, material, color, grams, "
+                        "cost) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                        (
+                            jid,
+                            printers[0],
+                            rnd.choice([None, 3]),
+                            f,
+                            rnd.choice([res["filament_types"][f], None]),
+                            rnd.choice([res["filament_colours"][f], None]),
+                            gr,
+                            rnd.choice([round(gr * 0.025, 3), None]),
+                        ),
+                    )
             if rnd.random() < 0.2:
-                conn.execute("INSERT INTO print_feedback(job_id, user_id, rating) VALUES (?, 1, ?)",
-                             (jid, rnd.choice(["good", "bad"])))
+                conn.execute(
+                    "INSERT INTO print_feedback(job_id, user_id, rating) VALUES (?, 1, ?)",
+                    (jid, rnd.choice(["good", "bad"])),
+                )
             if rnd.random() < 0.3:
                 (config.DATA_DIR / "history" / f"{jid}.png").write_bytes(b"x")
         conn.commit()

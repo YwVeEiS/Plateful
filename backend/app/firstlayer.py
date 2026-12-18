@@ -10,6 +10,7 @@ Klipper reports the layer only if the G-code sets it (Orca does: SET_PRINT_STATS
 The frame is kept for FRAME_DAYS under DATA_DIR/firstlayer/<job>.jpg, next to <job>.json (taken, with or without a
 picture); the notification carries it as a signed, time-limited URL like the failure detection's hits.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -31,11 +32,11 @@ from .printers.manager import manager
 log = logging.getLogger("plateful.firstlayer")
 router = APIRouter(prefix="/api", tags=["firstlayer"])
 
-TRIGGER_LAYER = 2     # layer 1 is done when the printer starts layer 2
-LATEST_LAYER = 4      # missed the change (restart, slow updates): still report up to here, later it's pointless
+TRIGGER_LAYER = 2  # layer 1 is done when the printer starts layer 2
+LATEST_LAYER = 4  # missed the change (restart, slow updates): still report up to here, later it's pointless
 FRAME_DAYS = 3
 SIG_TTL = FRAME_DAYS * 86400
-_taken: set[int] = set()   # jobs reported since the start (the .json file covers restarts)
+_taken: set[int] = set()  # jobs reported since the start (the .json file covers restarts)
 
 
 def frames_dir():
@@ -71,8 +72,13 @@ def wanted(job: dict) -> bool:
 def running_job(conn, printer_id: int, state: dict) -> dict | None:
     """Our job the printer is running (with the account settings of the one who started it)."""
     hay = f"{state.get('job_file') or ''} {state.get('job_name') or ''}"
-    for j in rows(conn.execute("SELECT j.*, u.settings AS user_settings FROM jobs j LEFT JOIN users u ON u.id = j.user_id "
-                               "WHERE j.printer_id = ? AND j.status = 'printing' ORDER BY j.id DESC", (printer_id,))):
+    for j in rows(
+        conn.execute(
+            "SELECT j.*, u.settings AS user_settings FROM jobs j LEFT JOIN users u ON u.id = j.user_id "
+            "WHERE j.printer_id = ? AND j.status = 'printing' ORDER BY j.id DESC",
+            (printer_id,),
+        )
+    ):
         stem = _stem(j.get("remote_file") or "")
         if stem and stem in hay:
             return j
@@ -153,9 +159,15 @@ async def report(printer_id: int, job: dict) -> dict:
         log.warning("First layer: keeping frame of job %s: %s", jid, e)
         meta = {"job_id": jid, "printer_id": printer_id, "at": int(time.time()), "image": False}
     await hub.broadcast({"type": "first_layer", "printer_id": printer_id, "job_id": jid})
-    await push.notify_printer("first_layer", printer_id, "Erste Schicht fertig", notice_text(meta["image"]),
-                              url=f"#/printer/{printer_id}?firstlayer={jid}", user_id=job["user_id"],
-                              image=image_url(jid) if meta["image"] else None)
+    await push.notify_printer(
+        "first_layer",
+        printer_id,
+        "Erste Schicht fertig",
+        notice_text(meta["image"]),
+        url=f"#/printer/{printer_id}?firstlayer={jid}",
+        user_id=job["user_id"],
+        image=image_url(jid) if meta["image"] else None,
+    )
     return meta
 
 
@@ -177,11 +189,15 @@ manager.listeners.append(on_printer_change)
 
 # --- API ------------------------------------------------------------------------------
 
+
 def public(meta: dict | None) -> dict | None:
     if not meta:
         return None
-    return {"job_id": meta["job_id"], "at": meta["at"],
-            "image_url": image_url(meta["job_id"]) if meta.get("image") else None}
+    return {
+        "job_id": meta["job_id"],
+        "at": meta["at"],
+        "image_url": image_url(meta["job_id"]) if meta.get("image") else None,
+    }
 
 
 BUSY = ("printing", "paused")
@@ -201,8 +217,12 @@ def get_first_layer(printer_id: int, user: dict = Depends(current_user)):
     finally:
         conn.close()
     shot = public(taken(job["id"])) if job else None
-    return {"job_id": job["id"] if job else None, "on": bool(job) and wanted(job), "shot": shot,
-            "open": bool(job) and not shot and (state.get("layer") or 0) < TRIGGER_LAYER}
+    return {
+        "job_id": job["id"] if job else None,
+        "on": bool(job) and wanted(job),
+        "shot": shot,
+        "open": bool(job) and not shot and (state.get("layer") or 0) < TRIGGER_LAYER,
+    }
 
 
 class SwitchIn(BaseModel):

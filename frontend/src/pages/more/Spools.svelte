@@ -39,7 +39,10 @@
 
   function sub(s) {
     const parts = [s.material];
-    if (s.loaded?.length) parts.push(s.loaded.map((l) => `${l.printer} ${l.label === 'ext' ? t('printers.external') : l.label}`).join(', '));
+    if (s.loaded?.length)
+      parts.push(
+        s.loaded.map((l) => `${l.printer} ${l.label === 'ext' ? t('printers.external') : l.label}`).join(', '),
+      );
     else if (s.location) parts.push(s.location);
     return parts.filter(Boolean).join(' · ');
   }
@@ -128,7 +131,9 @@
       <span class="rest">
         <span class="g">{s.remaining_weight != null ? grams(s.remaining_weight) : '–'}</span>
         {#if s.percent != null}
-          <span class="bar"><span style:width={`${Math.max(2, Math.min(100, s.percent))}%`} class:low={s.percent < 15}></span></span>
+          <span class="bar">
+            <span style:width={`${Math.max(2, Math.min(100, s.percent))}%`} class:low={s.percent < 15}></span>
+          </span>
         {/if}
       </span>
     </span>
@@ -138,7 +143,9 @@
 <Page title={t('spools.title')} backTo="/more" backLabel={t('more.title')} narrow>
   {#snippet actions()}
     {#if spoolStore.configured && spoolStore.reachable}
-      <button type="button" class="icon-btn" onclick={() => (adding = true)} aria-label={t('spools.add')}><Icon name="plus" size={22} stroke={2.2} /></button>
+      <button type="button" class="icon-btn" onclick={() => (adding = true)} aria-label={t('spools.add')}>
+        <Icon name="plus" size={22} stroke={2.2} />
+      </button>
     {/if}
   {/snippet}
 
@@ -176,7 +183,11 @@
     {/if}
     {#if old.length}
       <List>
-        <Row title={showOld ? t('spools.hide_old') : t('spools.show_old', { n: old.length })} onclick={() => (showOld = !showOld)} chevron={false} />
+        <Row
+          title={showOld ? t('spools.hide_old') : t('spools.show_old', { n: old.length })}
+          onclick={() => (showOld = !showOld)}
+          chevron={false}
+        />
         {#if showOld}
           {#each old as s (s.id)}{@render spoolRow(s)}{/each}
         {/if}
@@ -192,19 +203,37 @@
       <span class="sw big" style:background={open.color || 'var(--fill)'}></span>
       <span>
         <strong>{open.material}</strong>{open.initial_weight ? ` · ${grams(open.initial_weight)}` : ''}
-        <small>{open.used_weight ? t('spools.used', { g: grams(open.used_weight) }) : t('spools.unused')}{open.last_used ? ` · ${t('spools.last_used', { date: formatDate(open.last_used) })}` : ''}</small>
+        <small>
+          {open.used_weight ? t('spools.used', { g: grams(open.used_weight) }) : t('spools.unused')}{open.last_used
+            ? ` · ${t('spools.last_used', { date: formatDate(open.last_used) })}`
+            : ''}
+        </small>
       </span>
     </div>
     <form class="form" onsubmit={saveAll}>
       <span class="label">{t('spools.how_much')}</span>
       <div class="fracs" role="group" aria-label={t('spools.how_much')}>
         {#each fractions as f (f.value)}
-          <Button kind="gray" size="sm" onclick={() => (rest = String(Math.round((open.initial_weight || 1000) * Number(f.value))))}>{f.label}</Button>
+          <Button
+            kind="gray"
+            size="sm"
+            onclick={() => (rest = String(Math.round((open.initial_weight || 1000) * Number(f.value))))}
+          >
+            {f.label}
+          </Button>
         {/each}
       </div>
       <Field label={t('spools.remaining_g')} type="number" inputmode="numeric" min="0" bind:value={rest} />
-      <Field label={t('spools.price', { currency: spoolStore.currency })} inputmode="decimal" bind:value={price}
-             hint={open.price == null ? t('spools.price_hint', { price: money(spoolStore.price_per_kg) }) : open.price_own ? '' : t('spools.price_from_filament')} />
+      <Field
+        label={t('spools.price', { currency: spoolStore.currency })}
+        inputmode="decimal"
+        bind:value={price}
+        hint={open.price == null
+          ? t('spools.price_hint', { price: money(spoolStore.price_per_kg) })
+          : open.price_own
+            ? ''
+            : t('spools.price_from_filament')}
+      />
       <Field label={t('spools.location')} bind:value={location} maxlength="64" />
       <Button type="submit" busy={busy === 'save'}>{t('common.save')}</Button>
     </form>
@@ -212,11 +241,24 @@
   {#snippet actions()}
     {#if open}
       <div class="sheet-acts">
-        <Button kind="gray" full busy={busy === 'archive'} onclick={() => save({ archived: !open.archived }, 'archive')}>
+        <Button
+          kind="gray"
+          full
+          busy={busy === 'archive'}
+          onclick={() => save({ archived: !open.archived }, 'archive')}
+        >
           {open.archived ? t('spools.unarchive') : t('spools.archive')}
         </Button>
         {#if spoolStore.spoolman_url}
-          <Button kind="plain" full href={`${spoolStore.spoolman_url}/spool/show/${open.id}`} target="_blank" rel="noopener">{t('spools.open_spoolman')}</Button>
+          <Button
+            kind="plain"
+            full
+            href={`${spoolStore.spoolman_url}/spool/show/${open.id}`}
+            target="_blank"
+            rel="noopener"
+          >
+            {t('spools.open_spoolman')}
+          </Button>
         {/if}
       </div>
     {/if}
@@ -246,7 +288,8 @@
 </Sheet>
 
 <style>
-  .muted, .hint {
+  .muted,
+  .hint {
     color: var(--text-2);
   }
   .hint {

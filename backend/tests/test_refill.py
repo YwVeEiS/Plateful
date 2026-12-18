@@ -3,6 +3,7 @@
 The U1 states follow a real runout (slot 4 → slot 3): Klipper pauses with a runout exception, then resumes
 with action code PRINT_REPLENISHING while print_stats still says "paused". Plateful shows an info then,
 no pause with "Resume", and sends an info notification instead of "paused"."""
+
 import asyncio
 
 from app import push
@@ -18,24 +19,52 @@ def _u1():
     return a
 
 
-def _ptc(replenished=(0, 1, 2, 3), auto=True, colors=("F7E6DEFF", "D1D3D5FF", "212721FF", "212721FF"),
-         vendors=("Bambu Lab", "Bambu Lab", "Anycubic", "Anycubic"), ignore_color=False):
-    return {"filament_type": ["PLA"] * 4, "filament_vendor": list(vendors), "filament_sub_type": ["Basic", "Basic", "", ""],
-            "filament_color_rgba": list(colors), "extruders_replenished": list(replenished),
-            "auto_replenish_filament": auto, "replenish_ignore_color": ignore_color}
+def _ptc(
+    replenished=(0, 1, 2, 3),
+    auto=True,
+    colors=("F7E6DEFF", "D1D3D5FF", "212721FF", "212721FF"),
+    vendors=("Bambu Lab", "Bambu Lab", "Anycubic", "Anycubic"),
+    ignore_color=False,
+):
+    return {
+        "filament_type": ["PLA"] * 4,
+        "filament_vendor": list(vendors),
+        "filament_sub_type": ["Basic", "Basic", "", ""],
+        "filament_color_rgba": list(colors),
+        "extruders_replenished": list(replenished),
+        "auto_replenish_filament": auto,
+        "replenish_ignore_color": ignore_color,
+    }
 
 
 def _feed(empty=3):
-    return {i: {"module_exist": True, "disable_auto": False, "filament_detected": i != empty,
-                "channel_state": "load_finish" if i != empty else "runout"} for i in range(4)}
+    return {
+        i: {
+            "module_exist": True,
+            "disable_auto": False,
+            "filament_detected": i != empty,
+            "channel_state": "load_finish" if i != empty else "runout",
+        }
+        for i in range(4)
+    }
 
 
 def _status(state="paused", action=0, runout=3, ptc=None, extruder="extruder3"):
-    exc = {"id": 523, "index": runout, "code": 0, "message": "e3_filament runout", "level": 2} if runout is not None else {}
+    exc = (
+        {"id": 523, "index": runout, "code": 0, "message": "e3_filament runout", "level": 2}
+        if runout is not None
+        else {}
+    )
     feed = _feed()
     return {
-        "print_stats": {"state": state, "filename": "plateful/Bridge.gcode", "print_duration": 1200,
-                        "info": {"current_layer": 12, "total_layer": 79}, "exception": exc, "message": ""},
+        "print_stats": {
+            "state": state,
+            "filename": "plateful/Bridge.gcode",
+            "print_duration": 1200,
+            "info": {"current_layer": 12, "total_layer": 79},
+            "exception": exc,
+            "message": "",
+        },
         "virtual_sdcard": {"progress": 0.25},
         "webhooks": {"state": "ready"},
         "toolhead": {"extruder": extruder, "homed_axes": "xyz"},
@@ -66,8 +95,10 @@ def test_replenishing_is_an_info_with_the_new_slot():
 
 
 def test_after_the_refill_the_print_remembers_it():
-    st = _norm(_u1(), _status(state="printing", action=0, runout=None, ptc=_ptc(replenished=(0, 1, 2, 2)),
-                              extruder="extruder2"))
+    st = _norm(
+        _u1(),
+        _status(state="printing", action=0, runout=None, ptc=_ptc(replenished=(0, 1, 2, 2)), extruder="extruder2"),
+    )
     assert st["status"] == "printing" and st["stage"] is None and "refill" not in st
     assert st["refills"] == [{"from": "4", "to": "3"}]
 
@@ -122,13 +153,19 @@ def test_refill_info_without_exception_uses_the_replenished_table():
 
 def _bambu():
     from app.printers.bambu import BambuAdapter
+
     return BambuAdapter({"id": 2, "model": "bambu_p1s", "host": "127.0.0.1"}, lambda *a: None)
 
 
 def _bambu_state(gs="RUNNING", stg=0, tray=0):
     trays = [{"id": str(i), "tray_type": "PLA", "tray_color": "000000FF"} for i in range(4)]
-    return {"gcode_state": gs, "stg_cur": stg, "layer_num": 30, "total_layer_num": 100,
-            "ams": {"ams": [{"id": "0", "tray": trays}], "tray_now": str(tray), "tray_exist_bits": "f"}}
+    return {
+        "gcode_state": gs,
+        "stg_cur": stg,
+        "layer_num": 30,
+        "total_layer_num": 100,
+        "ams": {"ams": [{"id": "0", "tray": trays}], "tray_now": str(tray), "tray_exist_bits": "f"},
+    }
 
 
 def test_bambu_backup_spool_is_an_info():
@@ -160,8 +197,10 @@ def test_refill_sends_an_info_not_a_pause(client, admin, monkeypatch):
         manager.rows.pop(7)
     notes = client.get("/api/push/notices", params={"after": 0}).json()["notices"]
     assert [(n["kind"], n["title"]) for n in notes] == [("refill", "U1: Filament wird nachgeladen")]
-    assert notes[0]["body"] == ("Die Spule in Slot 4 ist leer. Der Drucker nimmt jetzt das gleiche Filament aus Slot 3 "
-                                "und druckt von selbst weiter. Du musst nichts tun.")
+    assert notes[0]["body"] == (
+        "Die Spule in Slot 4 ist leer. Der Drucker nimmt jetzt das gleiche Filament aus Slot 3 "
+        "und druckt von selbst weiter. Du musst nichts tun."
+    )
 
 
 def test_refill_preference_exists():

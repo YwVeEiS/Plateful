@@ -25,11 +25,13 @@ export const MISSING_GLYPH = '\uFFFD'; // �, in the font
 // characters the font cannot draw become a visible placeholder instead of silently a '?' (FontLoader's fallback)
 export function fitText(text, glyphs) {
   const missing = new Set();
-  const out = [...String(text).normalize('NFC')].map((c) => {
-    if (c === '\n' || glyphs[c]) return c;
-    missing.add(c);
-    return MISSING_GLYPH;
-  }).join('');
+  const out = [...String(text).normalize('NFC')]
+    .map((c) => {
+      if (c === '\n' || glyphs[c]) return c;
+      missing.add(c);
+      return MISSING_GLYPH;
+    })
+    .join('');
   return { text: out, missing: [...missing] };
 }
 
@@ -51,8 +53,15 @@ export async function shapeGeometry(THREE, p) {
     const font = await loadFont();
     const { TextGeometry } = await import('three/examples/jsm/geometries/TextGeometry.js');
     const { text, missing } = fitText(p.text || ' ', font.data.glyphs);
-    if (missing.length) console.warn(`text part: no glyph for ${missing.map((c) => `"${c}"`).join(', ')}, drawn as ${MISSING_GLYPH}`);
-    const g = new TextGeometry(text, { font, size: Math.max(1, p.size[1]), depth: Math.max(0.2, z), curveSegments: 6, bevelEnabled: false });
+    if (missing.length)
+      console.warn(`text part: no glyph for ${missing.map((c) => `"${c}"`).join(', ')}, drawn as ${MISSING_GLYPH}`);
+    const g = new TextGeometry(text, {
+      font,
+      size: Math.max(1, p.size[1]),
+      depth: Math.max(0.2, z),
+      curveSegments: 6,
+      bevelEnabled: false,
+    });
     g.computeBoundingBox();
     const b = g.boundingBox;
     g.translate(-(b.min.x + b.max.x) / 2, -(b.min.y + b.max.y) / 2, 0);
@@ -80,8 +89,12 @@ export async function partGeometry(THREE, p) {
 const COLORS = { modifier: '#ffcc00', negative: '#ff3b30', part: '#0a84ff' };
 export function partMaterial(THREE, kind) {
   return new THREE.MeshStandardMaterial({
-    color: COLORS[kind] || '#888', transparent: true, opacity: kind === 'part' ? 0.85 : 0.4,
-    depthWrite: kind === 'part', roughness: 0.6, side: THREE.DoubleSide,
+    color: COLORS[kind] || '#888',
+    transparent: true,
+    opacity: kind === 'part' ? 0.85 : 0.4,
+    depthWrite: kind === 'part',
+    roughness: 0.6,
+    side: THREE.DoubleSide,
   });
 }
 
@@ -119,8 +132,12 @@ export async function payload(THREE, map, placeOf = () => null) {
       const flat = g.index ? g.toNonIndexed() : g;
       const place = placeOf(src);
       if (place) clampBottom(THREE, flat, p.kind === 'part' ? { ...place, top: undefined } : place);
-      parts.push({ kind: p.kind, name: p.name || '', mesh: await pack(new Float32Array(flat.attributes.position.array)),
-        settings: settingsFor(p) });
+      parts.push({
+        kind: p.kind,
+        name: p.name || '',
+        mesh: await pack(new Float32Array(flat.attributes.position.array)),
+        settings: settingsFor(p),
+      });
       g.dispose();
       if (flat !== g) flat.dispose();
     }

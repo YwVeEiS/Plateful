@@ -1,4 +1,5 @@
 """Failure detection: scoring, warning, pausing, frame provision, settings."""
+
 import pytest
 
 from app import db, detect, push
@@ -19,14 +20,16 @@ class FakeAdapter:
         self.state["status"] = "paused"
 
 
-NOTES = []   # image and buttons of the notifications sent
+NOTES = []  # image and buttons of the notifications sent
 
 
 @pytest.fixture()
 def printer(client, admin, monkeypatch):
     conn = db.connect()
     try:
-        pid = conn.execute("INSERT INTO printers(name, model, protocol, host) VALUES ('U1', 'm', 'moonraker', 'x')").lastrowid
+        pid = conn.execute(
+            "INSERT INTO printers(name, model, protocol, host) VALUES ('U1', 'm', 'moonraker', 'x')"
+        ).lastrowid
         conn.commit()
     finally:
         conn.close()
@@ -62,8 +65,10 @@ def _run(pid, values, t0=1000.0):
     async def go():
         w = None
         for k, v in enumerate(values):
+
             async def ask(cfg, jpg, v=v):
                 return [["failure", v, [1, 2, 3, 4]]] if v else []
+
             w = await detect.check(pid, CFG, ask, now=t0 + detect.WARMUP + k * detect.INTERVAL + (0 if k else 0))
         return w
 
@@ -75,6 +80,7 @@ def _run(pid, values, t0=1000.0):
 def test_off_by_default(printer):
     pid, a, sent = printer
     import asyncio
+
     assert asyncio.run(detect.check(pid, CFG, None, now=1)) is None
 
 
@@ -109,7 +115,9 @@ def test_frame_once(client):
 
 
 def test_score_ignores_garbage():
-    total, boxes = detect.score([["failure", 0.5, [1, 2, 3, 4]], ["x"], ["failure", "a", []], ["failure", 7, [1, 1, 1, 1]]])
+    total, boxes = detect.score(
+        [["failure", 0.5, [1, 2, 3, 4]], ["x"], ["failure", "a", []], ["failure", 7, [1, 1, 1, 1]]]
+    )
     assert total == 0.5 and len(boxes) == 1
 
 
@@ -129,6 +137,7 @@ def test_printer_setting(client, printer):
 
 
 # --- Feature 9: hits with picture, signed links, feedback --------------------------------------
+
 
 def _hits():
     conn = db.connect()
@@ -167,7 +176,7 @@ def test_signed_picture(client, printer):
     manager.rows[pid]["settings"]["detect"] = {"on": True, "action": "pause", "sensitivity": "normal"}
     _run(pid, [0.9, 0.95, 0.9, 0.95])
     url = NOTES[0]["image"]
-    anon = client.__class__(client.app, headers={"X-Plateful": "1"})   # without the session cookie
+    anon = client.__class__(client.app, headers={"X-Plateful": "1"})  # without the session cookie
     r = anon.get(url)
     assert r.status_code == 200 and r.content == b"\xff\xd8jpg"
     assert anon.get(url.replace("sig=", "sig=0")).status_code == 403
@@ -188,7 +197,7 @@ def test_signature_expires(client):
     assert detect.check_sig("5", exp, sig, now=exp - 1)
     assert not detect.check_sig("5", exp, sig, now=exp + 1)
     assert not detect.check_sig("6", exp, sig, now=exp - 1)
-    assert client.get(url).status_code == 403   # long expired
+    assert client.get(url).status_code == 403  # long expired
 
 
 def test_cleanup(client, printer, tmp_path):
@@ -196,8 +205,11 @@ def test_cleanup(client, printer, tmp_path):
     conn = db.connect()
     try:
         for age, size in ((40, 10), (1, 300), (0, 300)):
-            hid = conn.execute("INSERT INTO detections(printer_id, score, action, created_at) "
-                               "VALUES (?, 0.9, 'warn', datetime('now', ?))", (pid, f"-{age} days")).lastrowid
+            hid = conn.execute(
+                "INSERT INTO detections(printer_id, score, action, created_at) "
+                "VALUES (?, 0.9, 'warn', datetime('now', ?))",
+                (pid, f"-{age} days"),
+            ).lastrowid
             d = tmp_path / "detect" / str(pid)
             d.mkdir(parents=True, exist_ok=True)
             (d / f"{hid}.jpg").write_bytes(b"x" * size)
@@ -205,7 +217,7 @@ def test_cleanup(client, printer, tmp_path):
         conn.commit()
     finally:
         conn.close()
-    assert detect.cleanup(max_bytes=400) == 2      # the 40-day-old one, then the oldest frame above 400 bytes
+    assert detect.cleanup(max_bytes=400) == 2  # the 40-day-old one, then the oldest frame above 400 bytes
     hits = _hits()
     assert len(hits) == 2 and hits[0]["image"] is None and hits[1]["image"]
     assert sorted(p.name for p in (tmp_path / "detect" / str(pid)).iterdir()) == [hits[1]["image"].split("/")[1]]
@@ -240,7 +252,9 @@ def test_feedback_real_cancels_and_lists(client, printer):
     hid = _hits()[0]["id"]
     assert client.post(f"/api/detections/{hid}/feedback", json={"feedback": "maybe"}).status_code == 400
     assert client.post("/api/detections/999/feedback", json={"feedback": "real"}).status_code == 404
-    assert client.post(f"/api/detections/{hid}/feedback", json={"feedback": "real", "then": "cancel"}).status_code == 200
+    assert (
+        client.post(f"/api/detections/{hid}/feedback", json={"feedback": "real", "then": "cancel"}).status_code == 200
+    )
     assert a.commands[-1] == "cancel"
     items = client.get(f"/api/printers/{pid}/detections").json()["detections"]
     assert items[0]["id"] == hid and items[0]["feedback"] == "real" and items[0]["boxes"][0]["box"] == [1, 2, 3, 4]
@@ -264,6 +278,7 @@ def test_add_printer_defaults(client, admin, monkeypatch):
         conn = db.connect()
         try:
             import json
+
             return json.loads(conn.execute("SELECT settings FROM printers WHERE id = ?", (pid,)).fetchone()[0])
         finally:
             conn.close()
@@ -288,15 +303,29 @@ def test_push_payload_and_notice_with_picture(client, admin, monkeypatch):
     monkeypatch.setattr(push, "_send_one", lambda sub, payload: payloads.append(json.loads(payload)) or 201)
     conn = db.connect()
     try:
-        conn.execute("INSERT INTO push_subs(user_id, endpoint, p256dh, auth, prefs) VALUES (?, 'https://x/1', 'p', 'a', '{}')",
-                     (admin["id"],))
+        conn.execute(
+            "INSERT INTO push_subs(user_id, endpoint, p256dh, auth, prefs) VALUES (?, 'https://x/1', 'p', 'a', '{}')",
+            (admin["id"],),
+        )
         conn.commit()
     finally:
         conn.close()
     acts = detect.actions(7, paused=True)
     last = client.get("/api/push/notices?after=-1").json()["last"]
-    assert asyncio.run(push.notify("problem", "P1S: pausiert", "…", "#/printer/1", "detect-1",
-                                   image="/api/detect/hits/7.jpg?exp=1&sig=x", actions=acts)) == 1
+    assert (
+        asyncio.run(
+            push.notify(
+                "problem",
+                "P1S: pausiert",
+                "…",
+                "#/printer/1",
+                "detect-1",
+                image="/api/detect/hits/7.jpg?exp=1&sig=x",
+                actions=acts,
+            )
+        )
+        == 1
+    )
     assert payloads[0]["image"] == "/api/detect/hits/7.jpg?exp=1&sig=x" and payloads[0]["actions"] == acts
     n = client.get(f"/api/push/notices?after={last}").json()["notices"][-1]
     assert n["image"].startswith("/api/detect/hits/7.jpg") and n["actions"][0]["action"] == "resume"
@@ -308,7 +337,7 @@ def test_push_payload_and_notice_with_picture(client, admin, monkeypatch):
 
 
 def test_push_test_with_picture(client, admin, monkeypatch):
-    monkeypatch.setattr(push, "public_key", lambda: None)   # no Web Push, only the notice (Android)
+    monkeypatch.setattr(push, "public_key", lambda: None)  # no Web Push, only the notice (Android)
     last = client.get("/api/push/notices?after=-1").json()["last"]
     assert client.post("/api/push/test", json={"image": True}).status_code == 200
     n = client.get(f"/api/push/notices?after={last}").json()["notices"][-1]

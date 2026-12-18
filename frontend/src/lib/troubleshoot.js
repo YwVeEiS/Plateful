@@ -25,7 +25,10 @@ export function image(id) {
 
 /** Picked problems → the body for POST /jobs/{id}/feedback. answers: {problem: detail}. */
 export function problemsBody(picked, answers = {}) {
-  return PROBLEMS.filter((p) => picked.includes(p.id)).map((p) => ({ id: p.id, detail: (p.question && answers[p.id]) || null }));
+  return PROBLEMS.filter((p) => picked.includes(p.id)).map((p) => ({
+    id: p.id,
+    detail: (p.question && answers[p.id]) || null,
+  }));
 }
 
 /** Problems that still need their question answered, in catalogue order. */
@@ -66,7 +69,12 @@ export function grouped(feedback) {
   if (!feedback) return [];
   return (feedback.problems || []).map((p) => {
     const own = (feedback.suggestions || []).filter((s) => s.problem === p.id);
-    return { problem: p.id, detail: p.detail, main: own.find((s) => s.scope !== 'tip') || null, tips: own.filter((s) => s.scope === 'tip') };
+    return {
+      problem: p.id,
+      detail: p.detail,
+      main: own.find((s) => s.scope !== 'tip') || null,
+      tips: own.filter((s) => s.scope === 'tip'),
+    };
   });
 }
 

@@ -36,28 +36,33 @@
 
 {#snippet grid(list, learn)}
   {#if list.length}
-  <ul class="grid">
-    {#each list as m (m.id)}
-      <li>
-        <button type="button" class="card" onclick={() => take(m)} disabled={!!busy} aria-busy={busy === m.id}>
-          <span class="thumb">
-            {#if noThumb[m.id]}
-              <Icon name="cube" size={36} stroke={1.4} />
-            {:else}
-              <img src={`/api/samples/${encodeURIComponent(m.id)}/thumb.png`} alt="" loading="lazy" onerror={() => (noThumb[m.id] = true)} />
-            {/if}
-            {#if busy === m.id}<span class="spinner" aria-hidden="true"></span>{/if}
-          </span>
-          <span class="text">
-            <span class="name">{m.title}</span>
-            <span class="desc">{t(`samples.desc.${m.id}`)}</span>
-            {#if learn}<span class="watch"><b>{t('learnmodels.watch_label')}</b> {t(watchKey(m.id))}</span>{/if}
-            <span class="src">{m.source} · {m.license || t('samples.unknown_license')}</span>
-          </span>
-        </button>
-      </li>
-    {/each}
-  </ul>
+    <ul class="grid">
+      {#each list as m (m.id)}
+        <li>
+          <button type="button" class="card" onclick={() => take(m)} disabled={!!busy} aria-busy={busy === m.id}>
+            <span class="thumb">
+              {#if noThumb[m.id]}
+                <Icon name="cube" size={36} stroke={1.4} />
+              {:else}
+                <img
+                  src={`/api/samples/${encodeURIComponent(m.id)}/thumb.png`}
+                  alt=""
+                  loading="lazy"
+                  onerror={() => (noThumb[m.id] = true)}
+                />
+              {/if}
+              {#if busy === m.id}<span class="spinner" aria-hidden="true"></span>{/if}
+            </span>
+            <span class="text">
+              <span class="name">{m.title}</span>
+              <span class="desc">{t(`samples.desc.${m.id}`)}</span>
+              {#if learn}<span class="watch"><b>{t('learnmodels.watch_label')}</b> {t(watchKey(m.id))}</span>{/if}
+              <span class="src">{m.source} · {m.license || t('samples.unknown_license')}</span>
+            </span>
+          </button>
+        </li>
+      {/each}
+    </ul>
   {/if}
 {/snippet}
 
