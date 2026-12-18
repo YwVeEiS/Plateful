@@ -260,11 +260,12 @@ async def _ensure_filament(
     return await sm.create("filament", data)
 
 
-async def create_for_tool(sm: Spoolman, tool: dict, uid: str, protocol: str) -> dict:
-    """Create a spool for a recognised tool (chip id in card_uids)."""
+async def create_for_tool(sm: Spoolman, tool: dict, uid: str, rfid_vendor: str | None = None) -> dict:
+    """Create a spool for a recognised tool (chip id in card_uids). rfid_vendor: capability of the printer,
+    the vendor of chip spools when the chip doesn't name one."""
     material = (tool.get("type") or "PLA").upper()
     sub = (tool.get("sub_type") or "").strip()
-    vendor = tool.get("vendor") or ("Bambu Lab" if protocol == "bambu" else "Unbekannt")
+    vendor = tool.get("vendor") or rfid_vendor or "Unbekannt"
     vendor = VENDORS.get(vendor, vendor)
     name = sub if sub and material.lower() in sub.lower() else f"{material} {sub}".strip()
     weight = float(tool.get("weight") or DEFAULT_WEIGHT)
@@ -303,7 +304,7 @@ async def sync_printer(printer_id: int, tools: list[dict]) -> None:
     if not base or not row_:
         manager.spool_links.pop(printer_id, None)
         return
-    protocol = row_.get("protocol")
+    caps = manager.capabilities(printer_id)
     sm = Spoolman(base)
     async with _lock:
         spools = await all_spools()
@@ -317,9 +318,9 @@ async def sync_printer(printer_id: int, tools: list[dict]) -> None:
             if uid:
                 s = by_uid(spools, uid)
                 if not s:
-                    s = await create_for_tool(sm, t, uid, protocol)
+                    s = await create_for_tool(sm, t, uid, caps["rfid_vendor"])
                     spools = await all_spools(force=True)
-                if protocol == "moonraker" and t.get("spool_id") != s["id"]:
+                if caps["spool_link"] and t.get("spool_id") != s["id"]:
                     try:
                         await manager.adapters[printer_id].link_spool(idx, s["id"])
                     except Exception as e:  # noqa: BLE001
@@ -383,8 +384,7 @@ async def record_job(job_id: int, fraction: float) -> None:
     grams = result.get("grams") or []
     colors = result.get("colors") or (json.loads(j["params"] or "{}").get("colors") or [])
     pid = j["printer_id"]
-    row_ = manager.rows.get(pid) or {}
-    protocol = row_.get("protocol")
+    plateful_books = manager.capabilities(pid)["plateful_books_usage"]  # else the printer (or nobody) books
     adapter = manager.adapters.get(pid)
     tools = {t["index"]: t for t in ((adapter.state if adapter else {}) or {}).get("tools") or []}
     links = manager.spool_links.get(pid) or {}
@@ -421,7 +421,7 @@ async def record_job(job_id: int, fraction: float) -> None:
             }
         )
     booked_ids = set()
-    if protocol == "bambu" and base:
+    if plateful_books and base:
         sm = Spoolman(base)
         for e in entries:
             if e["spool_id"]:
@@ -447,7 +447,7 @@ async def record_job(job_id: int, fraction: float) -> None:
                     e["color"],
                     e["grams"],
                     e["cost"],
-                    1 if id(e) in booked_ids or protocol != "bambu" else 0,
+                    1 if id(e) in booked_ids or not plateful_books else 0,
                 ),
             )
         conn.commit()
@@ -577,7 +577,7 @@ async def assign_spool(body: AssignIn, user: dict = Depends(current_user), conn:
     tool = next((t for t in (a.state or {}).get("tools") or [] if t["index"] == body.tool), None)
     if not tool:
         raise HTTPException(404, {"code": "tool_not_found"})
-    if r["protocol"] == "moonraker":
+    if manager.capabilities(body.printer_id)["spool_link"]:
         try:
             await a.link_spool(body.tool, body.spool_id)
         except Exception:  # noqa: BLE001

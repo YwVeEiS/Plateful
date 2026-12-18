@@ -8,6 +8,8 @@ import pytest
 from app import db, spools
 from app.printers.manager import manager
 
+from .fakes import ProtocolCaps
+
 
 class FakeSpoolman:
     def __init__(self):
@@ -50,7 +52,7 @@ class FakeSpoolman:
         raise AssertionError(path)
 
 
-class FakeAdapter:
+class FakeAdapter(ProtocolCaps):
     def __init__(self, tools):
         self.state = {"status": "idle", "tools": tools}
         self.linked = []

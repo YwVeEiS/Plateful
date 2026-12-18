@@ -538,8 +538,7 @@ def _wants_timelapse(printer_id: int, job: dict | None) -> bool:
         opts = json.loads(job.get("options") or "{}")
     except ValueError:
         opts = {}
-    proto = (manager.rows.get(printer_id) or {}).get("protocol")
-    return bool(opts.get("timelapse", proto != "bambu"))
+    return bool(opts.get("timelapse", manager.capabilities(printer_id)["timelapse_default"]))
 
 
 async def archive_after_print(printer_id: int, ended: float) -> int | None:

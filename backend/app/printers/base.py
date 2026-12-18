@@ -63,6 +63,23 @@ def empty_state() -> dict:
     }  # filament changer Plateful reads itself where it isn't the printer's own: "qidi_box"
 
 
+# What a kind of printer can do, so code outside printers/ asks for a capability instead of a protocol or model.
+# Each adapter overrides the defaults in CAPS (before the printer is connected) and in capabilities() (what the
+# connected printer reports). The model's own (bed size, G-code flavor, …) come from catalog.capabilities();
+# manager.capabilities_for() puts both together, /api/printers and /api/catalog deliver them.
+CAPABILITIES: dict = {
+    "can_remap": False,  # takes another filament → slot assignment at the start, without new G-code
+    "bed_level_option": False,  # start option: level the bed (switch when preparing a print)
+    "timelapse_option": False,  # start option: record a timelapse
+    "timelapse_default": True,  # records a timelapse unless the job switches it off (Bambu: only when switched on)
+    "manual_lanes": False,  # filament lanes can be set by hand (Klipper with a changer Klipper doesn't report)
+    "filament_system": None,  # "ams" | "toolchanger" | "qidi_box" | None
+    "spool_link": False,  # Spoolman spools are linked at the printer (SET_SPOOL_ID), which books the usage
+    "plateful_books_usage": False,  # Plateful books the filament usage in Spoolman after a print
+    "rfid_vendor": None,  # vendor of spools the printer recognises by their chip when the chip doesn't say
+    "skip_objects": None,  # skip objects of a running print: "ids" | "defined" (once the G-code defined them)
+}
+
 # Speed levels as on Bambu (percent of normal speed)
 SPEED_LEVELS = {1: 50, 2: 100, 3: 124, 4: 166}
 BUSY = ("printing", "paused", "preparing")
@@ -70,6 +87,17 @@ BUSY = ("printing", "paused", "preparing")
 
 class Adapter:
     protocol = ""
+    CAPS: dict = {}  # this kind of printer's values that differ from CAPABILITIES
+
+    @classmethod
+    def static_capabilities(cls, printer: dict) -> dict:
+        """Capabilities from the printer's settings alone (protocol, model), before it's connected."""
+        return {**CAPABILITIES, **cls.CAPS}
+
+    def capabilities(self, printer: dict | None = None) -> dict:
+        """Capabilities of the connected printer: the static ones plus what it reported (e.g. a QIDI Box).
+        `printer`: the settings to take the static ones from, if not the current (e.g. a model being changed)."""
+        return self.static_capabilities(printer or self.printer)
 
     def __init__(self, printer: dict, on_change: Callable[[int], Awaitable[None]]) -> None:
         self.printer = printer

@@ -1602,12 +1602,7 @@ def _slice_objects(s: dict | None) -> list[dict]:
 
 
 def _bed(model_id: str) -> list[float] | None:
-    try:
-        m = catalog.model(model_id)
-        flat = m.get("machine_flat") or slicer.library().flat("machine", m["machine"], m["vendor"])
-        return list(scene.bed_size(flat))
-    except Exception:  # noqa: BLE001
-        return None
+    return catalog.capabilities(model_id)["bed_size"]
 
 
 def _running_job(conn, printer_id: int, state: dict) -> dict | None:
@@ -1756,7 +1751,7 @@ async def _apply_skip(job_id: int) -> None:
         st = a.state
         if st.get("status") not in BUSY or not _matches(j, st):
             continue
-        if a.protocol == "moonraker" and not a.printer_objects():
+        if a.capabilities()["skip_objects"] == "defined" and not a.printer_objects():
             continue
         done = {x.upper() for x in st.get("skipped_objects") or []}
         missing = [i for i in ids if i.upper() not in done]
@@ -1784,7 +1779,7 @@ def _can_remap(printer_id: int) -> bool:
     Bambu: ams_mapping of the start command, U1: MAP_TABLE, QIDI Box: value_t variables (SAVE_VARIABLE).
     Other Klipper printers and Prusa can't."""
     a = manager.adapters.get(printer_id)
-    return bool(a) and (a.protocol == "bambu" or getattr(a, "_u1", False) or getattr(a, "_box", False))
+    return bool(a) and a.capabilities()["can_remap"]
 
 
 def _repeat_info(conn, j: dict) -> dict:

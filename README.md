@@ -469,6 +469,9 @@ answers (`frontend/tests/fixtures/`), no backend needed. It runs in Playwright's
 cd frontend && npm run test:layout
 ```
 
+Adding a printer model or a new printer system, and the printer capabilities the code asks for instead of the
+protocol: [docs/adding-a-printer.md](docs/adding-a-printer.md).
+
 Lint and format (the CI checks the same, so run this before a PR). Backend with `ruff` (settings in
 `backend/pyproject.toml`), frontend with `prettier` and `svelte-check`, 120 characters per line on both sides:
 

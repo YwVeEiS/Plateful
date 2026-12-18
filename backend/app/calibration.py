@@ -75,8 +75,7 @@ def _now() -> str:
 
 def _machine(model_id: str) -> tuple[dict, dict]:
     m = catalog.model(model_id)
-    flat = m.get("machine_flat") or slicer.library().flat("machine", m["machine"], m["vendor"])
-    return m, flat
+    return m, catalog.machine_flat(m)
 
 
 def values(flat: dict, machine: dict) -> dict:
@@ -322,7 +321,7 @@ def list_tests(
         m, machine = _machine(prow["model"])
     except Exception as e:  # noqa: BLE001
         raise HTTPException(503, {"code": "profile_missing", "detail": str(e)}) from None
-    fl = calib.flavor(m, machine)
+    fl = catalog.gcode_flavor(m, machine)
     bowden = calib.is_bowden(machine)
     ctx = calib.context(machine)
     tests = []
@@ -422,7 +421,7 @@ async def create_calibration(
         m, machine = _machine(prow["model"])
     except Exception as e:  # noqa: BLE001
         raise HTTPException(503, {"code": "profile_missing", "detail": str(e)}) from None
-    fl = calib.flavor(m, machine)
+    fl = catalog.gcode_flavor(m, machine)
     try:
         p = calib.clean_params(
             body.kind, body.params, cur["material"], calib.is_bowden(machine), calib.context(machine)

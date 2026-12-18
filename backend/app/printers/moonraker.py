@@ -110,8 +110,28 @@ def _rgba_to_hex(v: str | None) -> str | None:
     return "#" + v[:6].upper()
 
 
+U1_MODEL = "snapmaker_u1"  # built-in model id (prefix): the printer detected before it's connected
+U1_CAPS = {"bed_level_option": True, "timelapse_option": True, "manual_lanes": False, "filament_system": "toolchanger"}
+
+
 class MoonrakerAdapter(Adapter):
     protocol = "moonraker"
+    CAPS = {"manual_lanes": True, "spool_link": True, "skip_objects": "defined"}
+
+    @classmethod
+    def static_capabilities(cls, printer: dict) -> dict:
+        caps = super().static_capabilities(printer)
+        if str(printer.get("model") or "").startswith(U1_MODEL):
+            caps.update(U1_CAPS)
+        return caps
+
+    def capabilities(self, printer: dict | None = None) -> dict:
+        caps = super().capabilities(printer)
+        if self._u1:  # MAP_TABLE, BED_LEVEL and TIME_LAPSE_CAMERA of SDCARD_PRINT_FILE_WITH_PARAMETERS
+            caps.update(U1_CAPS, can_remap=True)
+        elif self._box:  # value_t variables (SAVE_VARIABLE) before the start
+            caps.update(can_remap=True, filament_system="qidi_box")
+        return caps
 
     def __init__(self, printer, on_change):
         super().__init__(printer, on_change)

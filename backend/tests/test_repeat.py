@@ -8,6 +8,8 @@ from app import config, db, printing
 from app.printers.base import Adapter, empty_state
 from app.printers.manager import manager
 
+from .fakes import ProtocolCaps
+
 TOOLS = [
     {"index": 0, "type": "PLA", "empty": False},
     {"index": 1, "type": "PLA", "empty": False},
@@ -16,7 +18,7 @@ TOOLS = [
 ]
 
 
-class FakePrinter(Adapter):
+class FakePrinter(ProtocolCaps, Adapter):
     def __init__(self, row, protocol):
         super().__init__(row, self._noop)
         self.protocol = protocol
