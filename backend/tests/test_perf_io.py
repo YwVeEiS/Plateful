@@ -8,7 +8,7 @@ import os
 
 import pytest
 
-from app import config, db, printing
+from app import config, db, printing, store
 from app.engine import layers
 
 from .test_layers import GCODE
@@ -67,7 +67,7 @@ def test_synchronous_stays_full_without_wal(tmp_path, monkeypatch):
 def test_hash_outside_event_loop(client, admin, monkeypatch, tmp_path):
     """Without a hash from the upload (link import, samples) store_model hashes in a worker thread."""
     calls = []
-    real = printing._sha256
+    real = store._sha256
 
     def spy(path):
         with pytest.raises(RuntimeError):  # no running event loop: we are in a worker thread
@@ -75,7 +75,7 @@ def test_hash_outside_event_loop(client, admin, monkeypatch, tmp_path):
         calls.append(path)
         return real(path)
 
-    monkeypatch.setattr(printing, "_sha256", spy)
+    monkeypatch.setattr(store, "_sha256", spy)
     data = _stl(20.0)
     config.FILES_DIR.mkdir(parents=True, exist_ok=True)
     tmp = config.FILES_DIR / ".import-test"
@@ -94,7 +94,7 @@ def test_sha256_chunks(tmp_path):
     p = tmp_path / "big.bin"
     data = os.urandom(3 * 1024 * 1024 + 17)  # more than one 1 MB chunk
     p.write_bytes(data)
-    assert printing._sha256(p) == (hashlib.sha256(data).hexdigest(), len(data))
+    assert store._sha256(p) == (hashlib.sha256(data).hexdigest(), len(data))
 
 
 @pytest.fixture()

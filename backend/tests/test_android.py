@@ -22,7 +22,7 @@ def test_orca_prefix(monkeypatch):
 @pytest.mark.skipif(not APP_PROFILES.is_dir(), reason="Orca-Profile fehlen")
 def test_orca_prefix_in_command(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "ORCA_PROFILES", str(APP_PROFILES))
-    monkeypatch.setattr(slicer, "_library", None)
+    monkeypatch.setattr("app.engine.library._library", None)
     monkeypatch.setattr(config, "ORCA_PREFIX", ["/n/libold.so", "--library-path", "/f/o"])
     monkeypatch.setattr(config, "ORCA_BIN", "/n/liborca.so")
     src = tmp_path / "m.3mf"

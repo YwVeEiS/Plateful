@@ -26,7 +26,7 @@ def test_same_printer():
 @pytest.mark.skipif(not APP_PROFILES.is_dir(), reason="Orca-Profile fehlen")
 def test_foreign_takes_only_design(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "ORCA_PROFILES", str(APP_PROFILES))
-    monkeypatch.setattr(slicer, "_library", None)
+    monkeypatch.setattr("app.engine.library._library", None)
     src = tmp_path / "p.3mf"
     project = {
         "printer_model": "Bambu Lab P2S",

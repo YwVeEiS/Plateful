@@ -20,7 +20,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from . import db
+from . import db, hooks
 from .auth import current_user
 from .db import get_app_settings, get_db, row, rows
 from .live import hub
@@ -601,3 +601,10 @@ async def assign_spool(body: AssignIn, user: dict = Depends(current_user), conn:
     await manager._send(body.printer_id)
     await hub.broadcast({"type": "spools"})
     return {"ok": True}
+
+
+async def _on_job_ended(job_id: int, slice_id: int, share: float) -> None:
+    await record_job(job_id, share)
+
+
+hooks.job_ended.append(_on_job_ended)

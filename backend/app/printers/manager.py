@@ -111,6 +111,16 @@ class Manager:
     def capabilities(self, printer_id: int) -> dict:
         return capabilities_for(self.rows.get(printer_id), self.adapters.get(printer_id))
 
+    async def save_settings(self, conn, printer_id: int, settings: dict) -> None:
+        """Store changed printer settings (e.g. slots set by hand), apply them and send the printer again."""
+        with db.transaction(conn):
+            conn.execute("UPDATE printers SET settings = ? WHERE id = ?", (json.dumps(settings), printer_id))
+        self.update_settings(printer_id, settings)
+        a = self.adapters.get(printer_id)
+        if a:
+            await a.refresh_slots()
+        await self._send(printer_id)
+
     def update_settings(self, printer_id: int, settings: dict) -> None:
         if printer_id in self.rows:
             self.rows[printer_id]["settings"] = settings

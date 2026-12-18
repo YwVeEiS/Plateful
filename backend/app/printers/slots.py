@@ -11,37 +11,9 @@ Stored in the printer settings: `settings["slots"]["<index>"] = {type, color, su
 
 from __future__ import annotations
 
-MATERIALS = (
-    "PLA",
-    "PETG",
-    "ABS",
-    "ASA",
-    "TPU",
-    "PC",
-    "PA",
-    "PLA-CF",
-    "PETG-CF",
-    "PET-CF",
-    "PA-CF",
-    "PVA",
-    "HIPS",
-    "PP",
-)
-
-# nozzle temperature range and bed temperature, when the profile doesn't say
-TEMPS = {
-    "PLA": (190, 230, 60),
-    "PETG": (220, 260, 70),
-    "PET": (250, 280, 70),
-    "ABS": (240, 270, 100),
-    "ASA": (240, 270, 100),
-    "TPU": (200, 240, 45),
-    "PC": (260, 290, 110),
-    "PA": (260, 290, 90),
-    "PVA": (190, 220, 60),
-    "HIPS": (220, 250, 100),
-    "PP": (220, 250, 80),
-}
+from ..engine.library import library
+from ..engine.materials import MATERIALS, TEMPS, base_material, temps  # noqa: F401  (slots.MATERIALS …)
+from ..engine.profiles import ProfileError
 
 # Bambu's ids for the generic filaments (tray_info_idx), when the profile has none
 BAMBU_GENERIC = {
@@ -54,22 +26,6 @@ BAMBU_GENERIC = {
     "PA": "GFN99",
     "PVA": "GFS99",
 }
-
-
-def base_material(material: str) -> str:
-    """PLA-CF → PLA, PETG-HF → PETG."""
-    return (material or "").upper().split("-")[0].split(" ")[0]
-
-
-def temps(material: str, lo=None, hi=None) -> tuple[int, int, int]:
-    d = TEMPS.get(base_material(material), TEMPS["PLA"])
-    try:
-        lo_, hi_ = int(float(lo)), int(float(hi))
-        if 150 <= lo_ <= hi_ <= 350:
-            return lo_, hi_, d[2]
-    except (TypeError, ValueError):
-        pass
-    return d
 
 
 def fingerprint(t: dict) -> str:
@@ -95,11 +51,8 @@ def _current(profile: dict | None) -> dict | None:
     """An Orca profile saved under a name Orca has since changed (`renamed_from`) is shown with its new name."""
     if not profile or profile.get("id") or not profile.get("name"):
         return profile
-    from ..engine import slicer  # late: slicer pulls in a lot
-    from ..engine.profiles import ProfileError
-
     try:
-        name = slicer.library().current("filament", profile["name"])
+        name = library().current("filament", profile["name"])
     except (OSError, ProfileError):
         return profile
     return profile if name == profile["name"] else {**profile, "name": name}

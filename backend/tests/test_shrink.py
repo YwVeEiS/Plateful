@@ -19,7 +19,7 @@ BED = {"printable_area": ["0x0", "270x0", "270x270", "0x270"]}
 @pytest.fixture()
 def lib(monkeypatch):
     monkeypatch.setattr(config, "ORCA_PROFILES", str(APP_PROFILES))
-    monkeypatch.setattr(slicer, "_library", None)
+    monkeypatch.setattr("app.engine.library._library", None)
     return slicer.library()
 
 

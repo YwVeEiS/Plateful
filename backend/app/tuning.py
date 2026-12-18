@@ -14,7 +14,7 @@ from fastapi import HTTPException
 
 from . import userprofiles
 from .db import row, rows, transaction
-from .engine import slicer
+from .engine import catalog, slicer
 from .printers import slots
 from .printers.manager import load_row, manager
 
@@ -45,8 +45,6 @@ def _tool(printer_id: int, index: int) -> tuple[dict, dict, dict]:
 
 def slot_profile(conn, printer_id: int, index: int) -> dict:
     """What the slot prints with now: {"ref": {"id"…} | {"name"…}, "name", "own", "flat", "tool", "material"}."""
-    from . import printing  # late: printing imports a lot
-
     prow = load_row(conn, printer_id)
     if not prow:
         raise HTTPException(404, {"code": "printer_not_found"})
@@ -57,7 +55,7 @@ def slot_profile(conn, printer_id: int, index: int) -> dict:
             flat, info = userprofiles.resolve(conn, int(ref["id"]), "filament", prow["model"])
             out = {"ref": {"id": info["id"], "name": info["name"]}, "name": info["name"], "own": True}
         else:
-            name = printing.filament_profiles(prow["model"], a.state.get("tools") or [], [index], [{}])[0]
+            name = catalog.filament_profiles(prow["model"], a.state.get("tools") or [], [index], [{}])[0]
             flat = slicer.library().flat("filament", name)
             out = {"ref": {"name": name}, "name": name, "own": False}
     except HTTPException:
@@ -70,8 +68,6 @@ def slot_profile(conn, printer_id: int, index: int) -> dict:
 
 def values_of(flat: dict, keys) -> dict:
     """Profile values as the editor shows them (catalog.field_value), for "old → new"."""
-    from .engine import catalog
-
     out = {}
     for k in keys:
         f = userprofiles.FIELDS_BY_KEY["filament"].get(k)
@@ -107,8 +103,6 @@ async def apply_filament(
 ) -> dict:
     """Write values ({Orca key: value}, as the profile editor takes them) into the slot's own tuned profile and
     point the slot to it. → {"profile_id", "name", "created", "old", "new"}."""
-    from .printers import api as printers_api  # late: the router pulls in the adapters
-
     cur = slot_profile(conn, printer_id, index)
     prow, tool = cur["printer"], cur["tool"]
     _, _, reported = _tool(printer_id, index)
@@ -159,7 +153,7 @@ async def apply_filament(
         }
     entry["profile"] = {"id": pid, "name": name}
     settings.setdefault("slots", {})[str(index)] = entry
-    await printers_api._save_slots(conn, printer_id, settings)  # noqa: SLF001
+    await manager.save_settings(conn, printer_id, settings)
     return {
         "profile_id": pid,
         "name": name,

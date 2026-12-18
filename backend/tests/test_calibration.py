@@ -380,7 +380,7 @@ def u1(client, admin, monkeypatch):
 
     monkeypatch.setattr(push, "public_key", lambda: None)  # no Web Push here, only the notice
     monkeypatch.setattr(config, "ORCA_PROFILES", str(APP_RES / "profiles"))
-    monkeypatch.setattr(slicer, "_library", None)
+    monkeypatch.setattr("app.engine.library._library", None)
     conn = db.connect()
     try:
         pid = conn.execute(

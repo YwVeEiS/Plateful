@@ -28,11 +28,12 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from . import config, db, printing, push, tuning  # printing first: its job listener runs before ours
-from .auth import current_user
+from . import config, db, hooks, push, store, troubleshoot, tuning
+from .auth import current_user, iso, now_utc
 from .db import get_db, row, rows, transaction
 from .engine import calib, catalog, files3d, slicer
 from .engine.profiles import first_value
+from .printers import slots
 from .printers.manager import load_row, manager
 
 log = logging.getLogger("plateful.calibration")
@@ -68,8 +69,6 @@ ACTIVE_JOB = ("queued", "sending", "printing", "uploaded")
 
 
 def _now() -> str:
-    from .auth import iso, now_utc
-
     return iso(now_utc())
 
 
@@ -169,8 +168,6 @@ def _material_row(conn, table: str, printer_id: int, material: str | None) -> di
     ("PETG")."""
     if not material:
         return None
-    from .printers import slots  # late: printers pulls in httpx
-
     names = list(dict.fromkeys([str(material).upper(), str(slots.base_material(material)).upper()]))
     for n in names:
         r = row(conn.execute(f"SELECT * FROM {table} WHERE printer_id = ? AND material = ?", (printer_id, n)))  # noqa: S608
@@ -211,9 +208,7 @@ def apply_fit_to_model(
 ):
     """ "Use for this model": the measured clearance as xy_hole_compensation for the model's next print
     (files.prefs "next", shown and undone like the suggestion of the "print failed" help). Never automatic."""
-    from . import troubleshoot
-
-    f = printing._get_file(conn, body.file_id, user)  # noqa: SLF001
+    f = store.own_file(conn, body.file_id, user)
     if f["kind"] != "model":
         raise HTTPException(409, {"code": "file_gone"})
     fit = fit_for(conn, body.printer_id, body.material)
@@ -540,7 +535,7 @@ async def on_printer_change(printer_id: int, prev: dict, cur: dict) -> None:
         )
 
 
-manager.listeners.append(on_printer_change)
+hooks.jobs_updated.append(on_printer_change)
 
 
 # --- Evaluating ----------------------------------------------------------------------------------

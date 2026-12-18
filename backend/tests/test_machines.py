@@ -12,7 +12,7 @@ needs_profiles = pytest.mark.skipif(not APP_PROFILES.is_dir(), reason="Orca prof
 @pytest.fixture()
 def lib(monkeypatch):
     monkeypatch.setattr(config, "ORCA_PROFILES", str(APP_PROFILES))
-    monkeypatch.setattr(slicer, "_library", None)
+    monkeypatch.setattr("app.engine.library._library", None)
     machines.clear_cache()
     catalog._filament_cache.clear()  # noqa: SLF001
     return slicer.library()

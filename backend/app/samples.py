@@ -23,7 +23,7 @@ from xml.etree import ElementTree as ET
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
 
-from . import config
+from . import config, store
 from .auth import current_user
 from .db import get_db
 
@@ -179,14 +179,12 @@ async def sample_thumb(sample_id: str, user: dict = Depends(current_user)):
 @router.post("/{sample_id}")
 async def take_sample(sample_id: str, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
     """Copy the test model into the user's files (an existing copy is reused) and return the file."""
-    from .printing import store_model
-
     s = _find(sample_id)
     config.FILES_DIR.mkdir(parents=True, exist_ok=True)
     tmp = config.FILES_DIR / f".sample-{user['id']}-{s.id}{Path(s.file).suffix}"
     try:
         await asyncio.to_thread(shutil.copyfile, _path(s), tmp)
-        return await store_model(conn, user, tmp, s.file)
+        return await store.store_model(conn, user, tmp, s.file)
     finally:
         tmp.unlink(missing_ok=True)
 

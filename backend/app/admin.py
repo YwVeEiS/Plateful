@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from .auth import ACCENTS, admin_user, hash_token, iso, now_utc
 from .db import get_app_settings, get_db, row, rows, set_app_settings, shown_app_settings, transaction
+from .live import hub
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -98,8 +99,6 @@ def update_user(
         if body.role is not None:
             conn.execute("UPDATE users SET role = ? WHERE id = ?", (body.role, uid))
             # open live connections filter by role (live.visible): use the new one right away
-            from .live import hub
-
             for c in hub.clients.values():
                 if c["id"] == uid:
                     c["role"] = body.role

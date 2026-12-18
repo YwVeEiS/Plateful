@@ -13,7 +13,7 @@ import pytest
 from fastapi import HTTPException
 from starlette.requests import Request
 
-from app import config, db, printing
+from app import config, db, printing, store
 
 from .test_library import _stl, _upload
 from .test_samples import write_3mf
@@ -76,7 +76,7 @@ def test_large_upload_streams_and_hashes(client, admin, monkeypatch):
 
     monkeypatch.setattr(printing, "_write_hash", spy)
     hashed = []
-    monkeypatch.setattr(printing, "_sha256", lambda p: hashed.append(p))  # no second pass over the file
+    monkeypatch.setattr(store, "_sha256", lambda p: hashed.append(p))  # no second pass over the file
     r = client.post("/api/files", files={"file": ("Groß.stl", data, "model/stl")})
     assert r.status_code == 200, r.text
     f = r.json()
@@ -198,7 +198,7 @@ def test_import_upload_streams(client, admin, tmp_path):
 def test_stl_served_packed(client, admin):
     f = _upload(client, "Pack.stl", 25.0)
     model = config.FILES_DIR / str(f["id"]) / "model.stl"
-    gz = printing._pack_stl(model)  # what the background task does after the upload
+    gz = store._pack_stl(model)  # what the background task does after the upload
     assert gz and gz.name == "model.stl.gz" and gzip.decompress(gz.read_bytes()) == model.read_bytes()
     r = client.get(f"/api/files/{f['id']}/model", headers={"Accept-Encoding": "gzip"})
     assert r.status_code == 200
@@ -218,9 +218,9 @@ def test_stl_not_worth_packing(client, admin):
     if r.status_code != 200:  # analysis may refuse NaN coordinates; the packing rule is what matters here
         pytest.skip(r.text)
     model = config.FILES_DIR / str(r.json()["id"]) / "model.stl"
-    assert printing._pack_stl(model) is None
+    assert store._pack_stl(model) is None
     assert (model.parent / "model.stl.nogz").exists() and not (model.parent / "model.stl.gz").exists()
-    assert printing._pack_stl(model) is None  # not tried again
+    assert store._pack_stl(model) is None  # not tried again
     g = client.get(f"/api/files/{r.json()['id']}/model", headers={"Accept-Encoding": "gzip"})
     assert "content-encoding" not in g.headers
 
@@ -253,6 +253,6 @@ def test_3mf_not_packed(client, admin, tmp_path):
 def test_delete_removes_packed_copy(client, admin):
     f = _upload(client, "Weg.stl", 18.0)
     d = config.FILES_DIR / str(f["id"])
-    printing._pack_stl(d / "model.stl")
+    store._pack_stl(d / "model.stl")
     assert client.delete(f"/api/files/{f['id']}").status_code == 200
     assert not d.exists()

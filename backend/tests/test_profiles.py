@@ -63,9 +63,8 @@ def test_old_names_resolve_to_the_renamed_profile(tmp_path):
 
 
 def test_slot_shows_the_new_name(tmp_path, monkeypatch):
-    from app.engine import slicer
 
-    monkeypatch.setattr(slicer, "_library", _lib(tmp_path))
+    monkeypatch.setattr("app.engine.library._library", _lib(tmp_path))
     entry = {"type": "PLA", "color": "#FFFFFF", "profile": {"name": "Snapmaker PLA @U1"}}
     assert slots.apply({"index": 0}, entry)["profile"] == {"name": "Snapmaker PLA @U1 0.4 nozzle"}
     own = {**entry, "profile": {"id": 3, "name": "Mein PLA"}}

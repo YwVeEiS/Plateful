@@ -41,7 +41,7 @@ import zipfile
 from pathlib import Path
 
 from .. import config
-from . import catalog, gcode, scene, sinking
+from . import catalog, gcode, materials, scene, sinking
 
 KINDS = ("flow", "pa", "temp", "retract", "retract_speed", "mvs", "overhang", "fit", "shrink")
 # recommended order (Orca, Ellis): temperature, flow, pressure advance, then retraction, then max volumetric speed;
@@ -201,20 +201,16 @@ def _num(v, default: float) -> float:
 
 
 def temp_range(material: str) -> tuple[int, int]:
-    from ..printers import slots  # late: printers pulls in httpx
-
-    base = slots.base_material(material)
+    base = materials.base_material(material)
     if base in TEMP_RANGES:
         return TEMP_RANGES[base]
-    lo, hi, _bed = slots.temps(base)
+    lo, hi, _bed = materials.temps(base)
     return int(hi // 5 * 5), int(math.ceil(lo / 5) * 5)
 
 
 def mvs_range(material: str, nozzle: float = 0.4) -> tuple[float, float, float]:
     """(start, end, limit) in mm³/s for the material, scaled with the nozzle's area (0.4 mm = 1)."""
-    from ..printers import slots  # late: printers pulls in httpx
-
-    base = slots.base_material(material)
+    base = materials.base_material(material)
     start, end, limit = MVS_RANGES.get(base, MVS_OTHER)
     f = round((nozzle / 0.4) ** 2, 4) if nozzle > 0 else 1.0
     half = lambda v: math.floor(v * f * 2) / 2  # noqa: E731  (0.5 mm³/s steps)

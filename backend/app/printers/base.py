@@ -23,6 +23,7 @@ import json
 import time
 from collections.abc import Awaitable, Callable
 
+from .. import db
 from . import slots
 
 STATUSES = ("offline", "idle", "preparing", "printing", "paused", "finished", "error")
@@ -133,8 +134,6 @@ class Adapter:
         tools, kept, changed = slots.reconcile(tools, settings["slots"])
         if changed:
             settings["slots"] = kept
-            from .. import db  # late: db isn't needed by the adapters otherwise
-
             conn = db.connect()
             try:
                 conn.execute(

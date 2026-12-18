@@ -21,9 +21,11 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from . import db
+from . import db, dispatch, hooks, printing, store, wishes
 from .auth import current_user, iso, now_utc
-from .db import get_db, row, rows, transaction
+from .db import get_db, rows, transaction
+from .dispatch import load_order as load
+from .dispatch import set_order
 from .engine import scene
 from .live import hub
 
@@ -66,14 +68,8 @@ def public_order(r: dict, detail: bool = True) -> dict:
         "updated_at": r["updated_at"],
     }
     if detail and r["status"] == "waiting":
-        from . import dispatch
-
         out.update(dispatch.fitting(r))
     return out
-
-
-def load(conn, order_id: int) -> dict | None:
-    return row(conn.execute("SELECT * FROM orders WHERE id = ?", (order_id,)))
 
 
 async def announce(order_id: int) -> None:
@@ -84,12 +80,6 @@ async def announce(order_id: int) -> None:
         conn.close()
     if r:
         await hub.broadcast({"type": "order", "order": public_order(r)})
-
-
-def set_order(conn, order_id: int, **values) -> None:
-    values["updated_at"] = _now()
-    cols = ", ".join(f"{k} = ?" for k in values)
-    conn.execute(f"UPDATE orders SET {cols} WHERE id = ?", (*values.values(), order_id))
 
 
 def _visible(r: dict | None) -> dict:
@@ -150,10 +140,8 @@ def _clean_wants(wants: list[WantIn]) -> list[dict]:
 
 def _check_scene(conn, body: OrderIn, f: dict) -> None:
     """Catch broken edits now instead of when a printer is free."""
-    from .printing import model_path
-
     try:
-        n_src = len(scene.project_items(model_path(f))) if f["ext"] == ".3mf" and body.edit else 1
+        n_src = len(scene.project_items(store.model_path(f))) if f["ext"] == ".3mf" and body.edit else 1
         if body.edit is not None:
             scene.clean_edit(body.edit, n_src)
             for e in body.extra_edits:
@@ -175,9 +163,7 @@ def _check_scene(conn, body: OrderIn, f: dict) -> None:
 @router.post("", status_code=201)
 async def create_order(body: OrderIn, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
     """Queue a print for the next free fitting printer. Several plates or copies: one order per plate."""
-    from .printing import _clean_options, _get_file
-
-    f = _get_file(conn, body.file_id, user)
+    f = store.own_file(conn, body.file_id, user)
     if f.get("kind") == "calibration":
         raise HTTPException(400, {"code": "order_calibration"})  # a calibration plate belongs to its printer
     await asyncio.to_thread(_check_scene, conn, body, f)  # reads the 3MF: not in the event loop
@@ -186,7 +172,7 @@ async def create_order(body: OrderIn, user: dict = Depends(current_user), conn: 
     if body.allowed and not allowed:
         raise HTTPException(400, {"code": "printer_not_found"})
     base = body.model_dump(exclude={"plates", "extra_edits", "wants", "color_mode", "allowed", "wish_id", "options"})
-    base["options"] = _clean_options(body.options)
+    base["options"] = printing._clean_options(body.options)
     specs = [base]
     if body.edit and body.extra_edits:
         # copies on further plates: same settings, the plate's own arrangement (centred like the first one)
@@ -224,15 +210,11 @@ async def create_order(body: OrderIn, user: dict = Depends(current_user), conn: 
         await _link_wish(conn, body.wish_id, ids[0], user)
     for i in ids:
         await announce(i)
-    from . import dispatch
-
     dispatch.kick()
     return {"orders": [public_order(load(conn, i)) for i in ids]}
 
 
 async def _link_wish(conn, wish_id: int, order_id: int, user: dict) -> None:
-    from . import wishes
-
     try:
         await wishes.approve(wish_id, wishes.ApproveIn(order_id=order_id), user, conn)
     except HTTPException as e:  # the order runs anyway; the admin can see the wish on its page
@@ -307,16 +289,12 @@ async def patch_order(
             moved = ids
     for i in moved or [order_id]:
         await announce(i)
-    from . import dispatch
-
     dispatch.kick()
     return public_order(load(conn, order_id))
 
 
 async def _stop_slice(conn, r: dict) -> None:
     """Stop slicing the order's slice (if it still runs)."""
-    from . import printing
-
     sid = r["slice_id"]
     if sid and r["status"] == "slicing":
         t = printing._slice_tasks.pop(sid, None)
@@ -339,8 +317,6 @@ async def delete_order(order_id: int, user: dict = Depends(current_user), conn: 
         await _stop_slice(conn, r)
         set_order(conn, order_id, status="cancelled")
         await announce(order_id)
-        from . import dispatch
-
         dispatch.kick()
     return {"ok": True}
 
@@ -361,8 +337,6 @@ async def start_order(
     r = _own(load(conn, order_id), user)
     if r["status"] != "ready":
         raise HTTPException(409, {"code": "order_not_ready"})
-    from . import dispatch
-
     await dispatch.start(conn, r, body.plate_confirmed)
     return public_order(load(conn, order_id))
 
@@ -389,7 +363,8 @@ async def release_order(order_id: int, user: dict = Depends(current_user), conn:
         skipped=json.dumps(skipped),
     )
     await announce(order_id)
-    from . import dispatch
-
     dispatch.kick()
     return public_order(load(conn, order_id))
+
+
+hooks.order_changed.append(announce)  # dispatch.py changed an order

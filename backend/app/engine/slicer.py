@@ -21,23 +21,12 @@ from pathlib import Path
 
 from .. import config
 from . import calib, catalog, files3d, gcode, nozzle, scene, sinking
-from .profiles import Library, ProfileError
+from .library import EXTRA_PROFILES, library  # noqa: F401  (slicer.library() is used all over)
+from .profiles import ProfileError
 
 log = logging.getLogger("plateful.slicer")
 
-_library: Library | None = None
 _sem: asyncio.Semaphore | None = None
-
-
-# printer profiles Plateful ships itself (e.g. Anycubic Kobra S1 Max, missing in Snapmaker Orca up to 2.4.2)
-EXTRA_PROFILES = Path(__file__).resolve().parents[1] / "profiles_extra"
-
-
-def library() -> Library:
-    global _library
-    if _library is None:
-        _library = Library(config.ORCA_PROFILES, EXTRA_PROFILES)
-    return _library
 
 
 def semaphore() -> asyncio.Semaphore:
