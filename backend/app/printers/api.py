@@ -27,8 +27,8 @@ def printer_error(e: PrinterError, status: int = 409) -> HTTPException:
     return HTTPException(status, {"code": e.code, "detail": e.detail, **e.extra})
 
 
-def _model_public(m: dict) -> dict:
-    return {"label": m["label"], "machine": m["machine"], "protocol": m["protocol"], "plates": m["plates"],
+def _model_public(m: dict, mid: str) -> dict:
+    return {"auto_flow": catalog.auto_flow_dynamics(mid), "label": m["label"], "machine": m["machine"], "protocol": m["protocol"], "plates": m["plates"],
             "default_plate": m["default_plate"], "tools": m["tools"], "vendor": m.get("vendor"),
             "nozzle": m.get("nozzle") or "0.4"}
 
@@ -42,7 +42,7 @@ def get_catalog(user: dict = Depends(current_user), conn: sqlite3.Connection = D
     models = {}
     for mid in dict.fromkeys(ids):
         try:
-            models[mid] = _model_public(catalog.model(mid))
+            models[mid] = _model_public(catalog.model(mid), mid)
         except (KeyError, ProfileError):
             continue
     return {

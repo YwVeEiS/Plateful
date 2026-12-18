@@ -43,7 +43,7 @@ export default {
       flow: 'Kleine Felder mit etwas mehr oder weniger Material. Das glatteste Feld zeigt, wie viel Filament wirklich gebraucht wird.',
       pa: 'Ein Turm mit scharfen Ecken. Wo die Ecken am saubersten sind, passt der Wert für gleichmäßige Kanten.',
     },
-    bambu_pa: 'Bambu-Drucker messen Pressure Advance auch selbst („Flusskalibrierung“ beim Start). Für diesen Test ist sie aus, danach gilt der Wert aus dem Profil.',
+    x1_pa: 'Dein X1C kann PA selbst messen: Mit „Flow Dynamics vom Drucker messen lassen“ beim Druckstart tastet er mit dem Lidar eine kurze Linie ab und nimmt den gemessenen Wert, das kostet jedes Mal einige Minuten. Dieser Test ist die Alternative: einmal messen, der Wert landet im Profil, danach ist der Schalter beim Druckstart von selbst aus.',
     // run
     prepare: 'Testdruck wird vorbereitet …',
     preview: 'Vorschau',

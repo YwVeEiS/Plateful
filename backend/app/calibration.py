@@ -30,6 +30,7 @@ from . import config, db, printing, push, tuning  # printing first: its job list
 from .auth import current_user
 from .db import get_db, row, rows, transaction
 from .engine import calib, catalog, files3d, slicer
+from .engine.profiles import first_value
 from .printers.manager import load_row, manager
 
 log = logging.getLogger("plateful.calibration")
@@ -214,6 +215,33 @@ def list_limits(printer_id: int | None = None, material: str | None = None, user
     return {"limits": out, "match": match}
 
 
+# --- Pressure advance set per slot (default of the X1's own flow dynamics calibration at the print start) ---
+
+def pa_calibrated(flat: dict) -> bool:
+    """Does the filament profile bring its own pressure advance (calibrated here or entered by hand)?"""
+    v = first_value(flat.get("enable_pressure_advance"))
+    return str(v).strip().lower() in ("1", "true")
+
+
+@router.get("/pressure-advance")
+def pressure_advance(printer_id: int, user: dict = Depends(current_user),
+                     conn: sqlite3.Connection = Depends(get_db)):
+    """{"auto_flow": the printer measures it itself, "tools": {index: profile of the slot has a PA}}."""
+    prow = load_row(conn, printer_id)
+    if not prow:
+        raise HTTPException(404, {"code": "printer_not_found"})
+    a = manager.adapters.get(printer_id)
+    out = {}
+    for t in (a.state.get("tools") if a else None) or []:
+        if t.get("index") is None or t.get("empty"):
+            continue
+        try:
+            out[str(t["index"])] = pa_calibrated(tuning.slot_profile(conn, printer_id, t["index"])["flat"])
+        except HTTPException:
+            continue
+    return {"auto_flow": catalog.auto_flow_dynamics(prow["model"]), "tools": out}
+
+
 # --- Tests for a slot ----------------------------------------------------------------------------
 
 @router.get("/tests")
@@ -244,7 +272,8 @@ def list_tests(printer_id: int, tool: int = 0, user: dict = Depends(current_user
         done.setdefault(r["kind"], public(r))
     t = cur["tool"]
     return {"printer": {"id": prow["id"], "name": prow["name"], "model": prow["model"], "flavor": fl,
-                        "bambu": fl == "bambu", "bowden": bowden},
+                        "bambu": fl == "bambu", "auto_flow": catalog.auto_flow_dynamics(prow["model"]),
+                        "bowden": bowden},
             "tool": {"index": t.get("index"), "label": tuning.slot_label(t), "type": t.get("type"),
                      "color": t.get("color"), "empty": bool(t.get("empty"))},
             "material": cur["material"], "profile": {"name": cur["name"], "own": cur["own"]},
