@@ -60,6 +60,9 @@ not affiliated with any of these companies.
 Android app they are copied from Orca's Flatpak into the app) and does not change them; the preview images are
 rendered by the backend.
 
+The group "For learning" (Benchy, Orca Cube, Voron Design Cube, Orca Tolerance Test, Orca String Hell) uses only
+models of this list with a known free licence; the texts about what to watch for are Plateful's own.
+
 | Model | Source | License |
 |---|---|---|
 | 3DBenchy | Creative Tools | CC0 1.0 (since 2025, CC BY-ND 4.0 before) |

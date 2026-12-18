@@ -37,20 +37,31 @@ class Sample:
     source: str
     license: str | None
     color: tuple[int, int, int]  # colour of the preview image
+    # B9 "for learning": what to watch for (texts learnmodels.watch.<id> / learnmodels.check.<id>); False = only
+    # in "more test models"
+    learn: bool = False
+    # where "what next" after the print leads (hash route of the web app), e.g. the fit calibration (K2)
+    next: str | None = None
 
 
-# Order = order in the app. License only where it is known; the files themselves carry none.
+# Order = order in the app. License only where it is known; the files themselves carry none. The files are not
+# shipped with Plateful: they come from the user's Orca installation, under the licence noted here (source:
+# OrcaSlicer resources/handy_models; see THIRD_PARTY.md). Learning models only with a known free licence.
 CATALOG = (
-    Sample("benchy", "3DBenchy.3mf", "3DBenchy", "Creative Tools", "CC0 1.0", (226, 87, 76)),
-    Sample("orca-cube", "OrcaCube_v2.3mf", "Orca Cube", "OrcaSlicer", "AGPL-3.0", (64, 160, 150)),
-    Sample("voron-cube", "Voron_Design_Cube_v7.3mf", "Voron Design Cube", "Voron Design", "GPL-3.0", (210, 60, 60)),
-    Sample("tolerance", "OrcaToleranceTest.stl", "Orca Tolerance Test", "OrcaSlicer", "AGPL-3.0", (90, 130, 200)),
-    Sample("stringhell", "Orca_stringhell.3mf", "Orca String Hell", "OrcaSlicer", "AGPL-3.0", (230, 160, 60)),
+    Sample("benchy", "3DBenchy.3mf", "3DBenchy", "Creative Tools", "CC0 1.0", (226, 87, 76), learn=True),
+    Sample("orca-cube", "OrcaCube_v2.3mf", "Orca Cube", "OrcaSlicer", "AGPL-3.0", (64, 160, 150), learn=True),
+    Sample("voron-cube", "Voron_Design_Cube_v7.3mf", "Voron Design Cube", "Voron Design", "GPL-3.0", (210, 60, 60),
+           learn=True),
+    Sample("tolerance", "OrcaToleranceTest.stl", "Orca Tolerance Test", "OrcaSlicer", "AGPL-3.0", (90, 130, 200),
+           learn=True, next="/more/calibrate"),
+    Sample("stringhell", "Orca_stringhell.3mf", "Orca String Hell", "OrcaSlicer", "AGPL-3.0", (230, 160, 60),
+           learn=True, next="/more/calibrate"),
     Sample("fdmtest", "ksr_fdmtest_v4.3mf", "Ultimate Test Block", "Kickstarter", None, (150, 150, 160)),
     Sample("bunny", "Stanford_Bunny.3mf", "Stanford Bunny", "Stanford 3D Scanning Repository", None,
            (200, 170, 130)),
 )
 _BY_ID = {s.id: s for s in CATALOG}
+_BY_FILE = {s.file: s for s in CATALOG}
 
 THUMB_SIZE = 256
 # Raise when the picture changes: cached images are rendered again
@@ -76,10 +87,25 @@ def _find(sample_id: str) -> Sample:
     return s
 
 
+def learn_info(file_name: str | None) -> dict | None:
+    """For a print of a learning model (B9, by the stored file name): {id, title, next}; else None."""
+    s = _BY_FILE.get(file_name or "")
+    if not s or not s.learn:
+        return None
+    return {"id": s.id, "title": s.title, "next": s.next}
+
+
+def learn_for_job(conn: sqlite3.Connection, job: dict) -> dict | None:
+    r = conn.execute("SELECT f.name FROM slices s JOIN files f ON f.id = s.file_id WHERE s.id = ?",
+                     (job.get("slice_id"),)).fetchone()
+    return learn_info(r[0]) if r else None
+
+
 @router.get("")
 def list_samples(user: dict = Depends(current_user)):
     return {"models": [{"id": s.id, "name": s.file, "title": s.title, "source": s.source, "license": s.license,
-                        "size": _path(s).stat().st_size} for s in available()]}
+                        "size": _path(s).stat().st_size, "learn": s.learn, "next": s.next}
+                       for s in available()]}
 
 
 _render_lock = threading.Lock()

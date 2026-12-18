@@ -72,6 +72,17 @@ def test_list_only_present(client, admin, models):
     assert ids == ["benchy", "tolerance"]  # catalogue order, missing files left out
     benchy = r.json()["models"][0]
     assert benchy["license"] == "CC0 1.0" and benchy["name"] == "3DBenchy.3mf"
+    assert benchy["learn"] is True and benchy["next"] is None
+    assert r.json()["models"][1]["next"] == "/more/calibrate"   # tolerance test → fit calibration (K2)
+
+
+def test_learn_group():
+    learn = [s.id for s in samples.CATALOG if s.learn]
+    assert learn == ["benchy", "orca-cube", "voron-cube", "tolerance", "stringhell"]
+    assert all(s.license for s in samples.CATALOG if s.learn)   # only models with a known free licence
+    assert samples.learn_info("3DBenchy.3mf") == {"id": "benchy", "title": "3DBenchy", "next": None}
+    assert samples.learn_info("Stanford_Bunny.3mf") is None   # test model, but not for learning
+    assert samples.learn_info("Clip.stl") is None and samples.learn_info(None) is None
 
 
 def test_list_without_orca(client, admin, tmp_path, monkeypatch):

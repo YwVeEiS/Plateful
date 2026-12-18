@@ -23,7 +23,7 @@ import sqlite3
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from . import tuning, userprofiles
+from . import samples, tuning, userprofiles
 from .auth import current_user
 from .db import get_db, row, rows, transaction
 from .engine import catalog, slicer
@@ -443,7 +443,8 @@ def public(conn, f: dict | None, ctx: dict | None = None) -> dict | None:
 def get_feedback(job_id: int, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
     j = _job(conn, job_id)
     f = _latest(conn, j["id"])
-    return {"feedback": public(conn, f, context(conn, j) if f else None)}
+    # B9: a learning model gets its own "what to check" on the rating card
+    return {"feedback": public(conn, f, context(conn, j) if f else None), "learn": samples.learn_for_job(conn, j)}
 
 
 class ProblemIn(BaseModel):
