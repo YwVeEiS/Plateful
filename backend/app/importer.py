@@ -185,7 +185,7 @@ async def _download(client: httpx.AsyncClient, url: str, dest: Path, headers: di
                         size += len(chunk)
                         if size > limit:
                             raise ImportError_("file_too_big", 413, max_mb=config.MAX_UPLOAD_MB)
-                        out.write(chunk)
+                        await asyncio.to_thread(out.write, chunk)  # slow storage must not hold the loop
                 return _filename(r, url)
         except httpx.HTTPError:
             raise ImportError_("link_unreachable", 502) from None

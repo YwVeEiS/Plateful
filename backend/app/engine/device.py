@@ -187,9 +187,26 @@ def _extract(data: bytes, dest: Path, allowed: re.Pattern) -> list[str]:
 
 def accept(workdir: Path, data: bytes) -> None:
     """Take the device's result; the waiting runner evaluates it."""
+    _waiting_future(workdir)
+    resolve(workdir, unpack(workdir, data))
+
+
+async def accept_async(workdir: Path, data: bytes) -> None:
+    """accept with the unpacking (a result can be tens of MB) in a worker thread."""
+    _waiting_future(workdir)
+    res = await asyncio.to_thread(unpack, workdir, data)
+    resolve(workdir, res)
+
+
+def _waiting_future(workdir: Path) -> asyncio.Future:
     fut = _waits.get(workdir.name)
     if fut is None or fut.done():
         raise HTTPException(409, {"code": "device_not_waiting"})
+    return fut
+
+
+def unpack(workdir: Path, data: bytes) -> dict:
+    """Extract the device's result zip into the slice folder and read its device-result.json (no event loop needed)."""
     names = _extract(data, workdir, _RESULT_NAMES)
     if "device-result.json" not in names:
         raise HTTPException(400, {"code": "device_zip_invalid"})
@@ -197,7 +214,12 @@ def accept(workdir: Path, data: bytes) -> None:
         res = json.loads((workdir / "device-result.json").read_text(encoding="utf-8"))
     except ValueError:
         raise HTTPException(400, {"code": "device_zip_invalid"}) from None
-    fut.set_result(res if isinstance(res, dict) else {})
+    return res if isinstance(res, dict) else {}
+
+
+def resolve(workdir: Path, res: dict) -> None:
+    """Hand the result to the waiting runner (in the event loop: futures are not thread-safe)."""
+    _waiting_future(workdir).set_result(res)
 
 
 def fail(workdir: Path, code: str, detail: str = "") -> None:
@@ -437,7 +459,8 @@ async def device_slice(request: Request):
     work = config.DATA_DIR / "device" / uuid.uuid4().hex
     work.mkdir(parents=True)
     try:
-        names = _extract(
+        names = await asyncio.to_thread(
+            _extract,
             data,
             work,
             re.compile(
@@ -471,13 +494,7 @@ async def device_slice(request: Request):
             json.dumps({"code": code, "log": logtext[-200_000:], "slice": cmd[cmd.index("--slice") + 1], "secs": secs}),
             encoding="utf-8",
         )
-        buf = io.BytesIO()
-        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as z:
-            for name in ("result.gcode.3mf", "result.json", "device-result.json"):
-                if (work / name).exists():
-                    # the 3MF is already packed
-                    z.write(work / name, name, zipfile.ZIP_STORED if name.endswith(".3mf") else None)
-        return Response(buf.getvalue(), media_type="application/zip", headers=headers)
+        return Response(await asyncio.to_thread(_result_zip, work), media_type="application/zip", headers=headers)
     except slicer.SliceError as e:
         return _error(500, {"code": e.code, "detail": e.detail[:300]}, headers)
     except HTTPException as e:
@@ -487,3 +504,14 @@ async def device_slice(request: Request):
         return _error(500, {"code": "device_failed", "detail": f"{type(e).__name__}: {e}"[:300]}, headers)
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+def _result_zip(work: Path) -> bytes:
+    """The device's answer: result 3MF, result.json and device-result.json as a zip."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as z:
+        for name in ("result.gcode.3mf", "result.json", "device-result.json"):
+            if (work / name).exists():
+                # the 3MF is already packed
+                z.write(work / name, name, zipfile.ZIP_STORED if name.endswith(".3mf") else None)
+    return buf.getvalue()

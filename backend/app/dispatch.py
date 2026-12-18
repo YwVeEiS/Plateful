@@ -262,8 +262,18 @@ def _can_auto_start(pid: int) -> bool:
     return _auto(pid) and pub.get("plate_clear") and (pub.get("state") or {}).get("status") in FREE
 
 
+def _warm_machines() -> None:
+    """Load the printers' machine profiles once (Orca profile files, flattened): then check() only uses the cache."""
+    for prow in list(manager.rows.values()):
+        try:
+            _machine(prow["model"])
+        except Exception:  # noqa: BLE001 – engine missing: bed_of() handles it
+            pass
+
+
 async def run() -> None:
     async with _lock:
+        await asyncio.to_thread(_warm_machines)
         conn = db.connect()
         try:
             changed, ended = _recover(conn)

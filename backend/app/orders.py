@@ -11,6 +11,7 @@ printer is reserved for the order; "Another printer" (release) frees it.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import sqlite3
@@ -179,7 +180,7 @@ async def create_order(body: OrderIn, user: dict = Depends(current_user), conn: 
     f = _get_file(conn, body.file_id, user)
     if f.get("kind") == "calibration":
         raise HTTPException(400, {"code": "order_calibration"})  # a calibration plate belongs to its printer
-    _check_scene(conn, body, f)
+    await asyncio.to_thread(_check_scene, conn, body, f)  # reads the 3MF: not in the event loop
     known = {r[0] for r in conn.execute("SELECT id FROM printers")}
     allowed = [p for p in dict.fromkeys(body.allowed) if p in known]
     if body.allowed and not allowed:
