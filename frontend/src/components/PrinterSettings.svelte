@@ -171,6 +171,8 @@
           <Field label={t('printers.access_code')} hint={t('printers.access_code_keep')} bind:value={code} type="password" />
         {:else if printer.protocol === 'prusalink'}
           <Field label={t('add.prusa_password')} hint={t('printers.access_code_keep')} bind:value={code} type="password" />
+        {:else if printer.protocol === 'anycubic'}
+          <p class="lbl">{t('anycubic.experimental')}</p>
         {/if}
         <p class="lbl">{t('detail.extra_cams')}</p>
         {#each cams as c, i}

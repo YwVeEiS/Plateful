@@ -47,10 +47,13 @@ export function knownPrinter(hit, printers = []) {
  *  'bambu_lan' Bambu that is not in LAN mode yet: instructions first
  *  'bambu'     Bambu: access code (serial from the search)
  *  'prusa'     PrusaLink: password
+ *  'anycubic_lan' Anycubic that is not in LAN Mode yet: instructions first
+ *  'anycubic'  Anycubic in LAN Mode: nothing to enter (experimental)
  */
 export function connectKind(hit) {
   if (hit?.protocol === 'bambu') return hit.lan_mode === false ? 'bambu_lan' : 'bambu';
   if (hit?.protocol === 'prusalink') return 'prusa';
+  if (hit?.protocol === 'anycubic') return hit.lan_mode === false ? 'anycubic_lan' : 'anycubic';
   return 'none';
 }
 

@@ -9,6 +9,7 @@ import time
 
 from .. import db
 from ..live import hub
+from .anycubic import AnycubicAdapter
 from .bambu import BambuAdapter
 from .base import Adapter
 from .moonraker import MoonrakerAdapter
@@ -16,7 +17,8 @@ from .prusalink import PrusaLinkAdapter
 
 log = logging.getLogger("plateful.printers")
 
-ADAPTERS = {"moonraker": MoonrakerAdapter, "bambu": BambuAdapter, "prusalink": PrusaLinkAdapter}
+ADAPTERS = {"moonraker": MoonrakerAdapter, "bambu": BambuAdapter, "prusalink": PrusaLinkAdapter,
+            "anycubic": AnycubicAdapter}
 BROADCAST_EVERY = 1.0
 
 

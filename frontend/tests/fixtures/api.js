@@ -281,6 +281,8 @@ export function onboardingPost(path) {
           port: 7125, via: 'scan', known: true },
         { protocol: 'prusalink', host: `${LONG}.invalid`, serial: null, name: SHORT_LONG, model: null, port: null,
           via: 'mdns', known: false },
+        { protocol: 'anycubic', host: 'anycubic.invalid', serial: LONG.slice(0, 40), name: SHORT_LONG, model: null,
+          printer_type: 'Anycubic Kobra S1 Max', lan_mode: false, port: null, via: 'scan', known: false },
       ],
     };
   }

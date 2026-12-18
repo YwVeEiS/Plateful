@@ -58,8 +58,9 @@ are in [apps/android/README.md](apps/android/README.md).
 
 ### Everything else
 
-- **Printers:** Klipper printers with Moonraker, Bambu Lab printers in LAN mode and Prusa printers with PrusaLink
-  (untested so far), tested with a Snapmaker U1,
+- **Printers:** Klipper printers with Moonraker, Bambu Lab printers in LAN mode, Prusa printers with PrusaLink
+  (untested so far) and, experimental, Anycubic Kobra S1 / S1 Max (and Kobra 3, 4, X) in LAN Mode
+  ([test guide](docs/anycubic-testing.md)), tested with a Snapmaker U1,
   Bambu Lab P1S and X1C. Every printer the slicer has a profile for can be picked as the model, one entry per nozzle
   size, and you can import your own printer profiles from Orca. Plateful finds printers on your network. You get the live camera, temperatures, fans, speed, filament load/unload, jog controls, console, macros
   and timelapses.

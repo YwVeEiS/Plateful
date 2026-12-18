@@ -121,6 +121,7 @@ def test_discover_uses_all_sources(monkeypatch):
     monkeypatch.setattr(discovery.mdns, "discover", m)
     monkeypatch.setattr(discovery, "moonraker_scan", scan)
     monkeypatch.setattr(discovery, "prusa_scan", none)
+    monkeypatch.setattr(discovery, "anycubic_scan", none)
     out = asyncio.run(discovery.discover())
     assert len(out) == 1 and out[0]["via"] == "mdns" and out[0]["model"] == "snapmaker_u1"
 

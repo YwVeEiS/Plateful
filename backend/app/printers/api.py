@@ -16,7 +16,7 @@ from ..cameras import CameraError, mjpeg_response_iter, relay
 from ..db import get_db, row, transaction
 from ..engine import catalog, machines, nozzle, slicer
 from ..engine.profiles import ProfileError, first_value
-from . import bambu, discovery, errors, moonraker, prusalink, slots
+from . import anycubic, bambu, discovery, errors, moonraker, prusalink, slots
 from .base import PrinterError
 from .manager import load_row, manager
 
@@ -130,10 +130,21 @@ class PrinterIn(BaseModel):
     port: int | None = Field(default=None, ge=1, le=65535)
     serial: str | None = Field(default=None, max_length=40)
     access_code: str | None = Field(default=None, max_length=40)
+    # another way to reach this model: "moonraker" for an Anycubic LAN printer running Rinkhals
+    protocol: str | None = Field(default=None, max_length=20)
+
+
+def _protocol(body: PrinterIn) -> str:
+    proto = catalog.model(body.model)["protocol"]
+    if body.protocol and body.protocol != proto:
+        if body.protocol not in machines.protocols_for(proto):
+            raise HTTPException(400, {"code": "model_protocol"})
+        return body.protocol
+    return proto
 
 
 async def _check(body: PrinterIn) -> None:
-    proto = catalog.model(body.model)["protocol"]
+    proto = _protocol(body)
     if proto == "bambu":
         if not body.serial or not body.access_code:
             raise HTTPException(400, {"code": "missing_access"})
@@ -150,6 +161,11 @@ async def _check(body: PrinterIn) -> None:
             raise printer_error(e, 400) from None
         if not found:
             raise HTTPException(400, {"code": "printer_unreachable"})
+    elif proto == "anycubic":
+        try:
+            await anycubic.handshake(body.host.strip())  # LAN Mode on and the sign-in works
+        except PrinterError as e:
+            raise printer_error(e, 400) from None
     else:
         if not await moonraker.probe(body.host, body.port or 7125):
             raise HTTPException(400, {"code": "printer_unreachable"})
@@ -168,7 +184,7 @@ async def add_printer(body: PrinterIn, user: dict = Depends(admin_user), conn: s
         cur = conn.execute(
             "INSERT INTO printers(name, model, protocol, host, port, serial, access_code, settings, sort) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sort), 0) + 1 FROM printers))",
-            (body.name.strip(), body.model, m["protocol"], body.host.strip(), body.port, body.serial,
+            (body.name.strip(), body.model, _protocol(body), body.host.strip(), body.port, body.serial,
              body.access_code, json.dumps({"plate": m["default_plate"], "detect": detect})))
         pid = cur.lastrowid
     await manager.reload(pid)
@@ -209,7 +225,7 @@ async def patch_printer(printer_id: int, body: PrinterPatch, user: dict = Depend
             raise HTTPException(403, {"code": "admin_only"})
         if not catalog.known(body.model):
             raise HTTPException(400, {"code": "model_unknown"})
-        if catalog.model(body.model)["protocol"] != row["protocol"]:
+        if row["protocol"] not in machines.protocols_for(catalog.model(body.model)["protocol"]):
             raise HTTPException(400, {"code": "model_protocol"})
         model_id = body.model
         plates = catalog.model(model_id)["plates"]

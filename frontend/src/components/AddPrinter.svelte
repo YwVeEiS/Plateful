@@ -6,6 +6,7 @@
   import List from './List.svelte';
   import Row from './Row.svelte';
   import Icon from './Icon.svelte';
+  import Switch from './Switch.svelte';
   import ModelPicker from './ModelPicker.svelte';
   import { post } from '../lib/api.js';
   import { shortName } from '../lib/names.js';
@@ -26,6 +27,8 @@
   const formProtocol = $derived(form ? (picked?.id === form.model ? picked.protocol : store.catalog?.models?.[form.model]?.protocol) : null);
   const isBambu = $derived(formProtocol === 'bambu');
   const isPrusa = $derived(formProtocol === 'prusalink');
+  const isAnycubic = $derived(formProtocol === 'anycubic');
+  let rinkhals = $state(false); // Anycubic with the Rinkhals firmware: reached over Moonraker instead of LAN Mode
   const formLabel = $derived(form?.model ? (picked?.id === form.model ? picked.label : modelLabel(form.model)) : '');
 
   $effect(() => {
@@ -34,6 +37,7 @@
       error = '';
       picking = false;
       picked = null;
+      rinkhals = false;
       search();
     }
   });
@@ -79,6 +83,8 @@
         body.access_code = form.access_code.trim();
       } else if (isPrusa) {
         body.access_code = form.access_code.trim();
+      } else if (isAnycubic && rinkhals) {
+        body.protocol = 'moonraker';
       }
       const p = await post('/printers', body);
       await refreshCatalog();
@@ -93,7 +99,7 @@
   }
 
   function subtitle(f) {
-    const parts = [f.model ? modelLabel(f.model) : f.model_code || '', f.host];
+    const parts = [f.model ? modelLabel(f.model) : f.model_code || f.printer_type || '', f.host];
     if (f.known) parts.push(t('add.known'));
     else if (f.lan_mode === false) parts.push(t('add.cloud'));
     return parts.filter(Boolean).join(' · ');
@@ -132,6 +138,16 @@
         <p class="note">{t('add.lan_note')}</p>
       {:else if isPrusa}
         <Field label={t('add.prusa_password')} hint={t('add.prusa_password_hint')} bind:value={form.access_code} type="password" required />
+      {:else if isAnycubic}
+        <List footer={t('anycubic.rinkhals_hint')}>
+          <Row title={t('anycubic.rinkhals')}>
+            {#snippet trailing()}<Switch bind:checked={rinkhals} label={t('anycubic.rinkhals')} />{/snippet}
+          </Row>
+        </List>
+        {#if !rinkhals}
+          <p class="note">{t('anycubic.lan_note')}</p>
+          <p class="note">{t('anycubic.experimental')}</p>
+        {/if}
       {/if}
       {#if error}<p class="error">{error}</p>{/if}
       <Button type="submit" size="lg" full busy={saving} disabled={!form.model}>{t('add.connect')}</Button>

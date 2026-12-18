@@ -4,6 +4,7 @@
   Plateful listens for a few seconds and also sends an M-SEARCH request.
 - Klipper/Moonraker: quick test on port 7125 in the own /24 network.
 - Prusa (PrusaLink): quick test on port 80 in the own /24 network, only hits with a clear PrusaLink sign.
+- Anycubic (LAN Mode): quick test on port 18910 in the own /24 network (the discovery document).
 - mDNS (mdns.py): Moonraker with [zeroconf] and PrusaLink announce themselves, also outside the own /24.
 Hits found more than once (same host) are merged; `via` says how a printer was found first (ssdp|mdns|scan).
 Only works with host networking (no broadcasts arrive in the Docker bridge network).
@@ -16,7 +17,7 @@ import socket
 import time
 
 from ..engine.catalog import BAMBU_MODEL_CODES
-from . import mdns, moonraker, prusalink
+from . import anycubic, mdns, moonraker, prusalink
 
 SSDP_PORT = 2021
 MSEARCH = ("M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1990\r\nMAN: \"ssdp:discover\"\r\n"
@@ -148,6 +149,17 @@ def ipaddress_key(host: str):
         return (1, 0, host)
 
 
+async def anycubic_scan() -> list[dict]:
+    """Anycubic printers answer their discovery document on port 18910, also with LAN Mode off (lan_mode False)."""
+    async def probe(host, port):
+        try:
+            return await anycubic.probe(host, timeout=2)
+        except Exception:  # noqa: BLE001
+            return None
+    return await _scan(anycubic.INFO_PORT, probe)
+
+
 async def discover() -> list[dict]:
-    bambu, via_mdns, klipper, prusa = await asyncio.gather(bambu_ssdp(), mdns.discover(), moonraker_scan(), prusa_scan())
-    return merge(bambu, via_mdns, klipper + prusa)
+    bambu, via_mdns, klipper, prusa, anyc = await asyncio.gather(
+        bambu_ssdp(), mdns.discover(), moonraker_scan(), prusa_scan(), anycubic_scan())
+    return merge(bambu, via_mdns, klipper + prusa + anyc)
