@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field
 from . import db, push
 from .auth import admin_user, current_user, iso, now_utc
 from .db import get_db, row, rows, transaction
+from .engine import catalog
 from .printers.manager import manager
 
 log = logging.getLogger("plateful.maintenance")
@@ -40,7 +41,6 @@ MAX_INTERVAL = {"prints": 1000, "hours": 5000}
 BED_PROBLEMS = ("bed_adhesion", "first_layer", "warping")
 ENDED = ("done", "failed", "cancelled")
 BUSY = ("printing", "preparing", "paused")
-TOOL_OFFSET_MODELS = ("snapmaker_u1",)  # toolchangers: after a hotend swap the tool offset is calibrated anew
 TEXTS = {"bed": "Druckbett reinigen", "nozzle": "Düse und Wischer prüfen", "motion": "Stangen und Riemen prüfen"}
 
 
@@ -76,7 +76,7 @@ def status(conn: sqlite3.Connection, printer_id: int) -> dict:
             if task == "bed" and _bad_bed_print(conn, printer_id, since):
                 item.update(due=True, reason="adhesion")
         else:
-            item["tool_offset"] = p["model"] in TOOL_OFFSET_MODELS
+            item["tool_offset"] = catalog.capabilities(p["model"])["tool_offset"]
         out.append(item)
     return {"printer_id": printer_id, "tasks": out, "due": [t["id"] for t in out if t.get("due")]}
 

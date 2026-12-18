@@ -18,7 +18,7 @@ from ..engine import catalog, machines, nozzle, slicer
 from ..engine.profiles import ProfileError, first_value
 from . import anycubic, bambu, discovery, errors, moonraker, prusalink, slots
 from .base import PrinterError
-from .manager import load_row, manager
+from .manager import capabilities_for, load_row, manager
 
 router = APIRouter(prefix="/api", tags=["printers"])
 
@@ -38,6 +38,8 @@ def _model_public(m: dict, mid: str) -> dict:
         "tools": m["tools"],
         "vendor": m.get("vendor"),
         "nozzle": m.get("nozzle") or "0.4",
+        # what a printer of this model can do before it's connected (/api/printers has the connected one's)
+        "capabilities": capabilities_for({"model": mid, "protocol": m["protocol"]}),
     }
 
 
@@ -234,12 +236,6 @@ class PrinterPatch(BaseModel):
     lanes: int | None = Field(default=None, ge=0, le=16)  # Klipper: filament lanes set by hand, 0 = automatic
 
 
-def _is_u1(printer_id: int, model_id: str) -> bool:
-    """Snapmaker U1: reports its slots itself, lanes set by hand don't apply."""
-    a = manager.adapters.get(printer_id)
-    return model_id.startswith("snapmaker_u1") or bool(getattr(a, "_u1", False))
-
-
 @router.patch("/printers/{printer_id}")
 async def patch_printer(
     printer_id: int, body: PrinterPatch, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)
@@ -290,7 +286,8 @@ async def patch_printer(
     if lanes_changed:
         if user["role"] != "admin":
             raise HTTPException(403, {"code": "admin_only"})
-        if row["protocol"] != "moonraker" or _is_u1(printer_id, model_id):
+        # not the U1 either: it reports its slots itself
+        if not capabilities_for({**row, "model": model_id}, manager.adapters.get(printer_id))["manual_lanes"]:
             raise HTTPException(400, {"code": "not_supported"})
         if body.lanes:
             settings["lanes"] = body.lanes

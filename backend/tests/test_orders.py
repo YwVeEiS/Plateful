@@ -10,6 +10,8 @@ from app import db, dispatch, orders, printing, push
 from app.printers import matching
 from app.printers.manager import manager
 
+from .fakes import ProtocolCaps
+
 RED = "#E02020"
 DARK_RED = "#B01818"
 WHITE = "#FFFFFF"
@@ -76,7 +78,7 @@ def test_missing_names_the_filament():
 # --- Fixtures ------------------------------------------------------------------------------------
 
 
-class FakeAdapter:
+class FakeAdapter(ProtocolCaps):
     def __init__(self, status="idle", tools=(), job_file=None):
         self.state = {"status": status, "tools": list(tools), "job_file": job_file, "nozzle": None}
 

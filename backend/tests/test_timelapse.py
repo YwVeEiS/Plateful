@@ -10,8 +10,10 @@ from app import db, timelapse
 from app.printers.base import PrinterError
 from app.printers.manager import manager
 
+from .fakes import ProtocolCaps
 
-class FakeAdapter:
+
+class FakeAdapter(ProtocolCaps):
     state = {"status": "idle", "tools": []}
 
     def __init__(self, files, times=None):

@@ -41,7 +41,7 @@ import zipfile
 from pathlib import Path
 
 from .. import config
-from . import gcode, scene, sinking
+from . import catalog, gcode, scene, sinking
 
 KINDS = ("flow", "pa", "temp", "retract", "retract_speed", "mvs", "overhang", "fit", "shrink")
 # recommended order (Orca, Ellis): temperature, flow, pressure advance, then retraction, then max volumetric speed;
@@ -178,19 +178,8 @@ def available(kind: str) -> bool:
 
 # --- Printer → G-code flavor --------------------------------------------------------------
 
-
-def flavor(m: dict, machine: dict | None = None) -> str:
-    """How pressure advance is set: klipper, bambu (M900 … L1000 M10), marlin (M900), prusa (M572), reprap."""
-    if m.get("protocol") == "bambu":
-        return "bambu"
-    if m.get("protocol") == "prusalink":
-        return "prusa"
-    fl = str(_first((machine or m.get("machine_flat") or {}).get("gcode_flavor")) or "").lower()
-    if fl == "klipper" or m.get("protocol") == "moonraker":
-        return "klipper"
-    if fl == "reprapfirmware":
-        return "reprap"
-    return "marlin"
+# How pressure advance is set (klipper, bambu, marlin, prusa, reprap) is model knowledge: catalog.gcode_flavor.
+flavor = catalog.gcode_flavor
 
 
 def is_bowden(machine: dict | None) -> bool:

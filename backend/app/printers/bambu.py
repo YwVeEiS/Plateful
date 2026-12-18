@@ -105,6 +105,16 @@ def _chamber(p: dict) -> dict | None:
 
 class BambuAdapter(Adapter):
     protocol = "bambu"
+    CAPS = {
+        "can_remap": True,  # ams_mapping of the start command
+        "bed_level_option": True,
+        "timelapse_option": True,
+        "timelapse_default": False,
+        "filament_system": "ams",
+        "plateful_books_usage": True,  # the printer doesn't know Spoolman
+        "rfid_vendor": "Bambu Lab",
+        "skip_objects": "ids",
+    }
 
     def check_ready(self, mapping: list[int]) -> None:
         """A Bambu takes a new print after a failed one (Bambu Studio allows it too); a fault that really

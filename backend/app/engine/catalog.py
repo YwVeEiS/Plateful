@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 
-from . import machines
+from . import machines, scene
 from .profiles import Library, ProfileError, first_value
 
 # Build plates as Plateful calls them → Orca name (`curr_bed_type`)
@@ -35,6 +35,7 @@ MODELS: dict[str, dict] = {
         "plates": ["textured", "smooth", "shimmer"],
         "default_plate": "textured",
         "tools": 4,
+        "toolchanger": True,  # one hotend per tool: after a hotend swap the tool offset is calibrated anew
         "output": "gcode",
         "filament_vendor": "Snapmaker",
     },
@@ -128,6 +129,54 @@ def auto_flow_dynamics(model_id: str | None) -> bool:
     except (KeyError, ProfileError, TypeError):
         return False
     return m.get("protocol") == "bambu" and "X1" in (m.get("machine") or "")
+
+
+def machine_flat(m: dict) -> dict:
+    """The model's resolved printer profile (generic models carry it, built-in ones are read from the library)."""
+    if m.get("machine_flat"):
+        return m["machine_flat"]
+    from .slicer import library  # slicer imports catalog
+
+    return library().flat("machine", m["machine"], m["vendor"])
+
+
+def gcode_flavor(m: dict, machine: dict | None = None) -> str:
+    """How the printer reads G-code (pressure advance and friends): klipper, bambu (M900 … L1000 M10),
+    marlin (M900), prusa (M572), reprap."""
+    if m.get("protocol") == "bambu":
+        return "bambu"
+    if m.get("protocol") == "prusalink":
+        return "prusa"
+    fl = str(first_value((machine or m.get("machine_flat") or {}).get("gcode_flavor")) or "").lower()
+    if fl == "klipper" or m.get("protocol") == "moonraker":
+        return "klipper"
+    if fl == "reprapfirmware":
+        return "reprap"
+    return "marlin"
+
+
+def capabilities(model_id: str | None) -> dict:
+    """What a printer model can do, from its profile alone (the connection adds its own in printers/):
+
+    bed_size            [width, depth] in mm, or None when the profile can't be read
+    gcode_flavor        see gcode_flavor(), None for unknown models
+    auto_flow_dynamics  measures flow dynamics itself at the start (X1 lidar), see auto_flow_dynamics()
+    tool_offset         toolchanger: after a hotend swap the tool offset is calibrated anew (maintenance)
+    """
+    out = {"bed_size": None, "gcode_flavor": None, "auto_flow_dynamics": False, "tool_offset": False}
+    try:
+        m = model(model_id)
+    except Exception:  # noqa: BLE001  (unknown model, imported profile gone, …)
+        return out
+    try:
+        flat = machine_flat(m)
+    except Exception:  # noqa: BLE001  (missing or broken profiles: no bed size, flavor by protocol)
+        flat = None
+    out["bed_size"] = list(scene.bed_size(flat)) if flat else None
+    out["gcode_flavor"] = gcode_flavor(m, flat)
+    out["auto_flow_dynamics"] = auto_flow_dynamics(model_id)
+    out["tool_offset"] = bool(m.get("toolchanger"))
+    return out
 
 
 QUALITIES = ("fast", "standard", "fine")

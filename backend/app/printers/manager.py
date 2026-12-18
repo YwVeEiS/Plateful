@@ -9,10 +9,11 @@ import logging
 import time
 
 from .. import db
+from ..engine import catalog
 from ..live import hub
 from .anycubic import AnycubicAdapter
 from .bambu import BambuAdapter
-from .base import Adapter
+from .base import CAPABILITIES, Adapter
 from .moonraker import MoonrakerAdapter
 from .prusalink import PrusaLinkAdapter
 
@@ -35,9 +36,21 @@ def load_row(conn, printer_id: int) -> dict | None:
 
 
 def _power_default(model_id: str) -> int:
-    from ..engine import catalog  # engine imports are heavy, only when needed
-
     return catalog.power_watts(model_id)
+
+
+def capabilities_for(row: dict | None, adapter: Adapter | None = None) -> dict:
+    """What a printer can do: its model's (catalog.capabilities) and its connection's (adapter, see base.py).
+    Without a connected adapter the adapter class's static values."""
+    if not row:
+        return {**catalog.capabilities(None), **CAPABILITIES}
+    caps = catalog.capabilities(row.get("model"))
+    if adapter is not None:
+        caps.update(adapter.capabilities(row))
+    else:
+        cls = ADAPTERS.get(row.get("protocol") or "")
+        caps.update(cls.static_capabilities(row) if cls else CAPABILITIES)
+    return caps
 
 
 class Manager:
@@ -95,6 +108,9 @@ class Manager:
             self.rows.pop(printer_id, None)
             await hub.broadcast({"type": "printer_removed", "id": printer_id})
 
+    def capabilities(self, printer_id: int) -> dict:
+        return capabilities_for(self.rows.get(printer_id), self.adapters.get(printer_id))
+
     def update_settings(self, printer_id: int, settings: dict) -> None:
         if printer_id in self.rows:
             self.rows[printer_id]["settings"] = settings
@@ -125,6 +141,7 @@ class Manager:
             "settings": {k: v for k, v in settings.items() if k not in ("cleared", "cameras", "spools", "slots")},
             "plate_clear": plate_clear,
             "power_w_default": _power_default(row["model"]),
+            "capabilities": capabilities_for(row, a),
             "cameras": self.cameras(printer_id),
             "state": state,
         }

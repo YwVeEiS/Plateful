@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from app import config, db, live, main, push, wishes
 from app.printers.manager import manager
 
+from .fakes import ProtocolCaps
 from .test_library import _stl
 
 
@@ -297,7 +298,7 @@ def test_wish_needs_own_file_and_limits(client, admin, sent):
 
 
 def test_catalog_colors(client, admin):
-    class A:
+    class A(ProtocolCaps):
         state = {
             "tools": [
                 {"index": 0, "type": "PLA", "color": "ff0000", "loaded": True},
