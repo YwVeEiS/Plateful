@@ -1,7 +1,7 @@
 <script>
   // Pre-print check (B3): the notes from lib/precheck.js as one card above the print button. Each note has one
   // sentence, a short reason and, where possible, a button that fixes it. Nothing here blocks the print.
-  // A note can be hidden for good ("Don't show again"), or all of them switched off in Appearance; both per account
+  // A note can be hidden for good ("Don't show again"), or all of them switched off in Help & notes (pages/more/Hints.svelte); both per account
   // (lib/hints.js). Sticky ones (nozzle, spool) are real problems and always show.
   import Icon from './Icon.svelte';
   import Button from './Button.svelte';

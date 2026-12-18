@@ -35,12 +35,6 @@
     </Row>
   </List>
 
-  {#if sw}
-    <List header={t('more.mode_title')} footer={sw.on ? t('more.mode_device_hint') : t('more.mode_server_hint', { host: location.host })}>
-      <div class="pad"><Segmented options={whereOpts} bind:value={where} onchange={switchMode} label={t('more.mode_title')} /></div>
-    </List>
-  {/if}
-
   <!-- entries from the page register (routes.js); the last group ends with "Sign out" -->
   {#each moreGroups as g, i (g.id)}
     {@const entries = moreEntries(routes, g.id, session.user)}
@@ -52,6 +46,12 @@
         {#if i === moreGroups.length - 1}
           <Row title={t('more.logout')} danger onclick={logout} />
         {/if}
+      </List>
+    {/if}
+    <!-- this device's slicing mode belongs to the settings, below their entries -->
+    {#if g.id === 'settings' && sw}
+      <List header={t('more.mode_title')} footer={sw.on ? t('more.mode_device_hint') : t('more.mode_server_hint', { host: location.host })}>
+        <div class="pad"><Segmented options={whereOpts} bind:value={where} onchange={switchMode} label={t('more.mode_title')} /></div>
       </List>
     {/if}
   {/each}

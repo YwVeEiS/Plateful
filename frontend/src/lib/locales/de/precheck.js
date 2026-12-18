@@ -8,7 +8,7 @@ export default {
     hidden_one: '1 Hinweis ausgeblendet',
     hidden: '{n} Hinweise ausgeblendet',
     show_all: 'Wieder zeigen',
-    hidden_toast: 'Ausgeblendet. Unter Mehr › Darstellung kannst du es wieder zeigen.',
+    hidden_toast: 'Ausgeblendet. Unter Mehr › Hilfen & Hinweise kannst du es wieder zeigen.',
     settings_header: 'Hinweise nach dem Slicen',
     settings_on: 'Hinweise vor dem Druck zeigen',
     settings_footer: 'Tipps zu Druckplatte, Material, Stützen und Co. Echte Probleme wie eine zu weiche Düse oder eine Spule, die nicht reicht, siehst du immer. Gilt für dein Konto auf allen Geräten.',

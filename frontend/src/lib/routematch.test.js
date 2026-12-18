@@ -72,5 +72,5 @@ test('Seitenregister: Wunschkonten bekommen nur ausgewählte Seiten', async () =
   const src = readFileSync(new URL('../pages/routes.js', import.meta.url), 'utf8');
   const open = [...src.matchAll(/\{ path: '([^']+)'[^\n]*requester: true/g)].map((m) => m[1]).sort();
   assert.deepEqual(open, ['/library', '/more', '/more/about', '/more/account', '/more/accounts', '/more/appearance',
-    '/more/notifications', '/print', '/search', '/wishes']);
+    '/more/hints', '/more/notifications', '/print', '/search', '/wishes']);
 });
