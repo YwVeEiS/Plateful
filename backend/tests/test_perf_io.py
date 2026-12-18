@@ -130,7 +130,7 @@ def test_layers_gz_stored_once(client, sliced, monkeypatch):
     def no_pack(*a, **k):
         raise AssertionError("packed again")
 
-    monkeypatch.setattr(printing.gzip, "compress", no_pack)
+    monkeypatch.setattr(printing.slices.gzip, "compress", no_pack)
     r = _get(client, sid)
     assert r.status_code == 200 and r.content == expected
     # without gzip: the plain data

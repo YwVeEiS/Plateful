@@ -465,7 +465,7 @@ def get_calibration(cid: int, user: dict = Depends(current_user), conn: sqlite3.
     return public(r)
 
 
-# --- Slicing and printing (hooks in printing.py) ---------------------------------------------------
+# --- Slicing and printing (hooks in printing/slices.py) ---------------------------------------------------
 
 
 def for_slice(conn, f: dict, printer_id: int) -> dict:

@@ -1,6 +1,6 @@
 <script>
   // Skip objects of a plate: before the start (job in the queue, sent once the printer runs it) or during the
-  // print (right away, can't be undone). Tap them on the plate or in the list. Backend: printing.py (objects).
+  // print (right away, can't be undone). Tap them on the plate or in the list. Backend: printing/objects.py.
   import Sheet from './Sheet.svelte';
   import List from './List.svelte';
   import Row from './Row.svelte';

@@ -51,7 +51,7 @@ def test_duration_stored_and_served(client, admin, monkeypatch):
 
     monkeypatch.setattr(slicer, "run", fake_run)
     monkeypatch.setattr(slicer, "collect_other", lambda job, plate, workdir: {"output": "print.gcode", "plate": plate})
-    monkeypatch.setattr(printing, "run_then", lambda sid: asyncio.sleep(0))
+    monkeypatch.setattr(printing.slices, "run_then", lambda sid: asyncio.sleep(0))
     t0 = time.monotonic()
     asyncio.run(printing._run_slice(sid, _job(sid), [(extra, 2)], [(more, _job(more))]))
     total = time.monotonic() - t0

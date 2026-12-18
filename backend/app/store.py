@@ -1,6 +1,6 @@
 """Files and slices: paths, lookups with the owner check, storing a model in the library.
 
-The low-level part of printing.py that other modules need (calibration, troubleshoot, samples, stats, orders),
+The low-level part of the printing package that other modules need (calibration, troubleshoot, samples, stats, orders),
 so they don't import the printing router and its dependencies.
 """
 

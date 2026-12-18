@@ -117,8 +117,10 @@ def test_big_3mf_upload_and_slice_start_keep_loop_free(client, admin, monkeypatc
         return {"output": "print.gcode", "seconds": 60}
 
     monkeypatch.setattr(slicer, "run", fake_run)  # Orca itself is a subprocess: not part of this test
-    monkeypatch.setattr(printing, "filament_profiles", lambda model_id, tools, mapping, wanted: ["PLA"] * len(wanted))
-    monkeypatch.setattr(printing, "run_then", lambda sid: asyncio.sleep(0))
+    monkeypatch.setattr(
+        printing.slices, "filament_profiles", lambda model_id, tools, mapping, wanted: ["PLA"] * len(wanted)
+    )
+    monkeypatch.setattr(printing.slices, "run_then", lambda sid: asyncio.sleep(0))
     monkeypatch.setattr(dispatch, "enabled", False)  # the queue itself is not part of this test
     # slow storage (SD card, SMB share): opening a zip takes a while. A zip opened in the event loop then shows
     # up as a blocked step even on a fast machine with a small file.

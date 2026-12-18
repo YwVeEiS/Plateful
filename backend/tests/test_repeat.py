@@ -38,7 +38,7 @@ def job(client, admin, monkeypatch):
     async def fake_send(job_id, start):
         sent.append(job_id)
 
-    monkeypatch.setattr(printing, "_send", fake_send)
+    monkeypatch.setattr(printing.jobs, "_send", fake_send)
     conn = db.connect()
     try:
         pid = conn.execute(
