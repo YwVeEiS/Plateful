@@ -66,7 +66,7 @@ def _row(fid):
 def test_large_upload_streams_and_hashes(client, admin, monkeypatch):
     data = _big_stl(150_000)  # ~7.5 MB: several flushes of 1 MB
     flushes = []
-    real = printing._write_hash
+    real = printing.files._write_hash
 
     def spy(out, h, parts):
         with pytest.raises(RuntimeError):  # writing and hashing run in a worker thread, not in the event loop
@@ -74,7 +74,7 @@ def test_large_upload_streams_and_hashes(client, admin, monkeypatch):
         flushes.append(sum(len(p) for p in parts))
         real(out, h, parts)
 
-    monkeypatch.setattr(printing, "_write_hash", spy)
+    monkeypatch.setattr(printing.files, "_write_hash", spy)
     hashed = []
     monkeypatch.setattr(store, "_sha256", lambda p: hashed.append(p))  # no second pass over the file
     r = client.post("/api/files", files={"file": ("Groß.stl", data, "model/stl")})

@@ -48,7 +48,7 @@ def _setup(monkeypatch, short=(), fail=None):
         notes.append(a)
         return 0
 
-    monkeypatch.setattr(printing, "_new_job", new_job)
+    monkeypatch.setattr(printing.jobs, "_new_job", new_job)
     monkeypatch.setattr(stats, "estimate", estimate)
     monkeypatch.setattr(push, "notify", notify)
     return calls, notes

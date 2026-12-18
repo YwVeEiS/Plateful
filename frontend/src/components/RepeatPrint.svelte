@@ -1,7 +1,7 @@
 <script>
   // "Print again": the same G-code once more, optionally with its colours in other slots. Bambu and the U1 take
   // another assignment at the start; another material, a deleted result or other printers need slicing again
-  // (then on to the print setup with the old settings). Backend: printing.py (repeat).
+  // (then on to the print setup with the old settings). Backend: printing/repeat.py.
   import Sheet from './Sheet.svelte';
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';

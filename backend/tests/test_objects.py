@@ -153,7 +153,7 @@ def test_chosen_skips_are_sent_after_the_start(client, setup, monkeypatch):
     a = manager.adapters[pid]
     a.state = {**a.state, "status": "preparing", "job_file": "cubes_5.gcode.3mf"}
     real_sleep = asyncio.sleep
-    monkeypatch.setattr(printing.asyncio, "sleep", lambda s: real_sleep(0))
+    monkeypatch.setattr(printing.jobs.asyncio, "sleep", lambda s: real_sleep(0))
     asyncio.run(printing._apply_skip(jid))
     assert a.sent == [["9"]]
 

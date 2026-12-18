@@ -64,7 +64,7 @@ def _imports() -> tuple[dict[str, set[str]], list[str]]:
 def _layer(mod: str) -> int:
     if mod in INFRA:
         return 0
-    if mod in TOP:
+    if mod in TOP or mod.startswith("app.printing."):
         return 3
     if mod.startswith(("app.engine.", "app.printers.")):
         return 1
