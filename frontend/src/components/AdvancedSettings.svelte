@@ -24,6 +24,7 @@
       strength: basic.strength ?? 'normal',
       tool: String(tool ?? 0),
     });
+    if (basic.finish) q.set('finish', basic.finish);
     if (plateType) q.set('plate_type', plateType);
     if (processProfile) q.set('process_profile', String(processProfile));
     if (filamentProfile) q.set('filament_profile', String(filamentProfile));
