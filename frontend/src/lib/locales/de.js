@@ -729,7 +729,7 @@ export default {
     bed_level: 'Bett vorher vermessen',
     flow_cali: 'Flow Dynamics vom Drucker messen lassen',
     flow_cali_sub: 'Der Drucker misst Pressure Advance vor dem Druck selbst (einige Minuten).',
-    flow_cali_pa: 'Aus: Das Filamentprofil hat schon einen kalibrierten Pressure Advance.',
+    flow_cali_pa: 'Nicht nötig: Das Filamentprofil hat schon einen kalibrierten Pressure Advance.',
     timelapse: 'Zeitraffer',
     preview_failed: 'Vorschau nicht verfügbar',
     cost: 'Filament ca. {cost}',

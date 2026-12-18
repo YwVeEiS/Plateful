@@ -155,9 +155,9 @@ function round(n) {
   return Math.round(n * 10) / 10;
 }
 
-/** Default of "Let the printer measure flow dynamics" (X1 at the print start): off when every slot the print
- *  uses has a pressure advance in its profile (paTools: {index: true/false} from /calibrations/pressure-advance),
- *  on otherwise. Unknown slots count as without. */
+/** Whether the X1's own flow dynamics measurement would help: false when every slot the print uses has a
+ *  pressure advance in its profile (paTools: {index: true/false} from /calibrations/pressure-advance), true
+ *  otherwise. Unknown slots count as without. Only drives the hint; the switch is always off by default. */
 export function flowCaliDefault(paTools, mapping) {
   const used = [...new Set((mapping ?? []).filter((m) => m != null && m >= 0))];
   if (!used.length) return true;

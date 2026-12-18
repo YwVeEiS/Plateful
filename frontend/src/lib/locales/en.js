@@ -729,7 +729,7 @@ export default {
     bed_level: 'Level the bed first',
     flow_cali: 'Let the printer measure flow dynamics',
     flow_cali_sub: 'The printer measures pressure advance itself before printing (a few minutes).',
-    flow_cali_pa: 'Off: the filament profile already has a calibrated pressure advance.',
+    flow_cali_pa: 'Not needed: the filament profile already has a calibrated pressure advance.',
     timelapse: 'Timelapse',
     preview_failed: 'Preview not available',
     cost: 'Filament approx. {cost}',

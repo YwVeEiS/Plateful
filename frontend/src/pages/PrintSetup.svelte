@@ -160,13 +160,12 @@
   const isBambu = $derived(printer?.protocol === 'bambu');
   // bed levelling and timelapse switches exist for Bambu and the U1; other Klipper printers start plainly
   const hasOptions = $derived(isBambu || printer?.model === 'snapmaker_u1');
-  // X1 (lidar): the printer can measure flow dynamics (pressure advance) itself at the start. Default on, off
-  // when every slot the print uses has a pressure advance in its profile (e.g. from Plateful's calibration);
-  // a switch flipped by hand stays. P1/A1 have no lidar: no switch, always off.
+  // X1 (lidar): the printer can measure flow dynamics (pressure advance) itself at the start. Always off by
+  // default; the hint says when every slot the print uses already has a pressure advance in its profile.
+  // P1/A1 have no lidar: no switch, always off.
   const autoFlow = $derived(isBambu && !!model?.auto_flow);
   let paTools = $state(null); // {index: profile has a PA} of the chosen printer
   let paFor = 0;
-  let flowTouched = $state(false);
   const usesPa = $derived(autoFlow && !!paTools && !flowCaliDefault(paTools, mapping));
   $effect(() => {
     const id = printerId;
@@ -176,10 +175,6 @@
     get(`/calibrations/pressure-advance?printer_id=${id}`)
       .then((r) => my === paFor && (paTools = r.tools ?? {}))
       .catch(() => my === paFor && (paTools = {}));
-  });
-  $effect(() => {
-    const on = autoFlow && flowCaliDefault(paTools, mapping);
-    if (!untrack(() => flowTouched)) options.flow_cali = on;
   });
   const creatorPossible = $derived(file?.ext === '.3mf' && !!analysis.creator_settings);
   // in the app with "Slice on this device": the server prepares, Orca runs here (lib/device.js)
@@ -517,7 +512,7 @@
     const p = printerById(id);
     plateType = p?.settings?.plate ?? store.catalog?.models?.[p?.model]?.default_plate ?? 'textured';
     options.bed_level = true;
-    flowTouched = false;
+    options.flow_cali = false;
     // Orca profiles belong to one printer
     if (isSys(processProfile)) processProfile = null;
     if (filProfiles.some(isSys)) filProfiles = filProfiles.map((v) => (isSys(v) ? null : v));
@@ -1346,7 +1341,7 @@
               <List header={t('print.options')}>
                 <Row title={t('print.bed_level')}>{#snippet trailing()}<Switch bind:checked={options.bed_level} label={t('print.bed_level')} />{/snippet}</Row>
                 {#if autoFlow}
-                  <Row title={t('print.flow_cali')} subtitle={t(usesPa ? 'print.flow_cali_pa' : 'print.flow_cali_sub')}>{#snippet trailing()}<Switch bind:checked={options.flow_cali} onchange={() => (flowTouched = true)} label={t('print.flow_cali')} />{/snippet}</Row>
+                  <Row title={t('print.flow_cali')} subtitle={t(usesPa ? 'print.flow_cali_pa' : 'print.flow_cali_sub')}>{#snippet trailing()}<Switch bind:checked={options.flow_cali} label={t('print.flow_cali')} />{/snippet}</Row>
                 {/if}
                 <Row title={t('print.timelapse')}>{#snippet trailing()}<Switch bind:checked={options.timelapse} label={t('print.timelapse')} />{/snippet}</Row>
               </List>
