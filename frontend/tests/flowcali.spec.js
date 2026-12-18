@@ -1,5 +1,5 @@
 // X1's own flow dynamics calibration: the switch at the print start only for printers with a lidar (catalog
-// auto_flow), off when the slot's profile has a pressure advance, on otherwise; no switch for the P1S. The calibration screen tells X1 owners the printer can measure PA.
+// auto_flow), always off by default (the hint says when the slot's profile has a pressure advance); no switch for the P1S. The calibration screen tells X1 owners the printer can measure PA.
 import { test, expect } from '@playwright/test';
 import { answer, cubeStl } from './fixtures/api.js';
 
@@ -50,12 +50,12 @@ async function openMore(page) {
 
 test.use({ viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true });
 
-test('X1C ohne kalibrierten PA: Schalter an', async ({ page }) => {
+test('X1C ohne kalibrierten PA: Schalter aus', async ({ page }) => {
   await mockApi(page, { model: 'bambu_x1c', pa: { 0: false, 1: false } });
   await page.goto('/#/print/1');
   await openMore(page);
   const sw = flowSwitch(page, 'Flow Dynamics vom Drucker messen lassen');
-  await expect(sw).toHaveAttribute('aria-checked', 'true');
+  await expect(sw).toHaveAttribute('aria-checked', 'false');
   await expect(page.getByText('Der Drucker misst Pressure Advance vor dem Druck selbst')).toBeVisible();
   const w = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(w).toBeLessThanOrEqual(0);
