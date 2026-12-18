@@ -55,9 +55,22 @@ def _adopted(entry: dict, t: dict) -> bool:
             and (t.get("color") or "").upper()[:7] == (entry.get("color") or "").upper()[:7])
 
 
+def _current(profile: dict | None) -> dict | None:
+    """An Orca profile saved under a name Orca has since changed (`renamed_from`) is shown with its new name."""
+    if not profile or profile.get("id") or not profile.get("name"):
+        return profile
+    from ..engine import slicer  # late: slicer pulls in a lot
+    from ..engine.profiles import ProfileError
+    try:
+        name = slicer.library().current("filament", profile["name"])
+    except (OSError, ProfileError):
+        return profile
+    return profile if name == profile["name"] else {**profile, "name": name}
+
+
 def apply(t: dict, entry: dict) -> dict:
     out = {**t, "type": entry["type"], "color": entry["color"], "empty": False, "manual": True,
-           "profile": entry.get("profile")}
+           "profile": _current(entry.get("profile"))}
     for k in ("sub_type", "vendor"):
         if entry.get(k):
             out[k] = entry[k]

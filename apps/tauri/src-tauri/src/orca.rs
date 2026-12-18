@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use tauri::Manager;
 
-pub const VERSION: &str = "2.4.1";
+pub const VERSION: &str = "2.4.2";
 
 struct Asset {
     url: &'static str,
@@ -23,21 +23,21 @@ struct Asset {
 
 #[cfg(target_os = "macos")]
 const ASSET: Option<Asset> = Some(Asset {
-    url: "https://github.com/Snapmaker/OrcaSlicer/releases/download/v2.4.1/Snapmaker_Orca_Mac_universal_V2.4.1.dmg",
-    sha256: "7a590830a39835d103cd00f06f558eb0332fb4feda761e9397724c554720815f",
-    size: 274_143_110,
+    url: "https://github.com/Snapmaker/OrcaSlicer/releases/download/v2.4.2/Snapmaker_Orca_Mac_universal_V2.4.2.dmg",
+    sha256: "4fcac3352090892a7f7c497483843dd60675bfdd9d51a04371ece1ef60d79549",
+    size: 263_742_550,
 });
 #[cfg(windows)]
 const ASSET: Option<Asset> = Some(Asset {
-    url: "https://github.com/Snapmaker/OrcaSlicer/releases/download/v2.4.1/Snapmaker_Orca_Windows_V2.4.1_portable.zip",
-    sha256: "1f002e2168c576f800bcfd0509b5e164b5ad65a0963abc2bef8317d929d48c9d",
-    size: 175_353_541,
+    url: "https://github.com/Snapmaker/OrcaSlicer/releases/download/v2.4.2/Snapmaker_Orca_Windows_V2.4.2_portable.zip",
+    sha256: "a688de4c12daa38c53f3d9715853c5a4cf9b686db93a984fc877855f895cfe25",
+    size: 167_957_066,
 });
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 const ASSET: Option<Asset> = Some(Asset {
-    url: "https://github.com/Snapmaker/OrcaSlicer/releases/download/v2.4.1/Snapmaker_Orca_Linux_AppImage_Ubuntu2404_V2.4.1.AppImage",
-    sha256: "2b5117e22d04a3a27bcdfc5a873c55d28ff3b7ce9721946de1f134fa97d2cc06",
-    size: 137_423_352,
+    url: "https://github.com/Snapmaker/OrcaSlicer/releases/download/v2.4.2/Snapmaker_Orca_Linux_ubuntu_2404_V2.4.2.AppImage",
+    sha256: "aa0a0fd603f8070911edd6346dafc388daf75e1d3fe08cff8f8c910e36f07b58",
+    size: 137_746_936,
 });
 #[cfg(not(any(target_os = "macos", windows, all(target_os = "linux", target_arch = "x86_64"))))]
 const ASSET: Option<Asset> = None;
@@ -69,7 +69,8 @@ pub fn paths(o: &Path) -> (PathBuf, PathBuf) {
         let app = o.join("Snapmaker Orca.app").join("Contents");
         (app.join("MacOS").join("Snapmaker_Orca"), app.join("Resources").join("profiles"))
     } else if cfg!(windows) {
-        (o.join("orca-slicer.exe"), o.join("resources").join("profiles"))
+        // the portable ZIP has snapmaker-orca.exe (2.4.1 and 2.4.2), not OrcaSlicer's orca-slicer.exe
+        (o.join("snapmaker-orca.exe"), o.join("resources").join("profiles"))
     } else {
         (o.join("squashfs-root").join("AppRun"), o.join("squashfs-root").join("resources").join("profiles"))
     }

@@ -517,7 +517,8 @@ def pick_filament(lib: Library, model_id: str, material: str | None, sub_type: s
             s += 3
         if "generic" in words:
             s += 1
-        if words & {"support", "esd", "translucent", "glow", "metal", "marble", "sparkle", "galaxy", "wood", "aero"} - sub:
+        if words & {"support", "esd", "translucent", "glow", "metal", "marble", "sparkle", "galaxy", "wood", "aero",
+                     "gradient", "starlight"} - sub:
             s -= 5  # special filaments only when asked for
         if "basic" in words and not sub:
             s += 1

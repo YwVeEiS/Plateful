@@ -115,7 +115,7 @@ def test_take_stores_file_once(client, admin, models):
 
 
 def test_prepare_drops_bambu_app_without_project_settings(models, tmp_path):
-    """Orca 2.4.1 crashes on Bambu files without project settings (its own test models) unless the line is gone."""
+    """Orca 2.4.1 and 2.4.2 crash on Bambu files without project settings (its own test models) unless the line is gone."""
     from app.engine import files3d
     src = tmp_path / "bambu.3mf"
     with zipfile.ZipFile(models / "3DBenchy.3mf") as z:

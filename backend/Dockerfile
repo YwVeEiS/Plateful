@@ -2,7 +2,7 @@
 # Optionally your own code can be mounted under /code (see start.sh), otherwise the built-in version runs.
 # Based on Ubuntu 24.04 because the Orca AppImage is built for it.
 
-ARG ORCA_VERSION=2.4.1
+ARG ORCA_VERSION=2.4.2
 
 # --- Download the engine, check the checksum against GitHub, unpack -----------------------------
 FROM ubuntu:24.04 AS engine
@@ -10,7 +10,7 @@ ARG ORCA_VERSION
 RUN apt-get update && apt-get install --no-install-recommends -y ca-certificates curl jq \
     && rm -rf /var/lib/apt/lists/*
 COPY docker/fetch-appimage.sh /usr/local/bin/fetch-appimage.sh
-RUN sh /usr/local/bin/fetch-appimage.sh Snapmaker/OrcaSlicer "v$ORCA_VERSION" "Linux_AppImage_Ubuntu2404" /opt/orca
+RUN sh /usr/local/bin/fetch-appimage.sh Snapmaker/OrcaSlicer "v$ORCA_VERSION" "Linux_.*[Uu]buntu_?2404" /opt/orca
 
 # --- HMS texts of Bambu printers from Bambu Studio (AGPL-3.0, see THIRD_PARTY.md), compacted ---------
 FROM ubuntu:24.04 AS hms
