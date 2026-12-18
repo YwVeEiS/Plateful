@@ -7,7 +7,7 @@ the material in it ("PETG in slot 2 is not calibrated yet").
 Read-only on jobs, slices, files, calibrations and print_feedback. The only thing stored is the account's choice
 (card hidden, steps skipped) in `users.settings.learn`: no table of its own, no migration.
 
-A new calibration (K2 fit/shrink, K3 …) is one entry in CALIB_STEPS; its label and text come from the calib locale
+A new calibration (K2 fit/shrink …) is one entry in CALIB_STEPS; its label and text come from the calib locale
 (`calib.kind.<kind>`, `calib.explain.<kind>`).
 """
 from __future__ import annotations
@@ -33,6 +33,7 @@ CALIB_STEPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("pa", APPLIED),
     ("retract", APPLIED),
     ("mvs", APPLIED),
+    ("overhang", APPLIED),
 )
 # steps in order; calibration steps are "calib_<kind>"
 STEPS: tuple[str, ...] = ("printer", "test_print", *(f"calib_{k}" for k, _ in CALIB_STEPS),

@@ -19,6 +19,10 @@ profiles, like the test models in samples.py; a test is hidden when its model is
   clearance per side, and the hexagon pin printed in the loosest one). The user taps the tightest hole the pin
   still goes into. Result: the clearance per side as information per printer and material (calibration.py), a
   model can take it as `xy_hole_compensation` (files.prefs, only on request). No profile value.
+- overhang (K3): a plate made here: fins with an overhang of 30 … 70° from vertical (5° steps) and bridges of
+  10 … 50 mm (10 mm steps), printed without supports. The user taps the last clean overhang and the longest clean
+  bridge. Result: the printer's limits per printer and material (calibration.py), used by the smart settings
+  (lib/detect.js) instead of the fixed 55° and 20 mm. No profile value; at most OVERHANG_MAX is kept.
 
 The process overrides are the ones of Orca's GUI calibration (Plater.cpp, OrcaSlicer 2.3.1), the G-code
 commands the ones of its GCodeWriter. Orca's CLI has no calibration mode, so Plateful does it here.
@@ -35,10 +39,10 @@ from pathlib import Path
 from .. import config
 from . import gcode, scene, sinking
 
-KINDS = ("flow", "pa", "temp", "retract", "retract_speed", "mvs", "fit")
+KINDS = ("flow", "pa", "temp", "retract", "retract_speed", "mvs", "overhang", "fit")
 # recommended order (Orca, Ellis): temperature, flow, pressure advance, then retraction, then max volumetric speed;
-# fit last (it measures the result of all the others)
-ORDER = ("temp", "flow", "pa", "retract", "retract_speed", "mvs", "fit")
+# then overhangs and bridges (they depend on cooling and flow), fit last (it measures the result of all the others)
+ORDER = ("temp", "flow", "pa", "retract", "retract_speed", "mvs", "overhang", "fit")
 # offered, but not part of the "next test" path
 OPTIONAL = ("retract_speed",)
 # tests with one value per height (a tower to tap); flow is a plate of fields
@@ -55,6 +59,15 @@ FIT_MODEL = "OrcaToleranceTest.stl"   # in handy_models (config.ORCA_MODELS), li
 FIT_HOLES = ((-27.305, 6.0, 0.0), (-18.375, 6.1, 0.05), (-9.275, 6.2, 0.1), (0.0, 6.4, 0.2), (9.51, 6.6, 0.3),
              (19.245, 6.8, 0.4))
 FIT_SIZE = (57.94, 14.4)
+
+# overhangs and bridges (K3): fins with the overhang angle from vertical, bridges between two pillars
+OVERHANG_ANGLES = tuple(range(30, 75, 5))   # 30 … 70°
+OVERHANG_MAX = 65                           # kept at most (a wrong pick would print without needed supports)
+OVERHANG_FIN = (5.0, 8.0, 8.0)              # fin: width on the bed, height, depth (mm)
+BRIDGE_LENGTHS = (10, 20, 30, 40, 50)       # mm
+BRIDGE_PILLAR = (4.0, 6.0, 6.0)             # pillar: width, height, depth; the deck is the top BRIDGE_DECK mm
+BRIDGE_DECK = 1.2
+OVERHANG_GAP = 3.0                          # between fins and between bridges
 
 # nozzle temperature span per material (hot → cold), 5 °C per block
 TEMP_RANGES = {"PLA": (230, 190), "PETG": (260, 230), "ABS": (270, 240), "ASA": (270, 240), "TPU": (240, 210)}
@@ -89,7 +102,8 @@ MVS_SEGMENTS = 120
 # rough time and filament per test on a 0.4 mm nozzle (shown before slicing; the slice says exactly)
 ESTIMATE = {"flow": (30, 15), "pa": (20, 12), "temp": (55, 17),  # measured on U1/P1S (default range)
             "retract": (12, 1), "retract_speed": (8, 1), "mvs": (15, 7),  # K1: U1/P1S slices, PLA
-            "fit": (15, 3)}  # K2: U1/P1S slices, PLA
+            "fit": (15, 3),  # K2: U1/P1S slices, PLA
+            "overhang": (30, 8)}  # K3: U1/P1S slices, PLA (24 and 32 min)
 
 FLAVORS = ("klipper", "bambu", "marlin", "prusa", "reprap")
 
@@ -118,7 +132,7 @@ def model_path(kind: str, fine: bool = False) -> Path:
 
 
 def available(kind: str) -> bool:
-    if kind == "mvs":
+    if kind in ("mvs", "overhang"):
         return True  # made here
     return model_path(kind).is_file()
 
@@ -180,7 +194,7 @@ def default_params(kind: str, material: str, bowden: bool = False, ctx: dict | N
     ctx = ctx or {}
     if kind == "flow":
         return {"fine": False}
-    if kind == "fit":
+    if kind in ("fit", "overhang"):
         return {}  # nothing to adjust
     if kind == "pa":
         start, end, step = PA_DEFAULTS[bool(bowden)]
@@ -220,7 +234,7 @@ def clean_params(kind: str, raw: dict | None, material: str, bowden: bool = Fals
     try:
         if kind == "flow":
             p["fine"] = bool(raw.get("fine", p["fine"]))
-        elif kind == "fit":
+        elif kind in ("fit", "overhang"):
             pass
         elif kind == "pa":
             _range(p, raw, 4)
@@ -527,8 +541,127 @@ def build_fit(dst: Path, center: tuple[float, float]) -> dict:
     return {"holes": holes, "bar": [round(w, 2), round(h, 2)], "pin": len(FIT_HOLES)}
 
 
+def _ear_clip(poly: list[tuple[float, float]]) -> list[tuple[int, int, int]]:
+    """Triangles of a simple polygon (counter-clockwise), by cutting off ears."""
+    idx = list(range(len(poly)))
+    out = []
+
+    def cross(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+    def inside(p, a, b, c):
+        return cross(a, b, p) >= -1e-9 and cross(b, c, p) >= -1e-9 and cross(c, a, p) >= -1e-9
+
+    guard = 0
+    while len(idx) > 3 and guard < 10000:
+        guard += 1
+        for k in range(len(idx)):
+            i0, i1, i2 = idx[k - 1], idx[k], idx[(k + 1) % len(idx)]
+            a, b, c = poly[i0], poly[i1], poly[i2]
+            if cross(a, b, c) <= 1e-9:
+                continue  # reflex or flat corner
+            if any(inside(poly[j], a, b, c) for j in idx if j not in (i0, i1, i2)):
+                continue
+            out.append((i0, i1, i2))
+            idx.pop(k)
+            break
+        else:
+            raise CalibError("calib_build_failed")
+    out.append(tuple(idx))
+    return out
+
+
+def prism(poly: list[tuple[float, float]], depth: float, x0: float = 0.0, y0: float = 0.0
+          ) -> tuple[list[tuple[float, float, float]], list[tuple[int, int, int]]]:
+    """A closed solid: the profile poly in the x-z plane (counter-clockwise seen from the front, −y), from y0 to
+    y0 + depth, moved by x0. → (vertices, triangles with outward normals)."""
+    n = len(poly)
+    verts = [(x0 + x, y0, z) for x, z in poly] + [(x0 + x, y0 + depth, z) for x, z in poly]
+    tris = []
+    for a, b, c in _ear_clip(poly):
+        tris.append((a, b, c))              # front (y0): normal −y
+        tris.append((n + a, n + c, n + b))  # back: normal +y
+    for i in range(n):
+        j = (i + 1) % n
+        tris += [(i, n + j, j), (i, n + i, n + j)]
+    return verts, tris
+
+
+def overhang_fin(angle: float) -> list[tuple[float, float]]:
+    """Profile of a fin: a vertical back, the front leaning out by `angle` from vertical."""
+    w, h, _d = OVERHANG_FIN
+    return [(0.0, 0.0), (w, 0.0), (w + h * math.tan(math.radians(angle)), h), (0.0, h)]
+
+
+def bridge_profile(length: float) -> list[tuple[float, float]]:
+    """Profile of a bridge: two pillars, the deck between them at the top."""
+    w, h, _d = BRIDGE_PILLAR
+    lo = h - BRIDGE_DECK
+    return [(0.0, 0.0), (w, 0.0), (w, lo), (w + length, lo), (w + length, 0.0), (2 * w + length, 0.0),
+            (2 * w + length, h), (0.0, h)]
+
+
+def _mesh_xml(verts, tris) -> str:
+    vx = "".join(f'<vertex x="{x:.4f}" y="{y:.4f}" z="{z:.4f}"/>' for x, y, z in verts)
+    tx = "".join(f'<triangle v1="{a}" v2="{b}" v3="{c}"/>' for a, b, c in tris)
+    return f"<mesh><vertices>{vx}</vertices><triangles>{tx}</triangles></mesh>"
+
+
+def build_overhang(dst: Path, center: tuple[float, float]) -> dict:
+    """Fins (two rows, 30 … 50° in the back, 55 … 70° in front) on the left, bridges (one per row, shortest at the
+    back) on the right; each part its own object. → layout: fins and bridges (number, value, outline in plate
+    coordinates, mm from the plate's front left corner)."""
+    fw, fh, fd = OVERHANG_FIN
+    bw, bh, bd = BRIDGE_PILLAR
+    gap = OVERHANG_GAP
+    rows = (OVERHANG_ANGLES[:5], OVERHANG_ANGLES[5:])
+    parts = []  # (name, profile, depth, x, y)
+    fins, bridges = [], []
+    row_w = []
+    for r, angles in enumerate(rows):
+        y = (len(rows) - 1 - r) * (fd + gap)  # first row at the back
+        x = 0.0
+        for a in angles:
+            prof = overhang_fin(a)
+            w = max(px for px, _ in prof)
+            parts.append((f"Overhang {a}", prof, fd, x, y))
+            fins.append({"n": len(fins) + 1, "angle": a, "box": [round(x, 2), round(y, 2), round(x + w, 2), round(y + fd, 2)],
+                         "base": fw, "height": fh})
+            x += w + gap
+        row_w.append(x - gap)
+    fins_w = max(row_w)
+    fins_d = len(rows) * fd + (len(rows) - 1) * gap
+    bx = fins_w + 2 * gap
+    for k, length in enumerate(BRIDGE_LENGTHS):
+        y = (len(BRIDGE_LENGTHS) - 1 - k) * (bd + gap)  # shortest at the back
+        prof = bridge_profile(length)
+        parts.append((f"Bridge {length}", prof, bd, bx, y))
+        bridges.append({"n": k + 1, "length": length,
+                        "box": [round(bx, 2), round(y, 2), round(bx + 2 * bw + length, 2), round(y + bd, 2)],
+                        "pillar": bw, "height": bh, "deck": BRIDGE_DECK})
+    width = bx + 2 * bw + max(BRIDGE_LENGTHS)
+    depth = max(fins_d, len(BRIDGE_LENGTHS) * bd + (len(BRIDGE_LENGTHS) - 1) * gap)
+    # fins centred in depth next to the bridges
+    dy_fins = (depth - fins_d) / 2
+    for f in fins:
+        f["box"][1] = round(f["box"][1] + dy_fins, 2)
+        f["box"][3] = round(f["box"][3] + dy_fins, 2)
+    ox, oy = center[0] - width / 2, center[1] - depth / 2
+    res, items = [], []
+    for i, (name, prof, d, x, y) in enumerate(parts):
+        if name.startswith("Overhang"):
+            y += dy_fins
+        verts, tris = prism(prof, d, x, y)
+        res.append(f'<object id="{i + 1}" name="{name}" type="model">{_mesh_xml(verts, tris)}</object>')
+        items.append(f'<item objectid="{i + 1}" transform="1 0 0 0 1 0 0 0 1 {ox:.4f} {oy:.4f} 0"/>')
+    _write(dst, _model_xml("".join(res), "".join(items)))
+    return {"fins": fins, "bridges": bridges, "size": [round(width, 2), round(depth, 2)], "max_angle": OVERHANG_MAX}
+
+
 def build(kind: str, dst: Path, machine: dict, p: dict) -> dict:
     center = bed_center(machine)
+    if kind == "overhang":
+        return build_overhang(dst, center)
     if kind == "fit":
         return build_fit(dst, center)
     if kind == "flow":
@@ -581,6 +714,9 @@ MVS_PROCESS = {
     "brim_width": 3, "brim_object_gap": 0, "seam_slope_type": "none", "max_volumetric_extrusion_rate_slope": 0,
     "alternate_extra_wall": 0,
 }
+# overhangs and bridges: no supports (that is the test), a brim so the thin fins stay on the bed; overhang and bridge
+# settings stay as the profile prints them
+OVERHANG_PROCESS = {"enable_support": 0, "brim_type": "outer_only", "brim_width": 3, "brim_object_gap": 0}
 # the fit test measures holes as they come out: no compensation of the profile (a model gets its own value)
 FIT_PROCESS = {"xy_hole_compensation": 0, "xy_contour_compensation": 0, "brim_type": "no_brim"}
 TEMP_PROCESS = {
@@ -652,6 +788,9 @@ def apply(calib: dict, inp: Path, process: dict, fils: list[dict], machine: dict
         for f in fils:
             _set(f, "filament_max_volumetric_speed", 200)  # Orca must not slow down the vase on its own
             _set(f, "slow_down_layer_time", 0)
+    elif kind == "overhang":
+        for k, v in OVERHANG_PROCESS.items():
+            _set(process, k, v)
     elif kind == "fit":
         for k, v in FIT_PROCESS.items():
             _set(process, k, v)
@@ -861,6 +1000,17 @@ def postprocess(workdir: Path, output: str, kind: str, p: dict, fl: str) -> int:
 
 
 # --- Results ---------------------------------------------------------------------------------------
+
+def overhang_result(layout: dict, fin: int, bridge: int) -> dict:
+    """K3: the last clean fin and the longest clean bridge (1-based) → {"value": angle, "values": {…}}. The angle
+    is kept at most at OVERHANG_MAX."""
+    f = next((x for x in layout.get("fins") or [] if x["n"] == fin), None)
+    b = next((x for x in layout.get("bridges") or [] if x["n"] == bridge), None)
+    if not f or not b:
+        raise CalibError("choice_invalid")
+    a = min(int(f["angle"]), OVERHANG_MAX)
+    return {"value": a, "values": {"overhang_angle": a, "bridge_length": int(b["length"])}}
+
 
 def result(kind: str, layout: dict, choice: int, base: dict) -> dict:
     """Chosen field/band (1-based) → {"value", "values": {Orca key: value}}. base: current profile values."""

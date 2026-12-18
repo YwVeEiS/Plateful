@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatValue, percent, bandValue, bandHeight, flowView, towerBands, changes, nextTest, RANGE_INPUT, clearance, fitView } from './calib.js';
+import { formatValue, percent, bandValue, bandHeight, flowView, towerBands, changes, nextTest, RANGE_INPUT, clearance, fitView, overhangView } from './calib.js';
 
 test('values as the user reads them', () => {
   assert.equal(formatValue('filament_flow_ratio', 0.98), '0.98');
@@ -73,4 +73,23 @@ test('fit (K2)', () => {
   const tests = ['mvs', 'fit'].map((kind) => ({ kind, available: true }));
   assert.equal(nextTest(tests, 'mvs'), 'fit');
   assert.equal(nextTest(tests, 'fit'), null);
+});
+
+test('overhang test (K3): values and drawings', () => {
+  assert.equal(formatValue('overhang_angle', 55), '55°');
+  assert.equal(formatValue('bridge_length', 40), '40 mm');
+  const lay = {
+    fins: [30, 45, 70].map((a, i) => ({ n: i + 1, angle: a, base: 5, height: 8 })),
+    bridges: [10, 50].map((l, i) => ({ n: i + 1, length: l, pillar: 4, height: 6, deck: 1.2 })),
+    max_angle: 65,
+  };
+  const v = overhangView(lay);
+  assert.equal(v.maxAngle, 65);
+  assert.deepEqual(v.fins.map((f) => f.angle), [30, 45, 70]);
+  // one scale for all fins: the 70° one sets the width; a 45° fin leans out by its height
+  assert.ok(v.fins.every((f) => f.viewBox === v.fins[0].viewBox));
+  assert.equal(v.fins[1].points, '1,9 6,9 14,1 1,1');
+  assert.equal(v.bridges[0].points.split(' ').length, 8);
+  assert.equal(v.bridges[1].viewBox, '0 0 60 8');
+  assert.deepEqual(overhangView(null), { fins: [], bridges: [], maxAngle: null });
 });

@@ -110,12 +110,14 @@
     return cutMesh(THREE, pos, min + z);
   }
 
-  /** Smart settings (lib/detect.js) for what the view shows now; marks overhangs red. null without a model. */
-  export async function detect() {
+  /** Smart settings (lib/detect.js) for what the view shows now; marks overhangs red. null without a model.
+   *  limits: the printer's measured overhang and bridge limits for the material ({overhang_angle, bridge_length},
+   *  calibration K3), otherwise the fixed ones. */
+  export async function detect(limits = null) {
     if (!api) return null;
     const THREE = await import('three');
     const { trianglesOf } = await import('../lib/cut.js');
-    const { analyze, markTriangles } = await import('../lib/detect.js');
+    const { analyze, markTriangles, smartLimits } = await import('../lib/detect.js');
     if (!api) return null;
     api.setOverhangs([]); // the marks themselves must not count
     const parts = (api.editor ? api.editor.objects() : [api.root]).map((o) => trianglesOf(THREE, o, api.root));
@@ -125,7 +127,8 @@
       pos.set(x, o);
       o += x.length;
     }
-    const res = analyze(pos);
+    const { angle, bridge } = smartLimits(limits);
+    const res = analyze(pos, { angle, bridge });
     api.setOverhangs(res ? markTriangles(pos, res) : [], pos);
     if (!res) return null;
     const { supports, adhesion, overhang, footprint, height, regions } = res;
@@ -134,9 +137,9 @@
 
   /** Automatic orientation (Feature 7, lib/orient.js in a worker): lay each object on its own so it needs as
    *  little support as possible and stands safely. all: every object (opening a file), otherwise the chosen
-   *  one or all. strict: only when clearly better (opening a file). One undo step.
+   *  one or all. strict: only when clearly better (opening a file). limits: as for detect(). One undo step.
    *  Returns {turned, overhang, before, steadier} (overhang in mm² of the objects worked on), null without objects. */
-  export async function orientBest({ all = true, strict = true } = {}) {
+  export async function orientBest({ all = true, strict = true, limits = null } = {}) {
     const ed = api?.editor;
     if (!ed) return null;
     const idx = all ? ed.objects().map((_, i) => i) : ed.targetIndices();
@@ -144,10 +147,12 @@
     const THREE = await import('three');
     const { trianglesOf } = await import('../lib/cut.js');
     const { orient } = await import('../lib/orient.js');
+    const { smartLimits } = await import('../lib/detect.js');
     if (!api) return null;
     const objs = ed.objects();
     const list = idx.map((i) => trianglesOf(THREE, objs[i], api.root));
-    const res = await orient(list, { strict });
+    const { angle, bridge } = smartLimits(limits);
+    const res = await orient(list, { strict, angle, bridge });
     if (!api || api.editor !== ed || ed.objects()[idx[0]] !== objs[idx[0]]) return null; // changed meanwhile
     const turn = idx.map((index, k) => ({ index, r: res[k]?.rotation })).filter((x) => x.r);
     if (turn.length) ed.turn(turn);

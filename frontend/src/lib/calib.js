@@ -11,6 +11,8 @@ export function formatValue(key, v) {
   if (key === 'filament_retraction_speed') return `${trim(Number(v), 1)} mm/s`;
   if (key === 'filament_max_volumetric_speed') return `${trim(Number(v), 1)} mm³/s`;
   if (key === 'xy_hole_compensation') return `${trim(Number(v), 2)} mm`;
+  if (key === 'overhang_angle') return `${Math.round(Number(v))}°`;
+  if (key === 'bridge_length') return `${Math.round(Number(v))} mm`;
   return String(v);
 }
 
@@ -70,6 +72,46 @@ export function fitView(layout, margin = 2) {
     return { n: x.n, clearance: x.clearance, cx, cy, r: round(r), points };
   });
   return { viewBox: `0 0 ${round(w + 2 * margin)} ${round(h + 2 * margin)}`, w: round(w), h: round(h), margin, holes, pin: layout?.pin ?? null };
+}
+
+/**
+ * The overhang test (K3) from the front, one small drawing per part (each with its own viewBox, the bed at the
+ * bottom): fins (vertical back, front leaning out by the angle) and bridges (two pillars, the deck between them).
+ * Fins share one scale, bridges another, so the steps can be compared.
+ * → { fins: [{ n, angle, viewBox, points }], bridges: [{ n, length, viewBox, points }], maxAngle }
+ */
+export function overhangView(layout, margin = 1) {
+  const fins = layout?.fins ?? [];
+  const bridges = layout?.bridges ?? [];
+  const finW = Math.max(1, ...fins.map((f) => (f.base ?? 5) + (f.height ?? 8) * Math.tan((f.angle * Math.PI) / 180)));
+  const finH = Math.max(1, ...fins.map((f) => f.height ?? 8));
+  const bW = Math.max(1, ...bridges.map((b) => 2 * (b.pillar ?? 4) + b.length));
+  const bH = Math.max(1, ...bridges.map((b) => b.height ?? 6));
+  return {
+    fins: fins.map((f) => {
+      const h = f.height ?? 8;
+      const base = f.base ?? 5;
+      const reach = h * Math.tan((f.angle * Math.PI) / 180);
+      const y0 = margin + finH;
+      return { n: f.n, angle: f.angle, viewBox: `0 0 ${round(finW + 2 * margin)} ${round(finH + 2 * margin)}`,
+        points: pts([[margin, y0], [margin + base, y0], [margin + base + reach, y0 - h], [margin, y0 - h]]) };
+    }),
+    bridges: bridges.map((b) => {
+      const w = b.pillar ?? 4;
+      const h = b.height ?? 6;
+      const lo = h - (b.deck ?? 1.2);
+      const x = margin;
+      const y0 = margin + bH;
+      const r = x + 2 * w + b.length;
+      return { n: b.n, length: b.length, viewBox: `0 0 ${round(bW + 2 * margin)} ${round(bH + 2 * margin)}`,
+        points: pts([[x, y0], [x + w, y0], [x + w, y0 - lo], [r - w, y0 - lo], [r - w, y0], [r, y0], [r, y0 - h], [x, y0 - h]]) };
+    }),
+    maxAngle: layout?.max_angle ?? null,
+  };
+}
+
+function pts(list) {
+  return list.map(([a, b]) => `${round(a)},${round(b)}`).join(' ');
 }
 
 /**

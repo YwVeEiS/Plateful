@@ -1,7 +1,7 @@
 <script>
   // Guided calibration (feature 3), More → Calibrate and "Calibrate" in the slot sheet (?printer=&tool=).
   // 1. printer and slot, 2. pick a test (temperature → flow → pressure advance → retraction → max volumetric
-  // speed → fit), 3. the test itself (CalibRun:
+  // speed → overhangs and bridges → fit), 3. the test itself (CalibRun:
   // slice, print, evaluate, apply). Backend: calibration.py. The value goes into the slot's own filament profile.
   import Page from '../../components/Page.svelte';
   import List from '../../components/List.svelte';
@@ -94,6 +94,11 @@
     return info?.latest?.[kind]?.status === 'applied';
   }
 
+  // overhang and bridge limits (K3): "55° · 40 mm"
+  function limitsText(l) {
+    return l ? `${formatValue('overhang_angle', l.overhang_angle)} · ${formatValue('bridge_length', l.bridge_length)}` : '–';
+  }
+
   function printerName(id) {
     return printers.find((p) => p.id === id)?.name ?? '';
   }
@@ -143,6 +148,9 @@
           <Row title={t('calib.value.xy_hole_compensation')} subtitle={t('calib.fit_now_sub')}>
             {#snippet trailing()}<span class="val">{info.fit ? clearance(info.fit.clearance) : '–'}</span>{/snippet}
           </Row>
+          <Row title={t('calib.value.overhang_limits')} subtitle={t('calib.overhang_now_sub')}>
+            {#snippet trailing()}<span class="val">{limitsText(info.overhang_limits)}</span>{/snippet}
+          </Row>
         </List>
 
         <List header={t('calib.tests')} footer={t('calib.tests_footer')}>
@@ -166,6 +174,7 @@
                   {/if}
                   {#if x.kind === 'pa' && info.printer.bambu}<p class="sub small">{t('calib.bambu_pa')}</p>{/if}
                   {#if x.kind === 'retract' && !done('pa')}<p class="sub small">{t('calib.retract_after_pa')}</p>{/if}
+                  {#if x.kind === 'overhang' && info.overhang_limits}<p class="sub small">{t('calib.overhang_known', { v: limitsText(info.overhang_limits) })}</p>{/if}
                   {#if x.kind === 'fit' && info.fit}<p class="sub small">{t('calib.fit_known', { v: clearance(info.fit.clearance) })}</p>{/if}
                 </div>
               </div>
