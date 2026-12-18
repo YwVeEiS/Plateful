@@ -41,7 +41,8 @@ def empty_state() -> dict:
             "temps": {}, "tools": [], "error": None, "message": None, "updated": None,
             "light": None, "speed": None, "fans": {}, "active_tool": None,
             "skipped_objects": [], "current_object": None,
-            "nozzle": None}  # what the printer reports: {"diameter": "0.4", "type": "hardened_steel" | None}
+            "nozzle": None,  # what the printer reports: {"diameter": "0.4", "type": "hardened_steel" | None}
+            "changer": None}  # filament changer Plateful reads itself where it isn't the printer's own: "qidi_box"
 
 
 # Speed levels as on Bambu (percent of normal speed)

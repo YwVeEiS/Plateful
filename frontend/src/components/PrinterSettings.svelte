@@ -12,6 +12,7 @@
   import { t, errorText } from '../lib/i18n.svelte.js';
   import { toast } from '../lib/ui.svelte.js';
   import { store, upsertPrinter, modelLabel, refreshCatalog } from '../lib/printers.svelte.js';
+  import { isQidiModel, hasQidiBox } from '../lib/qidi.js';
 
   let { printer = $bindable(null) } = $props();
 
@@ -157,7 +158,9 @@
         <p class="note">{nozzleNote}</p>
         <Field label={t('printers.power_w')} hint={t('printers.power_hint', { w: printer.power_w_default ?? 120 })}
                bind:value={power} inputmode="numeric" placeholder={String(printer.power_w_default ?? 120)} />
-        {#if canLanes}
+        {#if canLanes && hasQidiBox(printer.state)}
+          <p class="lbl">{t('qidi.lanes_box')}</p>
+        {:else if canLanes}
           <Field label={t('printers.lanes')} hint={t('printers.lanes_hint')} bind:value={lanes} inputmode="numeric" />
         {/if}
         <List footer={t('auto_start.hint')}>
@@ -173,6 +176,8 @@
           <Field label={t('add.prusa_password')} hint={t('printers.access_code_keep')} bind:value={code} type="password" />
         {:else if printer.protocol === 'anycubic'}
           <p class="lbl">{t('anycubic.experimental')}</p>
+        {:else if hasQidiBox(printer.state) || isQidiModel(printer.model)}
+          <p class="lbl">{t('qidi.experimental')} {t('qidi.mapping_note')}</p>
         {/if}
         <p class="lbl">{t('detail.extra_cams')}</p>
         {#each cams as c, i}

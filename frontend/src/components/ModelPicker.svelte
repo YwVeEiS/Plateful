@@ -32,6 +32,10 @@
       return words.every((w) => text.includes(w));
     });
   });
+  // QIDI Max4: Snapmaker Orca has no profile for it yet, point to the profile import
+  const max4Missing = $derived(
+    !!all && words.some((w) => w.includes('qidi') || w.includes('max4')) && !all.some((m) => /qidi.*max\s*4/i.test(`${m.vendor} ${m.label}`)),
+  );
   const groups = $derived.by(() => {
     const out = [];
     for (const m of hits.slice(0, LIMIT)) {
@@ -63,6 +67,7 @@
     </List>
   {/each}
   {#if words.length && !hits.length}<p class="muted">{t('add.model_none')}</p>{/if}
+  {#if max4Missing}<p class="muted">{t('qidi.max4_note')}</p>{/if}
   {#if hits.length > LIMIT}<p class="muted">{t('add.model_more', { n: hits.length - LIMIT })}</p>{/if}
 {/if}
 

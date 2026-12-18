@@ -13,6 +13,7 @@
   import { t, errorText } from '../lib/i18n.svelte.js';
   import { toast } from '../lib/ui.svelte.js';
   import { store, upsertPrinter, modelLabel, refreshCatalog } from '../lib/printers.svelte.js';
+  import { isQidiModel } from '../lib/qidi.js';
 
   let { open = $bindable(false) } = $props();
 
@@ -28,6 +29,7 @@
   const isBambu = $derived(formProtocol === 'bambu');
   const isPrusa = $derived(formProtocol === 'prusalink');
   const isAnycubic = $derived(formProtocol === 'anycubic');
+  const isQidi = $derived(formProtocol === 'moonraker' && isQidiModel(form?.model));
   let rinkhals = $state(false); // Anycubic with the Rinkhals firmware: reached over Moonraker instead of LAN Mode
   const formLabel = $derived(form?.model ? (picked?.id === form.model ? picked.label : modelLabel(form.model)) : '');
 
@@ -148,6 +150,9 @@
           <p class="note">{t('anycubic.lan_note')}</p>
           <p class="note">{t('anycubic.experimental')}</p>
         {/if}
+      {:else if isQidi}
+        <p class="note">{t('qidi.experimental')}</p>
+        <p class="note">{t('qidi.mapping_note')}</p>
       {/if}
       {#if error}<p class="error">{error}</p>{/if}
       <Button type="submit" size="lg" full busy={saving} disabled={!form.model}>{t('add.connect')}</Button>
