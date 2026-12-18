@@ -172,7 +172,7 @@
                       {t('calib.estimate', { min: x.minutes, g: x.grams })}{done(x.kind) ? ` · ${t('calib.done_once')}` : ''}
                     </p>
                   {/if}
-                  {#if x.kind === 'pa' && info.printer.bambu}<p class="sub small">{t('calib.bambu_pa')}</p>{/if}
+                  {#if x.kind === 'pa' && info.printer.auto_flow}<p class="sub small">{t('calib.x1_pa')}</p>{/if}
                   {#if x.kind === 'retract' && !done('pa')}<p class="sub small">{t('calib.retract_after_pa')}</p>{/if}
                   {#if x.kind === 'overhang' && info.overhang_limits}<p class="sub small">{t('calib.overhang_known', { v: limitsText(info.overhang_limits) })}</p>{/if}
                   {#if x.kind === 'fit' && info.fit}<p class="sub small">{t('calib.fit_known', { v: clearance(info.fit.clearance) })}</p>{/if}

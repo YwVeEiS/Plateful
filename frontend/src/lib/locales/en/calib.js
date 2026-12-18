@@ -43,7 +43,7 @@ export default {
       flow: 'Small patches with a little more or less material. The smoothest patch shows how much filament is really needed.',
       pa: 'A tower with sharp corners. Where the corners are cleanest, the value gives even edges.',
     },
-    bambu_pa: 'Bambu printers also measure pressure advance themselves ("flow calibration" at the start). It is off for this test; afterwards the value from the profile applies.',
+    x1_pa: 'Your X1C can measure PA itself: with "Let the printer measure flow dynamics" at the print start it scans a short line with its lidar and uses the measured value, which takes a few minutes each time. This test is the alternative: measure once, the value goes into the profile, and afterwards the switch at the print start is off by itself.',
     prepare: 'Preparing the test print …',
     preview: 'Preview',
     summary: '{time} · {grams}',

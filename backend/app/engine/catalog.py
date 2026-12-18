@@ -110,6 +110,18 @@ def power_watts(model_id: str | None) -> int:
     return POWER_W_DEFAULT
 
 
+def auto_flow_dynamics(model_id: str | None) -> bool:
+    """Does the printer measure flow dynamics (pressure advance) itself with its lidar at the print start
+    (option `flow_cali`)? Only the X1 family; P1/A1 have no lidar."""
+    if model_id == "bambu_x1c":
+        return True
+    try:
+        m = model(model_id)
+    except (KeyError, ProfileError, TypeError):
+        return False
+    return m.get("protocol") == "bambu" and "X1" in (m.get("machine") or "")
+
+
 QUALITIES = ("fast", "standard", "fine")
 SUPPORTS = ("off", "auto", "everywhere")
 ADHESION = ("auto", "on", "off")

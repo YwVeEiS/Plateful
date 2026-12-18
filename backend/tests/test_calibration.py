@@ -887,3 +887,39 @@ def test_k3_from_start_to_limits(client, u1, no_spoolman):
     # the learning path counts the test
     steps = {s["id"]: s for s in client.get("/api/learn").json()["steps"]}
     assert steps["calib_overhang"]["done"]
+
+
+# --- X1: the printer's own flow dynamics calibration -------------------------------------------
+
+def test_auto_flow_dynamics_only_x1():
+    from app.engine import catalog
+    assert catalog.auto_flow_dynamics("bambu_x1c")
+    assert not catalog.auto_flow_dynamics("bambu_p1s")
+    assert not catalog.auto_flow_dynamics("snapmaker_u1")
+    assert not catalog.auto_flow_dynamics("nope") and not catalog.auto_flow_dynamics(None)
+
+
+def test_pa_calibrated():
+    assert calibration.pa_calibrated({"enable_pressure_advance": ["1"], "pressure_advance": ["0.03"]})
+    assert calibration.pa_calibrated({"enable_pressure_advance": True})
+    assert not calibration.pa_calibrated({"enable_pressure_advance": ["0"], "pressure_advance": ["0.02"]})
+    assert not calibration.pa_calibrated({})
+
+
+@needs_orca
+def test_pressure_advance_per_slot(client, u1):
+    r = client.get("/api/calibrations/pressure-advance", params={"printer_id": u1})
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["auto_flow"] is False and "1" in d["tools"]
+    conn = db.connect()
+    try:
+        user = dict(conn.execute("SELECT * FROM users WHERE role = 'admin'").fetchone())
+        asyncio.run(tuning.apply_filament(conn, user, u1, 1, {"enable_pressure_advance": True,
+                                                              "pressure_advance": 0.031}))
+    finally:
+        conn.close()
+    assert client.get("/api/calibrations/pressure-advance", params={"printer_id": u1}).json()["tools"]["1"] is True
+    assert client.get("/api/calibrations/pressure-advance", params={"printer_id": 999}).status_code == 404
+    info = client.get("/api/calibrations/tests", params={"printer_id": u1, "tool": 1}).json()
+    assert info["printer"]["auto_flow"] is False

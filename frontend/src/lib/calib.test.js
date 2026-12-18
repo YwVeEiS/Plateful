@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatValue, percent, bandValue, bandHeight, flowView, towerBands, changes, nextTest, RANGE_INPUT, clearance, fitView, overhangView } from './calib.js';
+import { formatValue, percent, bandValue, bandHeight, flowView, towerBands, changes, nextTest, RANGE_INPUT, clearance, fitView, overhangView, flowCaliDefault } from './calib.js';
 
 test('values as the user reads them', () => {
   assert.equal(formatValue('filament_flow_ratio', 0.98), '0.98');
@@ -92,4 +92,13 @@ test('overhang test (K3): values and drawings', () => {
   assert.equal(v.bridges[0].points.split(' ').length, 8);
   assert.equal(v.bridges[1].viewBox, '0 0 60 8');
   assert.deepEqual(overhangView(null), { fins: [], bridges: [], maxAngle: null });
+});
+
+test('flowCaliDefault: off only when every used slot has a pressure advance', () => {
+  assert.equal(flowCaliDefault({ 0: true, 1: false }, [0]), false);
+  assert.equal(flowCaliDefault({ 0: true, 1: false }, [0, 1]), true);
+  assert.equal(flowCaliDefault({ 0: true, 1: true }, [1, 0, 0]), false);
+  assert.equal(flowCaliDefault({}, [2]), true);
+  assert.equal(flowCaliDefault(null, [0]), true);
+  assert.equal(flowCaliDefault({ 0: true }, []), true);
 });
