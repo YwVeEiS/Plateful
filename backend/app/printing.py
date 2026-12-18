@@ -1089,7 +1089,7 @@ def _job_mapping(slice_row: dict) -> list[int]:
 
 
 def _clean_options(o: dict) -> dict:
-    out = {k: bool(o[k]) for k in ("bed_level", "flow_cali", "timelapse") if k in o}
+    out = {k: bool(o[k]) for k in ("bed_level", "flow_cali", "timelapse", "first_layer") if k in o}
     if isinstance(o.get("skip"), list) and o["skip"]:
         out["skip"] = [str(x) for x in o["skip"]][:200]  # objects to skip (engine/objects.py ids)
     return out

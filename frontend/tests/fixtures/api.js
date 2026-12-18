@@ -349,6 +349,12 @@ export function answer(path, missing) {
       { id: 'hotend', unit: null, tool_offset: true, done_at: now, notified: false },
     ] };
   }
+  // first layer (B7): printer 1 has its frame (banner, sheet), the others show the switch for the running print
+  if (/^\/printers\/\d+\/firstlayer$/.test(path)) {
+    return path.includes('/1/')
+      ? { job_id: 1, on: true, open: false, shot: { job_id: 1, at: 1, image_url: 'firstlayer/good.svg' } }
+      : { job_id: 2, on: false, open: true, shot: null };
+  }
   if (/^\/jobs\/\d+\/objects$/.test(path)) return { objects: [{ id: '1', name: LONG, polygon: [] }], skipped: [], bed: null };
   missing?.add(path);
   return {};

@@ -13,6 +13,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from . import __version__, admin, auth, backup, calibration, config, current_version, db, dispatch, importer, live, onboarding, orders, printing, push, requirements_ok, samples, spools, stats, summary, timelapse, tokens, detect, troubleshoot, userprofiles, wishes
 from . import maintenance
+from . import firstlayer
 from .cameras import relay
 from .engine import device, slicer
 from .printers import api as printers_api
@@ -204,6 +205,7 @@ app.include_router(calibration.router)
 app.include_router(orders.router)
 app.include_router(troubleshoot.router)
 app.include_router(maintenance.router)
+app.include_router(firstlayer.router)
 from .learn import router as learn_router  # noqa: E402
 app.include_router(learn_router)
 manager.listeners.append(push.on_printer_change)
