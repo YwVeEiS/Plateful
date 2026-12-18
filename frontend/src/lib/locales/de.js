@@ -762,6 +762,8 @@ export default {
     by: 'von {name}',
     choose: 'Welche Datei?',
     pack_choose: '{n} Modelle im Paket',
+    profile: 'Profil',
+    filaments: '{n} Filamente',
     loading: 'Lädt …',
     open_site: 'Auf {site} öffnen',
     connect_makerworld: 'MakerWorld-Konto verbinden',

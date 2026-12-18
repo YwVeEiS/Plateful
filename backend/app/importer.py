@@ -8,6 +8,10 @@ ZIP packages with several models are kept briefly (`imports/`), the choice comes
   (per account in `user_secrets`, never returned). Without a token: download in the browser and drop it in.
 - Thingiverse: site and API behind a Cloudflare check, only a hint to download in the browser.
 - Direct links to .stl/.3mf/.obj/.zip. No addresses in the home network or on the server itself.
+
+Language: the app sends the language it runs in (`lang`), MakerWorld and Printables get it as Accept-Language,
+so titles come in that language where the site has it. Unknown languages fall back to English. Words that
+Plateful adds itself (profile, number of filaments) are formatted by the app, not here.
 """
 from __future__ import annotations
 
@@ -54,6 +58,21 @@ RE_MAKERWORLD_PATH = re.compile(r"^/(?:[a-z]{2}(?:-[a-z]{2})?/)?models/(\d+)")
 RE_THINGIVERSE = re.compile(r"^(?:www\.)?thingiverse\.com$")
 
 MODEL_EXT = set(files3d.EXTENSIONS)
+
+# Languages MakerWorld offers (makerworld.com/<lang>); anything else gets English
+SITE_LANGS = {"en", "de", "fr", "es", "it", "ja", "ko"}
+DEFAULT_LANG = "en"
+
+
+def site_lang(lang: str | None) -> str:
+    """'de', 'de-DE', 'de_AT' → 'de'; unknown or empty → 'en'."""
+    code = re.split(r"[-_,;]", (lang or "").strip().lower(), maxsplit=1)[0]
+    return code if code in SITE_LANGS else DEFAULT_LANG
+
+
+def _client(lang: str | None = None, **kw) -> httpx.AsyncClient:
+    headers = {"User-Agent": UA, "Accept-Language": site_lang(lang)}
+    return httpx.AsyncClient(timeout=TIMEOUT, headers=headers, **kw)
 
 
 class ImportError_(Exception):
@@ -135,7 +154,7 @@ def _filename(resp: httpx.Response, url: str) -> str:
     cd = resp.headers.get("content-disposition", "")
     m = re.search(r"filename\*=(?:UTF-8'')?([^;]+)", cd, re.I) or re.search(r'filename="?([^";]+)"?', cd, re.I)
     name = unquote(m.group(1).strip()) if m else unquote(Path(urlparse(url).path).name)
-    return Path(name.replace("\\", "/")).name[:200] or "modell"
+    return Path(name.replace("\\", "/")).name[:200] or "model"
 
 
 async def _download(client: httpx.AsyncClient, url: str, dest: Path, headers: dict | None = None) -> str:
@@ -203,9 +222,11 @@ async def _makerworld(client: httpx.AsyncClient, did: str, has_token: bool, link
     for i in d.get("instances") or []:
         info = ((i.get("extention") or {}).get("modelInfo") or {})
         comp = (info.get("compatibility") or {}).get("devProductName")
-        note = " · ".join(x for x in (comp, f"{i.get('materialCnt')} Filamente" if (i.get("materialCnt") or 0) > 1 else "") if x)
-        files.append({"ref": f"makerworld:{i['id']}", "name": (i.get("title") or d.get("title") or "Profil") + ".3mf",
-                      "size": (info.get("f3mf") or {}).get("size"), "note": note, "cover": i.get("cover"),
+        title = i.get("title") or d.get("title") or ""
+        # the app names a profile without title and adds the number of filaments in its language
+        files.append({"ref": f"makerworld:{i['id']}", "name": title + ".3mf" if title else "",
+                      "size": (info.get("f3mf") or {}).get("size"), "note": comp or "",
+                      "materials": int(i.get("materialCnt") or 0), "cover": i.get("cover"),
                       "default": i.get("id") == d.get("defaultInstanceId"), "profile": str(i.get("profileId") or "")})
     files.sort(key=lambda f: not f["default"])
     out = {"source": "makerworld", "title": d.get("title") or "", "author": (d.get("designCreator") or {}).get("name"),
@@ -215,7 +236,7 @@ async def _makerworld(client: httpx.AsyncClient, did: str, has_token: bool, link
     return out
 
 
-async def resolve_url(url: str, has_mw_token: bool) -> dict:
+async def resolve_url(url: str, has_mw_token: bool, lang: str | None = None) -> dict:
     url = url.strip()
     if re.match(r"^[a-z][a-z0-9+.-]*:", url, re.I) and not re.match(r"^https?://", url, re.I):
         raise ImportError_("link_invalid")
@@ -223,7 +244,7 @@ async def resolve_url(url: str, has_mw_token: bool) -> dict:
         url = "https://" + url
     u = urlparse(url)
     host = (u.hostname or "").lower()
-    async with httpx.AsyncClient(timeout=TIMEOUT, headers={"User-Agent": UA}) as client:
+    async with _client(lang) as client:
         if RE_PRINTABLES.match(host):
             m = RE_PRINTABLES_PATH.match(u.path)
             if not m:
@@ -316,8 +337,8 @@ def _extract(path: Path, entry: int, dest: Path) -> str:
         return Path(info.filename).name[:200]
 
 
-async def _fetch_source(ref: str, url: str, token: str | None, dest: Path) -> str:
-    async with httpx.AsyncClient(timeout=TIMEOUT, headers={"User-Agent": UA}, follow_redirects=False) as client:
+async def _fetch_source(ref: str, url: str, token: str | None, dest: Path, lang: str | None = None) -> str:
+    async with _client(lang, follow_redirects=False) as client:
         if ref.startswith("printables:"):
             _, pid, fid, kind = (ref.split(":") + ["", "", "", ""])[:4]
             if not (pid.isdigit() and fid.isdigit() and kind in ("stl", "other")):
@@ -389,12 +410,13 @@ async def _finish(conn, user: dict, tmp: Path, name: str, digest: tuple[str, int
 
 class ResolveIn(BaseModel):
     url: str = Field(min_length=4, max_length=4000)
+    lang: str = Field(default="", max_length=20)
 
 
 @router.post("/resolve")
 async def resolve(body: ResolveIn, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
     try:
-        return await resolve_url(body.url, bool(get_secret(conn, user["id"], "makerworld_token")))
+        return await resolve_url(body.url, bool(get_secret(conn, user["id"], "makerworld_token")), body.lang)
     except ImportError_ as e:
         raise _fail(e) from None
 
@@ -405,9 +427,10 @@ _PRINTABLES_SEARCH = ("query($q: String!, $limit: Int, $offset: Int, $o: SearchC
                       "id name slug image { filePath } user { publicUsername } likesCount downloadCount } } }")
 
 
-async def search_printables(q: str, order: str = "best", offset: int = 0, limit: int = 24) -> dict:
+async def search_printables(q: str, order: str = "best", offset: int = 0, limit: int = 24,
+                            lang: str | None = None) -> dict:
     variables = {"q": q, "limit": limit, "offset": offset, "o": SEARCH_ORDER.get(order, "best_match")}
-    async with httpx.AsyncClient(timeout=TIMEOUT, headers={"User-Agent": UA}) as client:
+    async with _client(lang) as client:
         d = await _get_json(client, "POST", PRINTABLES_API, json={"query": _PRINTABLES_SEARCH, "variables": variables})
     if d.get("errors") and not d.get("data"):
         raise ImportError_("search_failed", 502)
@@ -424,13 +447,13 @@ async def search_printables(q: str, order: str = "best", offset: int = 0, limit:
 
 
 @router.get("/search")
-async def search(q: str, order: str = "best", offset: int = 0, user: dict = Depends(current_user)):
+async def search(q: str, order: str = "best", offset: int = 0, lang: str = "", user: dict = Depends(current_user)):
     """Search models on Printables (public API, no sign-in)."""
     q = q.strip()[:200]
     if not q:
         raise HTTPException(400, {"code": "search_empty"})
     try:
-        return await search_printables(q, order, max(0, min(offset, 2000)))
+        return await search_printables(q, order, max(0, min(offset, 2000)), lang=lang[:20])
     except ImportError_ as e:
         raise _fail(e) from None
 
@@ -440,6 +463,7 @@ class FetchIn(BaseModel):
     ref: str = Field(default="", max_length=100)
     pack: str = Field(default="", max_length=40)
     entry: int | None = None
+    lang: str = Field(default="", max_length=20)
 
 
 @router.post("/fetch")
@@ -466,7 +490,7 @@ async def fetch(body: FetchIn, user: dict = Depends(current_user), conn: sqlite3
         token = get_secret(conn, user["id"], "makerworld_token") if body.ref.startswith("makerworld:") else None
         tmp = work / f"{user['id']}-{secrets.token_urlsafe(8)}.part"
         try:
-            name = await _fetch_source(body.ref, body.url, token, tmp)
+            name = await _fetch_source(body.ref, body.url, token, tmp, body.lang)
             return await _finish(conn, user, tmp, name)
         finally:
             tmp.unlink(missing_ok=True)
@@ -487,7 +511,7 @@ async def upload_pack(request: Request, user: dict = Depends(current_user),
 
     tmp = _imports_dir() / f"{user['id']}-{secrets.token_urlsafe(8)}.part"
     try:
-        name, digest = await receive_upload(request, tmp, "paket.zip", check)
+        name, digest = await receive_upload(request, tmp, "package.zip", check)
         return await _finish(conn, user, tmp, name, digest)
     except ImportError_ as e:
         raise _fail(e) from None
