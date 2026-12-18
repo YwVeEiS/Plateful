@@ -31,6 +31,7 @@ class Library:
         self.root = Path(root)
         self._lock = threading.Lock()
         self._index: dict[str, dict[str, tuple[str, dict]]] | None = None
+        self._renamed: dict[str, dict[str, str]] = {k: {} for k in KINDS}
         self._flat: dict[tuple[str, str, str], dict] = {}
 
     # --- Einlesen ------------------------------------------------------------
@@ -39,6 +40,7 @@ class Library:
             with self._lock:
                 if self._index is None:
                     idx: dict[str, dict[str, tuple[str, dict]]] = {k: {} for k in KINDS}
+                    old_names: list[tuple[str, str, str, tuple[str, dict]]] = []
                     if not self.root.is_dir():
                         raise ProfileError(f"Profile folder missing: {self.root}")
                     for vendor in sorted(os.listdir(self.root)):
@@ -62,6 +64,17 @@ class Library:
                                     idx[kind].setdefault(f"{vendor}\0{name}", (vendor, d))
                                     idx[kind].setdefault(f"{vendor}\0{f[:-5]}", (vendor, d))
                                     idx[kind].setdefault(name, (vendor, d))
+                                    for old in str(d.get("renamed_from") or "").split(";"):
+                                        if old.strip() and old.strip() != name:
+                                            old_names.append((kind, vendor, old.strip(), (vendor, d)))
+                    # Profiles Orca renamed (`renamed_from`, e.g. 2.4.2: "Snapmaker PLA Basic @U1" →
+                    # "Snapmaker PLA Basic @U1 0.4 nozzle"): names stored in Plateful keep working.
+                    # Only where no profile has that name any more.
+                    for kind, vendor, old, hit in old_names:
+                        if idx[kind].setdefault(f"{vendor}\0{old}", hit) is hit:
+                            self._renamed[kind].setdefault(f"{vendor}\0{old}", hit[1].get("name") or old)
+                        if idx[kind].setdefault(old, hit) is hit:
+                            self._renamed[kind].setdefault(old, hit[1].get("name") or old)
                     self._index = idx
         return self._index
 
@@ -76,7 +89,7 @@ class Library:
     def names(self, kind: str, vendor: str | None = None, instantiable: bool = True) -> list[str]:
         out = []
         for key, (v, d) in self._load()[kind].items():
-            if "\0" in key:
+            if "\0" in key or key in self._renamed[kind]:
                 continue
             if vendor and v != vendor:
                 continue
@@ -84,6 +97,12 @@ class Library:
                 continue
             out.append(key)
         return sorted(set(out))
+
+    def current(self, kind: str, name: str, vendor: str | None = None) -> str:
+        """The name a profile has now: an old name of a renamed profile gives the new one, otherwise `name`."""
+        self._load()
+        ren = self._renamed[kind]
+        return (vendor and ren.get(f"{vendor}\0{name}")) or ren.get(name) or name
 
     # --- Resolving ------------------------------------------------------------
     def flat(self, kind: str, name: str, vendor: str | None = None) -> dict:
@@ -104,7 +123,7 @@ class Library:
             d.pop("inherits", None)
             for k in DROP_KEYS:
                 d.pop(k, None)
-            d["name"] = name
+            d["name"] = self.current(kind, name, vendor)
             d["from"] = "system"
             d["instantiation"] = "true"
             self._flat[key] = d

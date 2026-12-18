@@ -293,7 +293,7 @@ when Android asks. The APK is about 87 MB and takes about 200 MB once installed.
 
 - Requires Apple silicon (arm64).
 - On first start, enter your server address or choose **Local on this computer**. In local mode the app downloads
-  Snapmaker Orca 2.4.1 from GitHub the first time and checks its checksum.
+  Snapmaker Orca 2.4.2 from GitHub the first time and checks its checksum.
 - **Change server:** menu Plateful → Change Server … (⌘⇧K).
 - **Slicer buttons:** "Open in Bambu Studio" on MakerWorld, "PrusaSlicer" on Printables and `orcaslicer://` links can
   open Plateful. Turn this on with menu Plateful → Slicer Buttons Open Plateful.

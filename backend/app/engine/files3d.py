@@ -402,7 +402,7 @@ def prepare_project(src: Path, dst: Path, overrides: dict | None = None,
     return max(n, 1)
 
 
-# Bambu Studio file without project settings (e.g. Orca's own test models): Orca 2.4.1 crashes while slicing
+# Bambu Studio file without project settings (e.g. Orca's own test models): Orca 2.4.1 and 2.4.2 crash while slicing
 # (segfault) as long as the model names Bambu Studio as the application
 _BAMBU_APP = re.compile(rb'\s*<metadata name="Application">BambuStudio[^<]*</metadata>')
 

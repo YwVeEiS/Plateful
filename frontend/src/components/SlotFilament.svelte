@@ -70,8 +70,8 @@
     }
   });
 
-  // Orca's plain "Generic PLA"/"Generic PETG" for this printer (also "Generic PLA @BBL P1P" and the like);
-  // printers without one (U1) get the shortest other generic one, e.g. "Generic PLA High Speed"
+  // Orca's plain "Generic PLA"/"Generic PETG" for this printer (also "Generic PLA @BBL P1P", "Generic PLA @U1 0.4 nozzle"
+  // and the like); printers without one get the shortest other generic one, e.g. "Generic PLA High Speed"
   function generic(material) {
     const byLength = (a, b) => a.name.length - b.name.length;
     const exact = new RegExp(`^Generic ${material}( ?@.*)?$`, 'i');

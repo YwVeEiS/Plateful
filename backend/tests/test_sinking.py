@@ -1,4 +1,4 @@
-"""Objects sunk below the bed (engine/sinking.py): Orca 2.4.1's CLI crashes on them."""
+"""Objects sunk below the bed (engine/sinking.py): Orca's CLI (2.4.1, 2.4.2) crashes on them."""
 import re
 import zipfile
 from collections import Counter

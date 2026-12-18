@@ -235,7 +235,8 @@ def build_command(job: SliceJob) -> list[str]:
     if inp.suffix.lower() == ".3mf":
         _flatten_sinking(inp, w)
 
-    # Always all plates: `--slice N` (one plate) aborts in Snapmaker Orca 2.4.1 with "file is empty".
+    # Always all plates: `--slice N` (one plate) aborted in Snapmaker Orca 2.4.1 with "file is empty" (not seen with
+    # 2.4.2, kept: further plates of a group are sliced in the same run anyway).
     # The wanted plate is then taken from the result. If only another plate fails,
     # run() tries the wanted one alone.
     cmd = [*config.ORCA_PREFIX, config.ORCA_BIN, "--slice", "0",
@@ -420,7 +421,7 @@ async def execute(cmd: list[str], workdir: Path, plate: int) -> tuple[int | None
 
 
 def _flatten_sinking(inp: Path, w: Path) -> None:
-    """Objects sunk below the bed crash Orca 2.4.1's CLI: flatten the part below the bed (engine/sinking.py)."""
+    """Objects sunk below the bed crash Orca's CLI (2.4.1, 2.4.2): flatten the part below the bed (engine/sinking.py)."""
     flat = w / "flat.3mf"
     try:
         changed = sinking.flatten_project(inp, flat)
