@@ -1481,9 +1481,10 @@ async def _apply_skip(job_id: int) -> None:
 
 def _can_remap(printer_id: int) -> bool:
     """Can the printer take another filament → slot assignment at the start, without new G-code?
-    Bambu: ams_mapping of the start command, U1: MAP_TABLE. Other Klipper printers and Prusa can't."""
+    Bambu: ams_mapping of the start command, U1: MAP_TABLE, QIDI Box: value_t variables (SAVE_VARIABLE).
+    Other Klipper printers and Prusa can't."""
     a = manager.adapters.get(printer_id)
-    return bool(a) and (a.protocol == "bambu" or getattr(a, "_u1", False))
+    return bool(a) and (a.protocol == "bambu" or getattr(a, "_u1", False) or getattr(a, "_box", False))
 
 
 def _repeat_info(conn, j: dict) -> dict:

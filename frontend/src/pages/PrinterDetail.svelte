@@ -27,6 +27,7 @@
   import { session } from '../lib/session.svelte.js';
   import { store, startPrinters, printerById, onColor } from '../lib/printers.svelte.js';
   import { every } from '../lib/every.js';
+  import { hasQidiBox } from '../lib/qidi.js';
 
   let { printerId } = $props();
 
@@ -42,6 +43,8 @@
   const canControl = $derived(printer?.protocol !== 'prusalink');
   // Anycubic LAN Mode (experimental): temperatures, light, speed and fans, no jogging, console, macros or loading
   const isAnycubic = $derived(printer?.protocol === 'anycubic');
+  // QIDI Box (experimental): lanes from save_variables, mapping stored in the printer at the start
+  const isQidiBox = $derived(hasQidiBox(s));
   const canJog = $derived(canControl && !isAnycubic);
   const cams = $derived(printer?.cameras ?? []);
   const history = $derived(
@@ -253,6 +256,8 @@
       <div class="right">
         {#if isAnycubic}
           <p class="experimental">{t('anycubic.experimental')}</p>
+        {:else if isQidiBox}
+          <p class="experimental">{t('qidi.experimental')} {t('qidi.mapping_note')}</p>
         {/if}
         {#if online && !busy && canJog}
           <!-- Move axes: always open, at the very top; hidden during a print -->
