@@ -1,6 +1,8 @@
 <script>
   // One calibration test (feature 3): slice the test plate (with layer preview), print it after "Plate clear?",
-  // then tap the best field/band and apply the value to the slot's own filament profile. "Discard" always works.
+  // then tap the best field/band and apply the value to the slot's own filament profile. Fit (K2) keeps its
+  // clearance per printer and material instead, overhangs and bridges (K3) the printer's limits. "Discard" always
+  // works.
   // Bambu: the printer's flow calibration is off for this print (it would overwrite pressure advance).
   import Page from '../Page.svelte';
   import List from '../List.svelte';
@@ -15,11 +17,22 @@
   import { go } from '../../lib/router.svelte.js';
   import { toast } from '../../lib/ui.svelte.js';
   import { store, loadPrinters, upsertJob, duration, grams } from '../../lib/printers.svelte.js';
-  import { formatValue, changes, nextTest } from '../../lib/calib.js';
+  import { formatValue, changes, nextTest, clearance } from '../../lib/calib.js';
 
   let { calibId } = $props();
 
   const BED = { snapmaker_u1: 270, bambu_p1s: 256, bambu_x1c: 256 };
+  // question and hint when tapping the result, per test
+  const PICK = {
+    flow: ['calib.pick_flow'],
+    pa: ['calib.pick_band', 'calib.pick_pa_hint'],
+    temp: ['calib.pick_band', 'calib.pick_temp_hint'],
+    retract: ['calib.pick_retract', 'calib.pick_retract_hint'],
+    retract_speed: ['calib.pick_retract_speed', 'calib.pick_retract_speed_hint'],
+    mvs: ['calib.pick_mvs', 'calib.pick_mvs_hint'],
+    fit: ['calib.pick_fit', 'calib.pick_fit_hint'],
+    overhang: ['calib.pick_overhang_both', 'calib.pick_overhang_hint'],
+  };
 
   if (!store.loaded) loadPrinters();
 
@@ -137,11 +150,12 @@
     }
   }
 
-  async function choose(n) {
+  // part 'bridge': the overhang test's bridge (the fin is the choice)
+  async function choose(n, part) {
     choosing = true;
     error = '';
     try {
-      c = await post(`/calibrations/${calibId}/choice`, { choice: n });
+      c = await post(`/calibrations/${calibId}/choice`, part === 'bridge' ? { bridge: n } : { choice: n });
     } catch (e) {
       error = errorText(e);
     } finally {
@@ -177,6 +191,16 @@
   const preview = $derived(c?.result ? changed(changes(c.base?.values, c.result)) : []);
   const after = $derived(c?.status === 'applied' ? changed(changes(applied?.old ?? c.base?.values, applied?.new ?? c.result)) : []);
   const next = $derived(c ? nextTest(tests, c.kind) : null);
+  const fitValue = $derived(c?.kind === 'fit' ? (applied?.new ?? c.result)?.xy_hole_compensation : null);
+  const limits = $derived(c?.kind === 'overhang' ? (applied?.new ?? c.result) : null);
+  // the fin tapped is steeper than what is kept (at most 65°)
+  const capped = $derived.by(() => {
+    if (c?.kind !== 'overhang' || !c.choice) return null;
+    const f = (c.layout?.fins ?? []).find((x) => x.n === c.choice);
+    return f && c.layout?.max_angle && f.angle > c.layout.max_angle ? { a: `${f.angle}°`, max: `${c.layout.max_angle}°` } : null;
+  });
+  // what to describe the result with: the "kept per printer and material" tests have no profile name
+  const own = $derived(c && ['fit', 'overhang'].includes(c.kind));
 </script>
 
 <Page {title} backTo="/more/calibrate" backLabel={t('calib.title')} wide>
@@ -189,16 +213,30 @@
     </p>
 
     {#if c.status === 'applied'}
-      <div class="box ok">
-        <p class="big">{t(applied?.created === false ? 'calib.applied_upd' : 'calib.applied_new', { name: applied?.name ?? '' })}</p>
-      </div>
-      <List header={t('calib.old_new')}>
-        {#each after as v (v.key)}
-          <Row title={t(`calib.value.${v.key}`)}>
-            {#snippet trailing()}<span class="val">{formatValue(v.key, v.old)} → <b>{formatValue(v.key, v.new)}</b></span>{/snippet}
-          </Row>
-        {/each}
-      </List>
+      {#if c.kind === 'fit'}
+        <div class="box ok">
+          <p class="big">{t('calib.fit_saved', { v: clearance(fitValue), material: c.material, printer: printer?.name ?? '' })}</p>
+          <p class="sub">{t('calib.fit_use')}</p>
+        </div>
+      {:else if c.kind === 'overhang'}
+        <div class="box ok">
+          <p class="big">{t('calib.overhang_saved', { a: formatValue('overhang_angle', limits?.overhang_angle), b: formatValue('bridge_length', limits?.bridge_length), material: c.material, printer: printer?.name ?? '' })}</p>
+          <p class="sub">{t('calib.overhang_use')}</p>
+        </div>
+      {:else}
+        <div class="box ok">
+          <p class="big">{t(applied?.created === false ? 'calib.applied_upd' : 'calib.applied_new', { name: applied?.name ?? '' })}</p>
+        </div>
+      {/if}
+      {#if after.length}
+        <List header={t('calib.old_new')}>
+          {#each after as v (v.key)}
+            <Row title={t(`calib.value.${v.key}`)}>
+              {#snippet trailing()}<span class="val">{formatValue(v.key, v.old)} → <b>{formatValue(v.key, v.new)}</b></span>{/snippet}
+            </Row>
+          {/each}
+        </List>
+      {/if}
       <div class="buttons">
         {#if next}
           <Button size="lg" full onclick={() => go(`/more/calibrate?printer=${c.printer_id}&tool=${c.tool}`)}>{t('calib.next_test')}: {t(`calib.kind.${next}`)}</Button>
@@ -214,12 +252,27 @@
       <div class="eval">
         <div class="left">
           <CalibPick calib={c} choice={c.choice} onpick={choose} disabled={choosing || applying} />
-          {#if cam}<div class="cam"><Camera printerId={printer.id} {cam} every={6} /></div>{/if}
+          <!-- the fit test is tried off the printer: no camera -->
+          {#if cam && c.kind !== 'fit'}<div class="cam"><Camera printerId={printer.id} {cam} every={6} /></div>{/if}
         </div>
         <div class="right">
-          <p class="lead">{c.kind === 'flow' ? t('calib.pick_flow') : t('calib.pick_band')}</p>
-          {#if c.kind !== 'flow'}<p class="hint">{c.kind === 'pa' ? t('calib.pick_pa_hint') : t('calib.pick_temp_hint')}</p>{/if}
-          {#if preview.length}
+          <p class="lead">{t(PICK[c.kind]?.[0] ?? 'calib.pick_band')}</p>
+          {#if PICK[c.kind]?.[1]}<p class="hint">{t(PICK[c.kind][1])}</p>{/if}
+          {#if c.kind === 'fit' && c.result}
+            <div class="box ok"><p class="big">{t('calib.fit_result', { v: clearance(c.result.xy_hole_compensation) })}</p></div>
+          {/if}
+          {#if c.kind === 'overhang'}
+            {#if c.result}
+              <div class="box ok">
+                <p class="big">{t('calib.overhang_result', { a: formatValue('overhang_angle', c.result.overhang_angle), b: formatValue('bridge_length', c.result.bridge_length) })}</p>
+                {#if capped}<p class="sub small">{t('calib.overhang_capped', capped)}</p>{/if}
+              </div>
+            {:else}
+              <p class="hint">{t(c.choice ? 'calib.pick_bridge' : c.picks?.bridge ? 'calib.pick_overhang' : 'calib.pick_overhang_start')}</p>
+            {/if}
+            <p class="hint small">{t('calib.overhang_warn')}</p>
+          {/if}
+          {#if preview.length && !own}
             <List header={t('calib.old_new')}>
               {#each preview as v (v.key)}
                 <Row title={t(`calib.value.${v.key}`)}>
@@ -229,7 +282,7 @@
             </List>
           {/if}
           <div class="buttons">
-            <Button size="lg" full busy={applying} disabled={!c.choice || choosing} onclick={apply}>{t('calib.apply')}</Button>
+            <Button size="lg" full busy={applying} disabled={!c.choice || !c.result || choosing} onclick={apply}>{t(own ? 'calib.fit_save' : 'calib.apply')}</Button>
             <Button kind="plain" full onclick={discard}>{t('calib.discard')}</Button>
           </div>
         </div>
@@ -243,6 +296,7 @@
           <p class="sub"><span class="spin"></span>{t('calib.prepare')}</p>
         {/if}
         {#if bambu}<p class="sub small">{t('calib.flow_cali_off')}</p>{/if}
+        {#if c.kind === 'mvs'}<p class="sub small">{t('calib.mvs_time')} {t('calib.mvs_warn')}</p>{/if}
         {#if c.experimental}<p class="sub small warn">{t('calib.experimental_text')}</p>{/if}
       </div>
 
@@ -252,7 +306,7 @@
         {#if cam}<div class="cam wide"><Camera printerId={printer.id} {cam} live /></div>{/if}
       {:else if result}
         <h3 class="sec">{t('calib.preview')}</h3>
-        <div class="layers"><LayerView {sliceId} bed={BED[printer?.model] ?? 256} spoolColors={[tool?.color || null]} /></div>
+        <div class="layers"><LayerView {sliceId} bed={BED[printer?.model] ?? 256} filaments={[{ color: tool?.color || null, type: tool?.type || null, slot: null }]} /></div>
         {#if job?.status === 'failed' || job?.status === 'cancelled'}<p class="hint">{t('calib.print_failed')}</p>{/if}
       {/if}
 

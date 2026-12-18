@@ -31,7 +31,12 @@ DEFAULT_SETTINGS = {
     "theme": "auto",  # auto | light | dark
     "accent": "",  # empty = the installation's accent colour
     "advanced": False,  # advanced switch in the print flow
+    "precheck": True,  # notes of the pre-print check after slicing (real errors always show)
+    "precheck_hidden": [],  # notes hidden with "Don't show again" (ids from the web app's lib/precheck.js)
+    "first_layer": False,  # look at the first layer of own prints (camera frame after layer 1, firstlayer.py)
 }
+PRECHECK_HIDDEN_MAX = 200
+PRECHECK_ID_MAX = 120
 
 
 def now_utc() -> datetime:
@@ -75,8 +80,19 @@ def clean_settings(values: dict, base: dict | None = None) -> dict:
             continue
         if k == "accent" and v not in ("", *ACCENTS):
             continue
+        if k == "precheck_hidden":
+            v = clean_hidden(v)
         out[k] = v
     return out
+
+
+def clean_hidden(v: list) -> list:
+    """Hidden pre-check notes: short strings, no duplicates, the newest PRECHECK_HIDDEN_MAX."""
+    out: list[str] = []
+    for x in v:
+        if isinstance(x, str) and 0 < len(x) <= PRECHECK_ID_MAX and x not in out:
+            out.append(x)
+    return out[-PRECHECK_HIDDEN_MAX:]
 
 
 def public_user(u: dict) -> dict:
@@ -148,8 +164,17 @@ def session_user(request, conn: sqlite3.Connection) -> dict | None:
     ))
 
 
+def request_user(request, conn: sqlite3.Connection) -> dict | None:
+    """session_user, but only once per request: the middleware (main.Gate) may have looked it up already and keeps
+    the result in request.state.user (None = looked up, nobody signed in)."""
+    state = request.scope.setdefault("state", {})
+    if "user" not in state:
+        state["user"] = session_user(request, conn)
+    return state["user"]
+
+
 def current_user(request: Request, conn: sqlite3.Connection = Depends(get_db)) -> dict:
-    u = session_user(request, conn)
+    u = request_user(request, conn)
     if not u:
         raise HTTPException(401, {"code": "not_logged_in"})
     return u

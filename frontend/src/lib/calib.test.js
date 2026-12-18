@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatValue, percent, bandValue, flowView, towerBands, changes, nextTest } from './calib.js';
+import { formatValue, percent, bandValue, bandHeight, flowView, towerBands, changes, nextTest, RANGE_INPUT, clearance, fitView, overhangView } from './calib.js';
 
 test('values as the user reads them', () => {
   assert.equal(formatValue('filament_flow_ratio', 0.98), '0.98');
@@ -37,4 +37,59 @@ test('tower bands from the top, changes, next test', () => {
   const tests = [{ kind: 'temp', available: true }, { kind: 'flow', available: false }, { kind: 'pa', available: true }];
   assert.equal(nextTest(tests, 'temp'), 'pa');
   assert.equal(nextTest(tests, 'pa'), null);
+});
+
+test('retraction and max volumetric speed (K1)', () => {
+  assert.equal(formatValue('filament_retraction_length', 0.8), '0.8 mm');
+  assert.equal(formatValue('filament_retraction_length', 0), '0 mm');
+  assert.equal(formatValue('filament_retraction_speed', 30), '30 mm/s');
+  assert.equal(formatValue('filament_max_volumetric_speed', 18.5), '18.5 mm³/s');
+  assert.equal(formatValue('filament_max_volumetric_speed', null), '–');
+  assert.equal(bandValue('retract', 0.3), '0.3 mm');
+  assert.equal(bandValue('retract_speed', 24), '24 mm/s');
+  assert.equal(bandValue('mvs', 12.5), '12.5 mm³/s');
+  assert.deepEqual(bandHeight({ z0: 0.4, z1: 1.4 }), { a: '0.4', b: '1.4' });
+  assert.deepEqual(bandHeight({ z0: 3, z1: 4 }), { a: '3', b: '4' });
+  assert.equal(RANGE_INPUT.mvs.unit, 'mm³/s');
+  const tests = ['temp', 'flow', 'pa', 'retract', 'retract_speed', 'mvs']
+    .map((kind) => ({ kind, available: true, optional: kind === 'retract_speed' }));
+  assert.equal(nextTest(tests, 'pa'), 'retract');
+  assert.equal(nextTest(tests, 'retract'), 'mvs'); // the speed test is optional
+  assert.equal(nextTest(tests, 'retract_speed'), 'mvs');
+});
+
+test('fit (K2)', () => {
+  assert.equal(formatValue('xy_hole_compensation', 0.05), '0.05 mm');
+  assert.equal(clearance(0), '0 mm');
+  assert.equal(clearance(0.2), '0.2 mm');
+  const v = fitView({ bar: [57.94, 14.4], pin: 2, holes: [{ n: 1, clearance: 0, x: 5.46, y: 9.5, af: 6 }, { n: 2, clearance: 0.4, x: 52, y: 9.5, af: 6.8 }] });
+  assert.equal(v.viewBox, '0 0 61.9 18.4');
+  assert.equal(v.holes[0].cx, 7.5);
+  assert.equal(v.holes[0].cy, 6.9); // 14.4 − 9.5 + 2: y down
+  assert.equal(v.holes[0].points.split(' ').length, 6);
+  assert.equal(v.holes[0].points.split(' ')[0], '11,6.9'); // a corner to the right (r = 6 / √3)
+  assert.ok(v.holes[1].r > v.holes[0].r);
+  assert.deepEqual(fitView(null).holes, []);
+  const tests = ['mvs', 'fit'].map((kind) => ({ kind, available: true }));
+  assert.equal(nextTest(tests, 'mvs'), 'fit');
+  assert.equal(nextTest(tests, 'fit'), null);
+});
+
+test('overhang test (K3): values and drawings', () => {
+  assert.equal(formatValue('overhang_angle', 55), '55°');
+  assert.equal(formatValue('bridge_length', 40), '40 mm');
+  const lay = {
+    fins: [30, 45, 70].map((a, i) => ({ n: i + 1, angle: a, base: 5, height: 8 })),
+    bridges: [10, 50].map((l, i) => ({ n: i + 1, length: l, pillar: 4, height: 6, deck: 1.2 })),
+    max_angle: 65,
+  };
+  const v = overhangView(lay);
+  assert.equal(v.maxAngle, 65);
+  assert.deepEqual(v.fins.map((f) => f.angle), [30, 45, 70]);
+  // one scale for all fins: the 70° one sets the width; a 45° fin leans out by its height
+  assert.ok(v.fins.every((f) => f.viewBox === v.fins[0].viewBox));
+  assert.equal(v.fins[1].points, '1,9 6,9 14,1 1,1');
+  assert.equal(v.bridges[0].points.split(' ').length, 8);
+  assert.equal(v.bridges[1].viewBox, '0 0 60 8');
+  assert.deepEqual(overhangView(null), { fins: [], bridges: [], maxAngle: null });
 });

@@ -5,6 +5,7 @@
   import EmptyState from '../components/EmptyState.svelte';
   import Button from '../components/Button.svelte';
   import Icon from '../components/Icon.svelte';
+  import Name from '../components/Name.svelte';
   import Sheet from '../components/Sheet.svelte';
   import { get, post } from '../lib/api.js';
   import { t, errorText, formatDate } from '../lib/i18n.svelte.js';
@@ -12,6 +13,7 @@
   import { toast } from '../lib/ui.svelte.js';
   import { session } from '../lib/session.svelte.js';
   import { wishStore, ACTIVE } from '../lib/wishes.svelte.js';
+  import { every } from '../lib/every.js';
 
   const admin = $derived(!!session.user?.is_admin);
   let wishes = $state(null);
@@ -39,8 +41,7 @@
   // while something prints: refresh now and then for the percentage (wish accounts get no printer events)
   $effect(() => {
     if (!wishes?.some((w) => w.status === 'printing')) return;
-    const id = setInterval(load, 20000);
-    return () => clearInterval(id);
+    return every(load, 20000, { immediate: false });
   });
 
   const open = $derived((wishes ?? []).filter((w) => w.status === 'open'));
@@ -134,7 +135,7 @@
                 {/if}
               </span>
               <span class="text">
-                <span class="name" title={stem(w.name)}>{stem(w.name)}</span>
+                <span class="name"><Name name={stem(w.name)} /></span>
                 <span class="sub">
                   {#if admin}{t('wishes.from', { name: w.from })} · {/if}{formatDate(w.created_at)}
                   {#if w.copies > 1} · {t('wishes.copies_n', { n: w.copies })}{/if}
@@ -246,9 +247,6 @@
   }
   .name {
     font-weight: 600;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .sub {
     font-size: 13px;

@@ -18,7 +18,7 @@ export default {
     profile: 'Filamentprofil',
     own: 'eigenes Profil',
     tests: 'Tests',
-    tests_footer: 'Am besten in dieser Reihenfolge: erst Temperatur, dann Flow, dann Pressure Advance.',
+    tests_footer: 'Am besten in dieser Reihenfolge: Temperatur, Flow, Pressure Advance, danach Rückzug und Max. Volumenstrom, zum Schluss die Passung.',
     estimate: 'ca. {min} min · {g} g',
     done_once: 'schon kalibriert',
     unavailable: 'Das Testmodell fehlt in der Slicer-Installation.',

@@ -96,23 +96,33 @@ const profile = (id, kind) => ({
 
 
 // guided calibration (feature 3): 1 = flow test to evaluate (field picked), 2 = PA tower with many bands,
-// 3 = applied, 4 = sliced (layer preview and print button)
+// 3 = applied, 4 = sliced (layer preview and print button), 5 = max volumetric speed with a band picked (K1),
+// 6 = fit test with a hole picked, 8 = fit saved (K2), 10 = overhang test with fin and bridge picked (70°, kept
+// as 65°), 11 = overhang test with only a fin, 12 = limits saved (K3)
 const flowFields = Array.from({ length: 9 }, (_, i) => ({
   n: i + 1, id: i + 1, name: `${LONG}_${i}`, offset: (i - 4) * 0.01,
   box: [40 + (i % 3) * 35, 160 - Math.floor(i / 3) * 35, 70 + (i % 3) * 35, 190 - Math.floor(i / 3) * 35],
 }));
-const calibValues = { filament_flow_ratio: 0.98, pressure_advance: 0.04, enable_pressure_advance: true, nozzle_temperature: 215, nozzle_temperature_initial_layer: 220 };
+const calibValues = { filament_flow_ratio: 0.98, pressure_advance: 0.04, enable_pressure_advance: true, nozzle_temperature: 215, nozzle_temperature_initial_layer: 220,
+  filament_retraction_length: 0.8, filament_retraction_speed: 30, filament_max_volumetric_speed: 21 };
 const calibration = (id, kind, status, extra = {}) => ({
   id, printer_id: 1, tool: 0, kind, material: 'PLA', params: {}, flavor: 'klipper', experimental: false,
   layout: kind === 'flow' ? { fields: flowFields, bed_box: [40, 55, 140, 190] }
+    : kind === 'fit' ? { bar: [57.94, 14.4], pin: 6, holes: [[5.46, 6, 0], [14.39, 6.1, 0.05], [23.49, 6.2, 0.1], [32.77, 6.4, 0.2], [42.28, 6.6, 0.3], [52.01, 6.8, 0.4]]
+      .map(([x, af, c], i) => ({ n: i + 1, clearance: c, x, y: 9.5, af })) }
+    : kind === 'overhang' ? { max_angle: 65, size: [157.42, 42],
+      fins: [30, 35, 40, 45, 50, 55, 60, 65, 70].map((a, i) => ({ n: i + 1, angle: a, base: 5, height: 8, box: [0, 0, 1, 1] })),
+      bridges: [10, 20, 30, 40, 50].map((l, i) => ({ n: i + 1, length: l, pillar: 4, height: 6, deck: 1.2, box: [0, 0, 1, 1] })) }
     : { bands: Array.from({ length: 41 }, (_, i) => ({ n: i + 1, z0: i, z1: i + 1, value: Math.round(i * 0.002 * 1000) / 1000 })), height: 41, size: [70, 70] },
   base: { ref: 'sys:Generic PLA', name: LONG, own: false, values: calibValues },
   file_id: 9, slice_id: id === 4 ? 77 : null, job_id: null, status, choice: null, value: null, profile_id: null,
   result: null, applied: null, created_at: now, updated_at: now, ...extra,
 });
 const calibTests = (kind, minutes, grams) => ({
-  kind, available: true, minutes, grams, experimental: kind === 'pa',
-  params: kind === 'temp' ? { start: 230, end: 190, step: 5 } : kind === 'pa' ? { start: 0, end: 0.1, step: 0.002 } : {},
+  kind, available: true, minutes, grams, experimental: kind === 'pa', optional: kind === 'retract_speed',
+  params: kind === 'temp' ? { start: 230, end: 190, step: 5 } : kind === 'pa' ? { start: 0, end: 0.1, step: 0.002 }
+    : kind === 'mvs' ? { start: 10, end: 30, step: 0.5 } : kind === 'retract' ? { start: 0, end: 2, step: 0.1 }
+      : kind === 'retract_speed' ? { start: 10, end: 30, step: 2 } : {},
 });
 
 // path without /api and without query → answer
@@ -217,7 +227,10 @@ const answers = {
     printer: { id: 1, name: SHORT_LONG, model: 'snapmaker_u1', flavor: 'klipper', bambu: false, bowden: false },
     tool: { index: 0, label: 'T1', type: 'PLA', color: '#FF3B30', empty: false },
     material: 'PLA', profile: { name: LONG, own: false }, values: calibValues,
-    tests: [calibTests('temp', 55, 17), calibTests('flow', 30, 15), calibTests('pa', 20, 12)], latest: {},
+    tests: [calibTests('temp', 55, 17), calibTests('flow', 30, 15), calibTests('pa', 20, 12), calibTests('retract', 12, 1),
+      calibTests('retract_speed', 8, 1), calibTests('mvs', 15, 7), calibTests('overhang', 30, 8), calibTests('fit', 15, 3)], latest: {},
+    overhang_limits: { printer_id: 1, material: 'PLA', overhang_angle: 55, bridge_length: 40, calibration_id: 12, updated_at: now },
+    fit: { printer_id: 1, material: 'PLA', clearance: 0.2, calibration_id: 8, updated_at: now },
   },
   '/calibrations': { calibrations: [calibration(1, 'flow', 'printed'), calibration(4, 'temp', 'sliced')] },
   '/calibrations/1': calibration(1, 'flow', 'printed', { choice: 3, result: { filament_flow_ratio: 0.96 } }),
@@ -227,6 +240,19 @@ const answers = {
     applied: { name: `${LONG} · kalibriert`, created: true, old: calibValues, new: { enable_pressure_advance: true, pressure_advance: 0.038 } },
   }),
   '/calibrations/4': calibration(4, 'temp', 'sliced'),
+  '/calibrations/5': calibration(5, 'mvs', 'printed', { choice: 30, result: { filament_max_volumetric_speed: 21.5 } }),
+  '/calibrations/6': calibration(6, 'fit', 'printed', { choice: 4, result: { xy_hole_compensation: 0.2 } }),
+  '/calibrations/8': calibration(8, 'fit', 'applied', { choice: 4, result: { xy_hole_compensation: 0.2 },
+    applied: { name: null, created: true, old: { xy_hole_compensation: null }, new: { xy_hole_compensation: 0.2 } } }),
+  '/calibrations/10': calibration(10, 'overhang', 'printed', { choice: 9, picks: { fin: 9, bridge: 4 },
+    result: { overhang_angle: 65, bridge_length: 40 } }),
+  '/calibrations/11': calibration(11, 'overhang', 'printed', { choice: 6, picks: { fin: 6 } }),
+  '/calibrations/12': calibration(12, 'overhang', 'applied', { choice: 6, picks: { fin: 6, bridge: 4 },
+    result: { overhang_angle: 55, bridge_length: 40 },
+    applied: { name: null, created: false, old: { overhang_angle: 50, bridge_length: 30 }, new: { overhang_angle: 55, bridge_length: 40 } } }),
+  '/calibrations/limits': { limits: [{ printer_id: 1, material: 'PLA', overhang_angle: 55, bridge_length: 40, calibration_id: 12, updated_at: now }],
+    match: { printer_id: 1, material: 'PLA', overhang_angle: 55, bridge_length: 40, calibration_id: 12, updated_at: now } },
+  '/calibrations/fits': { fits: [{ printer_id: 1, material: 'PLA', clearance: 0.2, calibration_id: 8, updated_at: now }] },
   '/onboarding': onboarding('check'),
   '/slices/77': { id: 77, status: 'done', result: { seconds: 900, grams_total: 4.2 } },
   '/files/1/scene': { bed: null, origin: [0, 0], plates: 1, items: [{ index: 0, m: null, name: LONG }], item_count: 1 },
@@ -285,7 +311,33 @@ export const troubleFeedback = {
   profile_offer: { printer_id: 1, tool: 0, slot: 'T1', profile: LONG, own: false },
 };
 
+// learning path (B5): every kind of step (done with a long result, skipped, next, without button), long slot names
+const learnStep = (id, group, done, extra = {}) => ({ id, group, kind: null, done, skipped: false, action: '/print', result: null, ...extra });
+const learnResult = (values) => ({ printer_id: 1, printer: SHORT_LONG, tool: 0, material: LONG.slice(0, 30), value: 1, values });
+export const learnFixture = {
+  hidden: false, skipped: ['multicolor'], done: 5, total: 12, next: 'calib_pa',
+  steps: [
+    learnStep('printer', 'start', true, { action: '/setup' }),
+    learnStep('test_print', 'start', true, { action: '/print?samples=1' }),
+    learnStep('calib_temp', 'calibrate', true, { kind: 'temp', action: '/more/calibrate', result: learnResult({ nozzle_temperature: 215, nozzle_temperature_initial_layer: 220 }) }),
+    learnStep('calib_flow', 'calibrate', true, { kind: 'flow', action: '/more/calibrate', result: learnResult({ filament_flow_ratio: 0.96 }) }),
+    learnStep('calib_pa', 'calibrate', false, { kind: 'pa', action: '/more/calibrate' }),
+    learnStep('calib_retract', 'calibrate', false, { kind: 'retract', action: '/more/calibrate' }),
+    learnStep('calib_mvs', 'calibrate', false, { kind: 'mvs', action: '/more/calibrate' }),
+    learnStep('own_model', 'practice', true),
+    learnStep('supports', 'practice', false),
+    learnStep('brim', 'practice', false),
+    learnStep('multicolor', 'practice', false, { skipped: true }),
+    learnStep('rated_good', 'practice', false, { action: '/more/stats' }),
+  ],
+  slots: [
+    { printer_id: 1, printer: SHORT_LONG, tool: 0, label: '1', material: LONG.slice(0, 30), color: '#FF3B30', done: ['temp', 'flow'] },
+    { printer_id: 1, printer: SHORT_LONG, tool: 1, label: LONG.slice(0, 20), material: LONG.slice(0, 30), color: null, done: [] },
+  ],
+};
+
 export function answer(path, missing) {
+  if (path === '/learn') return learnFixture;
   if (path in answers) return answers[path];
   if (/^\/jobs\/\d+\/feedback$/.test(path)) return { feedback: null };
   if (/^\/files\/\d+\/prefs$/.test(path)) {
@@ -301,6 +353,20 @@ export function answer(path, missing) {
     const many = (id, status) => ({ ...historyItem(id, status), settings, slice_ready: id === 1,
       filaments: Array.from({ length: 4 }, (_, i) => ({ material: `${LONG}_${i}`, color: '#34C759', grams: 3, cost: 0.1, spool_id: null })) });
     return { items: [many(1, 'done'), many(2, 'failed'), many(3, 'cancelled')], currency: 'EUR' };
+  }
+  if (/^\/printers\/\d+\/maintenance$/.test(path)) {
+    return { printer_id: 1, due: ['bed', 'nozzle'], tasks: [
+      { id: 'bed', unit: 'prints', interval: 10, default: 10, used: 12, due: true, reason: 'adhesion', done_at: now, notified: true },
+      { id: 'nozzle', unit: 'hours', interval: 150, default: 200, used: 1234.5, due: true, reason: null, done_at: null, notified: false },
+      { id: 'motion', unit: 'hours', interval: 0, default: 300, used: 20, due: false, reason: null, done_at: null, notified: false },
+      { id: 'hotend', unit: null, tool_offset: true, done_at: now, notified: false },
+    ] };
+  }
+  // first layer (B7): printer 1 has its frame (banner, sheet), the others show the switch for the running print
+  if (/^\/printers\/\d+\/firstlayer$/.test(path)) {
+    return path.includes('/1/')
+      ? { job_id: 1, on: true, open: false, shot: { job_id: 1, at: 1, image_url: 'firstlayer/good.svg' } }
+      : { job_id: 2, on: false, open: true, shot: null };
   }
   if (/^\/jobs\/\d+\/objects$/.test(path)) return { objects: [{ id: '1', name: LONG, polygon: [] }], skipped: [], bed: null };
   missing?.add(path);

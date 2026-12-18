@@ -5,6 +5,7 @@
   import Page from '../components/Page.svelte';
   import Button from '../components/Button.svelte';
   import Icon from '../components/Icon.svelte';
+  import Name from '../components/Name.svelte';
   import List from '../components/List.svelte';
   import Row from '../components/Row.svelte';
   import Segmented from '../components/Segmented.svelte';
@@ -17,10 +18,11 @@
   import PaintPanel from '../components/PaintPanel.svelte';
   import MixPanel from '../components/MixPanel.svelte';
   import AdvancedSettings from '../components/AdvancedSettings.svelte';
+  import PurposeChips from '../components/PurposeChips.svelte';
+  import HelpButton from '../components/HelpButton.svelte';
   import { t, i18n, errorText } from '../lib/i18n.svelte.js';
   import { get, post, ApiError } from '../lib/api.js';
   import { uploadFile } from '../lib/upload.js';
-  import { money } from '../lib/spools.svelte.js';
   import { go, route } from '../lib/router.svelte.js';
   import WishNote from '../components/WishNote.svelte';
   import { linkWish } from '../lib/wishes.svelte.js';
@@ -44,6 +46,12 @@
   import NextHint from '../components/troubleshoot/NextHint.svelte';
   import { deviceSlicer } from '../lib/nativeapp.js';
   import { sliceOnDevice } from '../lib/device.js';
+  import { sliceTimeText } from '../lib/slicetime.js';
+  import PreCheck from '../components/PreCheck.svelte';
+  import { precheck } from '../lib/precheck.js';
+  import { fixedLanes, ownLanes } from '../lib/lanes.js';
+  import { enclosed } from '../lib/materials.js';
+  import { money, spoolStore, loadSpools } from '../lib/spools.svelte.js';
 
   let { fileId } = $props();
 
@@ -169,6 +177,8 @@
   const slice = $derived(sliceId ? store.slices[sliceId] : null);
   const result = $derived(slice?.status === 'done' ? slice.result : null);
   const used = $derived(result?.used_filaments ?? null);
+  // how long slicing took ("Sliced in 4.2 s", "From the cache")
+  const sliceTime = $derived(sliceTimeText(result, !!slice?.params?.device, i18n.lang));
 
   // estimated filament cost (spool price from Spoolman, otherwise the default price) and spools running low
   let cost = $state(null);
@@ -231,6 +241,7 @@
       const saved = JSON.parse(localStorage.getItem('plateful-basic') || '{}');
       if (saved.quality) b.quality = saved.quality;
       if (saved.strength) b.strength = saved.strength;
+      if (saved.finish === 'decor') b.finish = saved.finish;
     } catch {
       /* egal */
     }
@@ -247,13 +258,29 @@
   );
   const smartAdhesion = $derived(smart ? (smart.adhesion === 'on' || warpType ? 'on' : 'auto') : null);
   const smartOff = $derived(creatorPossible && useCreator);
+  // the printer's own overhang and bridge limits for the material of the first slot (calibration K3), else the
+  // fixed ones of lib/detect.js
+  let limits = $state(null);
+  const limitsKey = $derived.by(() => {
+    const m = tools.find((x) => x.index === mapping[0])?.type;
+    return printerId && m ? JSON.stringify([printerId, m]) : '';
+  });
+  $effect(() => {
+    const key = limitsKey;
+    limits = null;
+    if (!key) return;
+    const [p, m] = JSON.parse(key);
+    get(`/calibrations/limits?printer_id=${p}&material=${encodeURIComponent(m)}`)
+      .then((r) => key === limitsKey && (limits = r.match ?? null))
+      .catch(() => {});
+  });
   let detectTimer = null;
   function runDetect() {
     clearTimeout(detectTimer);
     detectTimer = setTimeout(async () => {
       if (!viewer || editing || painting) return;
       try {
-        smart = await viewer.detect();
+        smart = await viewer.detect(limits);
       } catch (e) {
         console.warn('detect', e);
         smart = null;
@@ -264,6 +291,7 @@
   $effect(() => {
     edit;
     extraEdits;
+    limits;
     if (!editing && !painting && viewerSettled) untrack(runDetect);
   });
   $effect(() => {
@@ -284,7 +312,7 @@
   async function autoOrient() {
     if (file?.ext === '.3mf' || edit || fromSlice) return;
     try {
-      const r = await viewer?.orientBest({ all: true, strict: true });
+      const r = await viewer?.orientBest({ all: true, strict: true, limits });
       oriented = r?.turned ? r : null;
     } catch (e) {
       console.warn('orient', e);
@@ -306,6 +334,7 @@
     const out = [t(sup)];
     if (warpType) out.push(t('smart.brim_warp', { type: warpType }));
     else if (smart.adhesion === 'on') out.push(t('smart.brim_small'));
+    if (limits) out.push(t('smart.limits', { a: `${Math.round(limits.overhang_angle)}°`, b: `${Math.round(limits.bridge_length)} mm` }));
     return out.join(' ');
   });
 
@@ -766,7 +795,7 @@
   async function startSlice(then = null) {
     sliceErr = null;
     try {
-      localStorage.setItem('plateful-basic', JSON.stringify({ quality: basic.quality, strength: basic.strength }));
+      localStorage.setItem('plateful-basic', JSON.stringify({ quality: basic.quality, strength: basic.strength, finish: basic.finish }));
     } catch {
       /* egal */
     }
@@ -868,6 +897,14 @@
     }
   }
 
+  // for the layer preview: colour, material and slot of each filament as mapped (lib/layerColors.js)
+  const layerFilaments = $derived(
+    filaments.map((f, i) => {
+      const tl = toolFor(i);
+      return { color: tl?.color || f.color || null, type: tl?.type || f.type || null, slot: tl?.label || null };
+    }),
+  );
+
   function toolFor(i) {
     return (printer?.state?.tools ?? []).find((x) => x.index === mapping[i]);
   }
@@ -942,6 +979,53 @@
   );
   const printerBusy = $derived(['printing', 'paused', 'preparing'].includes(printer?.state?.status));
   const printerOffline = $derived(printer?.state?.status === 'offline');
+  // pre-print check (lib/precheck.js): the filaments this print uses, with the slot each one comes from
+  const checkFilaments = $derived(
+    shownIdx
+      .filter((i) => !used || used.includes(i))
+      .map((i) => ({ i, type: (pool ? null : toolFor(i)?.type) || filaments[i]?.type || null, tool: pool ? null : toolFor(i) ?? null })),
+  );
+  // how long a spool has been open comes from Spoolman: only load it when a slot names its spool
+  let spoolsAsked = false;
+  $effect(() => {
+    if (spoolsAsked || spoolStore.loaded || !checkFilaments.some((f) => f.tool?.spool_id)) return;
+    spoolsAsked = true;
+    loadSpools();
+  });
+  const fresh = $derived(!!result && !stale);
+  const checks = $derived(
+    printer
+      ? precheck({
+          printer: pool ? null : { protocol: printer.protocol, enclosed: enclosed(printer.model, model), plates: model?.plates ?? [],
+                                   fixedLanes: fixedLanes(printer) },
+          plate: pool ? null : plateType,
+          filaments: checkFilaments,
+          tools: pool ? [] : tools,
+          smart,
+          smartOff,
+          basic,
+          warnings: fresh ? (result.warnings ?? []) : [],
+          short: fresh ? short.map((f) => ({ spool_id: f.spool_id, missing: grams(f.missing), slot: f.slot })) : [],
+          spools: spoolStore.spools,
+          now: Date.now(),
+        })
+      : [],
+  );
+  let checksShown = $state(0);
+  function fixCheck(fix) {
+    if (fix.plate) plateType = fix.plate;
+    else if (fix.lanes) mapping = ownLanes(mapping, tools);
+    else if (fix.tool != null) mapping[fix.filament] = fix.tool;
+    else if (fix.basic) {
+      for (const [k, v] of Object.entries(fix.basic)) {
+        basic[k] = v;
+        if (k in manual) manual[k] = true;
+      }
+    }
+  }
+  function toChecks() {
+    document.getElementById('precheck')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
   const finishedJob = $derived(
     (printer?.state?.job_name || printer?.state?.job_file || '').replace(/\.(gcode\.3mf|gcode|3mf)$/i, '').replace(/_\d+$/, ''),
   );
@@ -987,7 +1071,7 @@
         </div>
         {#if view === 'layers' && result && sliceId && !editing && !painting}
           {#key sliceId}
-            <LayerView {sliceId} {bed} spoolColors={filaments.map((f, i) => toolFor(i)?.color || f.color || null)} />
+            <LayerView {sliceId} {bed} filaments={layerFilaments} />
           {/key}
         {/if}
         <div class="modelwrap" class:hidden={view === 'layers' && result && sliceId && !editing && !painting}>
@@ -1056,14 +1140,8 @@
             {:else if cost?.cost}
               <p class="cost">{t('print.cost', { cost: money(cost.cost, cost.currency) })}</p>
             {/if}
-            {#if slice?.params?.device}
-              <p class="cost">{t('print.sliced_device')}</p>
-            {/if}
-            {#each short as f (f.spool_id)}
-              <p class="err short"><Icon name="warning" size={18} stroke={2} />{shortText(f)}</p>
-            {/each}
-            {#if result.warnings?.some((w) => w.code === 'nozzle_too_soft')}
-              <p class="err short"><Icon name="warning" size={18} stroke={2} />{t('print.nozzle_too_soft')}</p>
+            {#if sliceTime}
+              <p class="cost slicetime">{t(sliceTime.key, sliceTime.vars)}</p>
             {/if}
             {#if (result.grams?.filter((g) => g > 0).length ?? 0) > 1}
               <div class="per-color">
@@ -1107,7 +1185,7 @@
                 <div class="platewrap">
                   <button type="button" class="plate" class:sel={p.index === plate} class:also={on && p.index !== plate} onclick={() => showPlate(p.index)}>
                     {#if p.thumbnail}<img src={`/api/files/${fileId}/plates/${p.index}.png`} alt="" />{/if}
-                    <span>{p.name || t('print.plate_n', { n: p.index })}</span>
+                    <span class="plname"><Name name={p.name || t('print.plate_n', { n: p.index })} lines={1} keep={3} /></span>
                   </button>
                   <button
                     type="button"
@@ -1164,7 +1242,7 @@
             {/each}
             <Row>
               <span class="jrow">
-                <span class="jk">{t('print.bed')}</span>
+                <span class="jk">{t('print.bed')}<HelpButton key="bed" title={t('print.bed')} /></span>
                 <select class="inline-select" bind:value={plateType} aria-label={t('print.bed')}>
                   {#each model?.plates ?? [] as pl (pl)}
                     <option value={pl}>{t(`print.plates.${pl}`)}</option>
@@ -1182,15 +1260,16 @@
         {#if printer}
           <List header={t('print.settings')} footer={creatorPossible && useCreator ? t(creatorForeign ? 'print.creator_foreign' : 'print.creator_text', { name: analysis.process_name || analysis.creator_printer || '3MF', printer: analysis.creator_printer || '' }) : ''}>
             <div class="pad stack">
-              <NextHint {fileId} ready={!!file && !prefill} onapply={takeNext} onundo={undoNext} />
+              <NextHint {fileId} ready={!!file && !prefill} onapply={takeNext} onundo={undoNext} {printerId} material={tools.find((x) => x.index === mapping[0])?.type} hole={advanced.xy_hole_compensation} />
               {#if creatorPossible}
                 <label>{t('print.creator_title')}<Segmented options={creatorOpts} bind:value={useCreator} label={t('print.creator_title')} /></label>
               {/if}
               {#if !(creatorPossible && useCreator)}
+                <PurposeChips bind:basic withQuality={!processProfile} types={shownIdx.map((i) => toolFor(i)?.type || filaments[i]?.type)} />
                 {#if !processProfile}
-                  <label>{t('print.quality')}<Segmented options={qualityOpts} bind:value={basic.quality} label={t('print.quality')} /></label>
+                  <div class="field"><span>{t('print.quality')}<HelpButton key="quality" title={t('print.quality')} /></span><Segmented options={qualityOpts} bind:value={basic.quality} label={t('print.quality')} /></div>
                 {/if}
-                <label>{t('print.supports')}<Segmented options={supportOpts} bind:value={basic.supports} onchange={() => (manual.supports = true)} label={t('print.supports')} /></label>
+                <div class="field"><span>{t('print.supports')}<HelpButton key="supports" title={t('print.supports')} /></span><Segmented options={supportOpts} bind:value={basic.supports} onchange={() => (manual.supports = true)} label={t('print.supports')} /></div>
                 {#if smart}
                   <p class="smart">
                     <Icon name="sparkles" size={15} stroke={2} />
@@ -1214,8 +1293,8 @@
             {#if !(creatorPossible && useCreator)}
               <List>
                 <div class="pad stack">
-                  <label>{t('print.adhesion')}<Segmented options={adhesionOpts} bind:value={basic.adhesion} onchange={() => (manual.adhesion = true)} label={t('print.adhesion')} /></label>
-                  <label>{t('print.strength')}<Segmented options={strengthOpts} bind:value={basic.strength} label={t('print.strength')} /></label>
+                  <div class="field"><span>{t('print.adhesion')}<HelpButton key="adhesion" title={t('print.adhesion')} /></span><Segmented options={adhesionOpts} bind:value={basic.adhesion} onchange={() => (manual.adhesion = true)} label={t('print.adhesion')} /></div>
+                  <div class="field"><span>{t('print.strength')}<HelpButton key="strength" title={t('print.strength')} /></span><Segmented options={strengthOpts} bind:value={basic.strength} label={t('print.strength')} /></div>
                   {#if ownProcesses.length || sysProfiles.processes.length}
                     <label>{t('profiles.process_profile')}
                       <select class="select" bind:value={processProfile} aria-label={t('profiles.process_profile')}>
@@ -1261,6 +1340,7 @@
             {/if}
           {/if}
         {/if}
+        <PreCheck items={checks} onfix={fixCheck} bind:count={checksShown} />
         </div>
       </div>
     </div>
@@ -1287,6 +1367,12 @@
           <span>{t('print.slice_stale')}</span>
         {:else}
           <span>{t(primary === 'queue' ? 'print.ready_queue' : 'print.ready')}</span>
+        {/if}
+        {#if checksShown && !chaining && !slicing}
+          <button type="button" class="checkchip" onclick={toChecks}
+                  aria-label={`${t('precheck.title')}: ${checksShown === 1 ? t('precheck.count_one') : t('precheck.count', { n: checksShown })}`}>
+            <Icon name="warning" size={14} stroke={2.2} />{checksShown}
+          </button>
         {/if}
       </p>
       <div class="go-row" class:two={chaining || pool}>
@@ -1677,6 +1763,15 @@
     font-size: 13px;
     color: var(--text-2);
   }
+  /* how long slicing took: right under the cost as one block, always one line (phones too) */
+  .cost + .slicetime {
+    margin-top: 2px;
+  }
+  .slicetime {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .err.short {
     margin: 8px 0 0;
     font-size: 13px;
@@ -1700,7 +1795,8 @@
     flex-direction: column;
     gap: 14px;
   }
-  .stack label {
+  .stack label,
+  .stack .field {
     display: flex;
     flex-direction: column;
     gap: 6px;
@@ -1770,6 +1866,15 @@
     background: var(--fill);
     color: inherit;
     font-size: 12px;
+  }
+  .plname {
+    max-width: 100%;
+    min-width: 0;
+  }
+  /* without a picture the name is at the top: keep it clear of the tick */
+  .plate:not(:has(img)) .plname {
+    align-self: stretch;
+    padding-right: 22px;
   }
   .platewrap {
     position: relative;
@@ -1917,6 +2022,26 @@
     color: var(--danger);
   }
   .status .warn {
+    color: var(--warning, #ff9500);
+  }
+  /* pre-print check: how many notes, tap scrolls to the card */
+  .checkchip {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border: 0;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--warning, #ff9500) 18%, transparent);
+    color: var(--text);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+  }
+  .checkchip :global(svg) {
     color: var(--warning, #ff9500);
   }
   .jrow {

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { analyze, markTriangles } from './detect.js';
+import { analyze, markTriangles, smartLimits, ANGLE, BRIDGE, MAX_ANGLE } from './detect.js';
 
 // closed box, faces pointing outwards
 function box(x0, y0, z0, x1, y1, z1) {
@@ -55,6 +55,29 @@ test('short bridge is fine, long one is not', () => {
   assert.equal(short.supports, 'off');
   const long = analyze(mesh(box(0, 0, 0, 5, 10, 10), box(45, 0, 0, 50, 10, 10), box(0, 0, 10, 50, 10, 13)));
   assert.equal(long.supports, 'auto');
+});
+
+test('measured limits (K3): 60° ramp and 30 mm bridge need nothing with the printer\'s limits', () => {
+  // 60° from vertical over 10 mm height: past the fixed 55°, within a measured 65°
+  const ramp60 = mesh(prism([[0, 0], [10, 0], [10 + 10 * Math.tan(Math.PI / 3), 10], [10 * Math.tan(Math.PI / 3), 10]], 0, 20));
+  assert.equal(analyze(ramp60).supports, 'auto');
+  assert.equal(analyze(ramp60, smartLimits({ overhang_angle: 65, bridge_length: 20 })).supports, 'off');
+  const bridge30 = mesh(box(0, 0, 0, 5, 10, 10), box(35, 0, 0, 40, 10, 10), box(0, 0, 10, 40, 10, 13));
+  assert.equal(analyze(bridge30).supports, 'auto');
+  assert.equal(analyze(bridge30, smartLimits({ overhang_angle: 55, bridge_length: 40 })).supports, 'off');
+  // a cautious printer: a 45° ramp needs support with 40°
+  const ramp45 = mesh(prism([[0, 0], [10, 0], [30, 20], [20, 20]], 0, 20));
+  assert.equal(analyze(ramp45, smartLimits({ overhang_angle: 40, bridge_length: 10 })).supports, 'auto');
+});
+
+test('smartLimits: fixed without a measurement, the angle at most 65°', () => {
+  assert.deepEqual(smartLimits(null), { angle: ANGLE, bridge: BRIDGE, measured: false });
+  assert.deepEqual(smartLimits({ overhang_angle: 50, bridge_length: 30 }), { angle: 50, bridge: 30, measured: true });
+  assert.equal(smartLimits({ overhang_angle: 70, bridge_length: 30 }).angle, MAX_ANGLE);
+  assert.equal(MAX_ANGLE, 65);
+  assert.deepEqual(smartLimits({ overhang_angle: 'x', bridge_length: -1 }), { angle: ANGLE, bridge: BRIDGE, measured: false });
+  assert.equal(smartLimits({ overhang_angle: 10, bridge_length: 500 }).angle, 30);
+  assert.equal(smartLimits({ overhang_angle: 10, bridge_length: 500 }).bridge, 50);
 });
 
 test('overhang above the model needs supports everywhere', () => {

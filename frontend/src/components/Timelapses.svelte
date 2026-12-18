@@ -5,6 +5,7 @@
   import Sheet from './Sheet.svelte';
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
+  import Name from './Name.svelte';
   import { get, post, del } from '../lib/api.js';
   import { t, errorText, formatDate } from '../lib/i18n.svelte.js';
   import { toast } from '../lib/ui.svelte.js';
@@ -177,7 +178,7 @@
               {/if}
               <span class="play"><Icon name="play" size={16} stroke={2.4} /></span>
             </span>
-            <span class="name">{title(it)}</span>
+            <span class="name"><Name name={title(it)} lines={1} /></span>
             <span class="sub">{when(it)} · {size(it.size)}</span>
           </button>
         </li>
@@ -257,9 +258,6 @@
   .name {
     font-size: 15px;
     font-weight: 600;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
   .sub,
   .meta {

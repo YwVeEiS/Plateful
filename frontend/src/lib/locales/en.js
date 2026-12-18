@@ -530,6 +530,9 @@ export default {
     color_by: 'Color by',
     by_type: 'Features',
     by_filament: 'Filament',
+    filaments: 'Filaments',
+    slot: 'Slot {slot}',
+    external: 'External',
     failed: 'The layer preview could not be loaded.',
     types: {
       outer_wall: 'Outer wall',
@@ -759,6 +762,8 @@ export default {
     by: 'by {name}',
     choose: 'Which file?',
     pack_choose: '{n} models in the package',
+    profile: 'Profile',
+    filaments: '{n} filaments',
     loading: 'Loading …',
     open_site: 'Open on {site}',
     connect_makerworld: 'Connect MakerWorld account',

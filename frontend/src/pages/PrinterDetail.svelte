@@ -18,12 +18,15 @@
   import DetectAlert from '../components/DetectAlert.svelte';
   import RepeatPrint from '../components/RepeatPrint.svelte';
   import RateCard from '../components/troubleshoot/RateCard.svelte';
+  import MaintenanceCard from '../components/MaintenanceCard.svelte';
+  import FirstLayerSheet from '../components/FirstLayerSheet.svelte';
   import { t, errorText, formatDate } from '../lib/i18n.svelte.js';
   import { get, post, put } from '../lib/api.js';
   import { spoolStore, loadSpools, spoolById, spoolTitle, grams } from '../lib/spools.svelte.js';
   import { toast } from '../lib/ui.svelte.js';
   import { session } from '../lib/session.svelte.js';
   import { store, startPrinters, printerById, onColor } from '../lib/printers.svelte.js';
+  import { every } from '../lib/every.js';
 
   let { printerId } = $props();
 
@@ -170,9 +173,7 @@
     if (!expert || !printer) return;
     if (macros === null) loadMacros();
     if (isBambu) return;
-    loadConsole();
-    const id = setInterval(loadConsole, 3000);
-    return () => clearInterval(id);
+    return every(loadConsole, 3000);
   });
 
   async function sendGcode(e) {
@@ -230,6 +231,8 @@
         {#if busy}
           <!-- hit of the failure detection: frame, "false alarm – resume", "cancel" -->
           <DetectAlert {printerId} {status} />
+          <!-- first layer (B7): switch per print, then the frame after layer 1 -->
+          <FirstLayerSheet {printerId} {status} />
         {/if}
         {#if cams.length && online}
           {#key cam}
@@ -396,6 +399,8 @@
         {/if}
 
         <RateCard job={busy ? null : rateJob} />
+
+        <MaintenanceCard {printerId} {busy} />
 
         {#if history.length}
           <List header={t('detail.history')}>

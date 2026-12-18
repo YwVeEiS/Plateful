@@ -67,7 +67,22 @@
       progress { width: 100%; height: 8px; margin-top: 12px; appearance: none; border: 0; border-radius: 4px; overflow: hidden; background: var(--sep); }
       progress::-webkit-progress-bar { background: var(--sep); }
       progress::-webkit-progress-value { background: var(--accent); }
+      /* Opening the saved server: only the logo, like the web app's splash, until it opens or the form is needed */
+      .auto main > :not(img) { display: none; }
+      .auto img { width: 64px; height: 64px; border-radius: 15px; box-shadow: none; animation: breathe 1.6s ease-in-out infinite; }
+      @keyframes breathe { 50% { transform: scale(0.94); opacity: 0.7; } }
     </style>
+    <script>
+      // decided before the first paint (connect.js removes the class as soon as the form is needed)
+      (function () {
+        try {
+          var q = new URLSearchParams(location.search);
+          var auto = !q.has('change') &&
+            (q.get('switch') === 'local' || (q.has('device') ? localStorage.getItem('plateful-last-server') : localStorage.getItem('plateful-server')));
+          if (auto) document.documentElement.classList.add('auto');
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <main>

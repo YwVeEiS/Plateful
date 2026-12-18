@@ -7,6 +7,12 @@ export function formatValue(key, v) {
   if (key.startsWith('nozzle_temperature')) return `${Math.round(Number(v))} °C`;
   if (key === 'pressure_advance') return trim(Number(v), 4);
   if (key === 'filament_flow_ratio') return trim(Number(v), 3);
+  if (key === 'filament_retraction_length') return `${trim(Number(v), 2)} mm`;
+  if (key === 'filament_retraction_speed') return `${trim(Number(v), 1)} mm/s`;
+  if (key === 'filament_max_volumetric_speed') return `${trim(Number(v), 1)} mm³/s`;
+  if (key === 'xy_hole_compensation') return `${trim(Number(v), 2)} mm`;
+  if (key === 'overhang_angle') return `${Math.round(Number(v))}°`;
+  if (key === 'bridge_length') return `${Math.round(Number(v))} mm`;
   return String(v);
 }
 
@@ -22,9 +28,90 @@ export function percent(offset) {
   return `${p > 0 ? '+' : '−'}${String(Math.abs(p)).replace('.', ',')} %`;
 }
 
-/** Band value for the list: PA with up to 4 digits, temperature in °C. */
+/** Band value for the list: PA with up to 4 digits, temperature in °C, retraction in mm or mm/s, flow in mm³/s. */
 export function bandValue(kind, v) {
-  return kind === 'temp' ? `${v} °C` : trim(Number(v), 4);
+  if (kind === 'temp') return `${v} °C`;
+  if (kind === 'retract') return `${trim(Number(v), 2)} mm`;
+  if (kind === 'retract_speed') return `${trim(Number(v), 1)} mm/s`;
+  if (kind === 'mvs') return `${trim(Number(v), 2)} mm³/s`;
+  return trim(Number(v), 4);
+}
+
+/** Height of a band as the ruler shows it: "0.4–1.4 mm" → numbers without trailing zeros. */
+export function bandHeight(b) {
+  return { a: trim(Number(b.z0), 1), b: trim(Number(b.z1), 1) };
+}
+
+/** Unit and input step of the adjustable range per test ("More" → "Adjust"). */
+export const RANGE_INPUT = {
+  pa: { unit: '', step: 0.001 },
+  retract: { unit: 'mm', step: 0.05 },
+  retract_speed: { unit: 'mm/s', step: 1 },
+  mvs: { unit: 'mm³/s', step: 0.5 },
+};
+
+/** Clearance per side as written next to the holes of the tolerance test: 0.05 → "0.05 mm". */
+export function clearance(v) {
+  return `${trim(Number(v), 2)} mm`;
+}
+
+/**
+ * Top view of the tolerance test (K2): the bar and its hexagon holes (corners left and right, as printed) in SVG
+ * coordinates, y down. → { viewBox, w, h, holes: [{ n, clearance, cx, cy, r, points }], pin }
+ */
+export function fitView(layout, margin = 2) {
+  const [w, h] = layout?.bar ?? [0, 0];
+  const holes = (layout?.holes ?? []).map((x) => {
+    const r = x.af / Math.sqrt(3); // circumradius of a hexagon with this width across flats
+    const cx = round(x.x + margin);
+    const cy = round(h - x.y + margin);
+    const points = Array.from({ length: 6 }, (_, i) => {
+      const a = (Math.PI / 3) * i;
+      return `${round(cx + r * Math.cos(a))},${round(cy + r * Math.sin(a))}`;
+    }).join(' ');
+    return { n: x.n, clearance: x.clearance, cx, cy, r: round(r), points };
+  });
+  return { viewBox: `0 0 ${round(w + 2 * margin)} ${round(h + 2 * margin)}`, w: round(w), h: round(h), margin, holes, pin: layout?.pin ?? null };
+}
+
+/**
+ * The overhang test (K3) from the front, one small drawing per part (each with its own viewBox, the bed at the
+ * bottom): fins (vertical back, front leaning out by the angle) and bridges (two pillars, the deck between them).
+ * Fins share one scale, bridges another, so the steps can be compared.
+ * → { fins: [{ n, angle, viewBox, points }], bridges: [{ n, length, viewBox, points }], maxAngle }
+ */
+export function overhangView(layout, margin = 1) {
+  const fins = layout?.fins ?? [];
+  const bridges = layout?.bridges ?? [];
+  const finW = Math.max(1, ...fins.map((f) => (f.base ?? 5) + (f.height ?? 8) * Math.tan((f.angle * Math.PI) / 180)));
+  const finH = Math.max(1, ...fins.map((f) => f.height ?? 8));
+  const bW = Math.max(1, ...bridges.map((b) => 2 * (b.pillar ?? 4) + b.length));
+  const bH = Math.max(1, ...bridges.map((b) => b.height ?? 6));
+  return {
+    fins: fins.map((f) => {
+      const h = f.height ?? 8;
+      const base = f.base ?? 5;
+      const reach = h * Math.tan((f.angle * Math.PI) / 180);
+      const y0 = margin + finH;
+      return { n: f.n, angle: f.angle, viewBox: `0 0 ${round(finW + 2 * margin)} ${round(finH + 2 * margin)}`,
+        points: pts([[margin, y0], [margin + base, y0], [margin + base + reach, y0 - h], [margin, y0 - h]]) };
+    }),
+    bridges: bridges.map((b) => {
+      const w = b.pillar ?? 4;
+      const h = b.height ?? 6;
+      const lo = h - (b.deck ?? 1.2);
+      const x = margin;
+      const y0 = margin + bH;
+      const r = x + 2 * w + b.length;
+      return { n: b.n, length: b.length, viewBox: `0 0 ${round(bW + 2 * margin)} ${round(bH + 2 * margin)}`,
+        points: pts([[x, y0], [x + w, y0], [x + w, y0 - lo], [r - w, y0 - lo], [r - w, y0], [r, y0], [r, y0 - h], [x, y0 - h]]) };
+    }),
+    maxAngle: layout?.max_angle ?? null,
+  };
+}
+
+function pts(list) {
+  return list.map(([a, b]) => `${round(a)},${round(b)}`).join(' ');
 }
 
 /**
@@ -57,9 +144,9 @@ export function changes(oldValues, newValues) {
   return Object.keys(newValues ?? {}).map((k) => ({ key: k, old: oldValues?.[k], new: newValues[k] }));
 }
 
-/** The next test after `kind` in the recommended order that isn't done yet. */
+/** The next test after `kind` in the recommended order (optional ones left out). */
 export function nextTest(tests, kind) {
-  const order = (tests ?? []).filter((x) => x.available).map((x) => x.kind);
+  const order = (tests ?? []).filter((x) => x.available && (!x.optional || x.kind === kind)).map((x) => x.kind);
   const i = order.indexOf(kind);
   return i >= 0 && i + 1 < order.length ? order[i + 1] : null;
 }

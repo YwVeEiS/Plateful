@@ -7,6 +7,7 @@
   import PrinterCard from '../components/PrinterCard.svelte';
   import AddPrinter from '../components/AddPrinter.svelte';
   import PrinterSettings from '../components/PrinterSettings.svelte';
+  import LearnCard from '../components/LearnCard.svelte';
   import { t, errorText } from '../lib/i18n.svelte.js';
   import { session } from '../lib/session.svelte.js';
   import { store, startPrinters, loadPrinters, modelLabel } from '../lib/printers.svelte.js';
@@ -53,6 +54,7 @@
       {/if}
     </EmptyState>
   {:else}
+    <LearnCard />
     {#if orders.waiting || orders.ready}
       <a class="orders" href="#/queue">
         <Icon name="layers" size={18} stroke={2} />

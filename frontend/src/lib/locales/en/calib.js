@@ -18,7 +18,7 @@ export default {
     profile: 'Filament profile',
     own: 'own profile',
     tests: 'Tests',
-    tests_footer: 'Best in this order: temperature first, then flow, then pressure advance.',
+    tests_footer: 'Best in this order: temperature, flow, pressure advance, then retraction and max volumetric speed, finally fit.',
     estimate: 'about {min} min · {g} g',
     done_once: 'calibrated before',
     unavailable: 'The test model is missing in the slicer installation.',

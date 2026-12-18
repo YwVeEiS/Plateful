@@ -116,6 +116,9 @@ ADHESION = ("auto", "on", "off")
 STRENGTH = ("light", "normal", "strong")
 
 BASIC_DEFAULTS = {"quality": "standard", "supports": "off", "adhesion": "auto", "strength": "normal"}
+# optional extra of the purpose "decor" (B8): seam at the back, ironing of the topmost surface. Only sent
+# while the chip matches; missing = nothing extra.
+FINISH = ("decor",)
 
 
 def model(model_id: str) -> dict:
@@ -244,6 +247,9 @@ def basic_overrides(basic: dict, plate: str) -> dict:
         o["sparse_infill_density"] = "30%"
         o["top_shell_layers"] = "5"
         o["bottom_shell_layers"] = "4"
+    if basic.get("finish") == "decor":
+        o["seam_position"] = "back"
+        o["ironing_type"] = "topmost"
     return o
 
 
@@ -265,6 +271,9 @@ ADVANCED: list[dict] = [
     {"key": "fuzzy_skin", "group": "quality", "type": "enum", "options": ["none", "external", "all", "allwalls"],
      "default": "none"},
     {"key": "elefant_foot_compensation", "group": "quality", "type": "float", "min": 0, "max": 1, "step": 0.05,
+     "unit": "mm"},
+    # holes bigger (+) or smaller (−) per side; the fit calibration (K2) gives a model its value on request
+    {"key": "xy_hole_compensation", "group": "quality", "type": "float", "min": -0.5, "max": 1, "step": 0.05,
      "unit": "mm"},
     # Festigkeit
     {"key": "wall_loops", "group": "strength", "type": "int", "min": 1, "max": 20},
@@ -419,6 +428,8 @@ def clean_basic(values: dict | None) -> dict:
     for k, allowed in (("quality", QUALITIES), ("supports", SUPPORTS), ("adhesion", ADHESION), ("strength", STRENGTH)):
         if values and values.get(k) in allowed:
             v[k] = values[k]
+    if values and values.get("finish") in FINISH:
+        v["finish"] = values["finish"]
     return v
 
 

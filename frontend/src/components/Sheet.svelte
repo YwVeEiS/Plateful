@@ -1,6 +1,7 @@
 <script>
   // Dialog: a sheet from the bottom on phones, centred on desktop (side: on the right edge, full height).
   // Closes with Esc, a click outside or "Close".
+  import Name from './Name.svelte';
   import { t } from '../lib/i18n.svelte.js';
 
   let { open = $bindable(false), title = '', side = false, onclose, children, actions } = $props();
@@ -29,7 +30,7 @@
   <div class="sheet">
     <header>
       <span class="grabber" aria-hidden="true"></span>
-      <h2 class="headline">{title}</h2>
+      <h2 class="headline"><Name name={title} lines={1} expand={false} /></h2>
       <button type="button" class="close" onclick={close}>{t('common.close')}</button>
     </header>
     <div class="body">{@render children?.()}</div>
@@ -81,8 +82,6 @@
     margin: 0;
     min-width: 0;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .grabber {
     position: absolute;

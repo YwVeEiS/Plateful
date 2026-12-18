@@ -530,6 +530,9 @@ export default {
     color_by: 'Färben nach',
     by_type: 'Bereiche',
     by_filament: 'Filament',
+    filaments: 'Filamente',
+    slot: 'Slot {slot}',
+    external: 'Extern',
     failed: 'Die Schichtvorschau lässt sich nicht laden.',
     types: {
       outer_wall: 'Außenwand',
@@ -759,6 +762,8 @@ export default {
     by: 'von {name}',
     choose: 'Welche Datei?',
     pack_choose: '{n} Modelle im Paket',
+    profile: 'Profil',
+    filaments: '{n} Filamente',
     loading: 'Lädt …',
     open_site: 'Auf {site} öffnen',
     connect_makerworld: 'MakerWorld-Konto verbinden',

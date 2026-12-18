@@ -4,6 +4,7 @@
   // fit: on wide, tall enough screens the page fills the window and does not scroll (so the title stays
   // where it is), the page's own columns scroll inside themselves. Narrow screens scroll as usual.
   import Icon from './Icon.svelte';
+  import Name from './Name.svelte';
   import { back } from '../lib/router.svelte.js';
   import { t } from '../lib/i18n.svelte.js';
 
@@ -28,13 +29,13 @@
           </button>
         {/if}
       </span>
-      <span class="bar-title" class:visible={scrolled}>{title}</span>
+      <span class="bar-title" class:visible={scrolled}><Name name={title} lines={1} expand={false} /></span>
       <span class="bar-actions">{#if actions}{@render actions()}{/if}</span>
     </div>
   </div>
 
   <header class="head">
-    <h1 class="large-title">{title}</h1>
+    <h1 class="large-title"><Name name={title} /></h1>
     {#if subtitle}<p class="subhead">{subtitle}</p>{/if}
   </header>
 
@@ -112,8 +113,6 @@
     transition: opacity 0.2s;
     pointer-events: none;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .bar-title.visible {
     opacity: 1;

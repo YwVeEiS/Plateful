@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the Mac app with local mode: backend (PyInstaller) and web app go into the app (about 50 MB).
+# Builds the Mac app with local mode: backend (PyInstaller) and web app go into the app (about 40 MB).
 # The app downloads Snapmaker Orca itself the first time local mode starts (src-tauri/src/orca.rs).
 # Usage: apps/tauri/local/build-mac.sh
 #   ORCA_BUNDLE=1   bundle Orca (usable offline, app about 530 MB)
@@ -33,13 +33,15 @@ step "Pack the backend (PyInstaller)"
 if [ ! -x "$VENV/bin/python" ]; then
   "$PY" -m venv "$VENV"
 fi
-"$VENV/bin/pip" install -q -r "$ROOT/backend/requirements.txt" -r "$HERE/requirements-build.txt"
+# the app's packages (without Web Push: the app's WebView can't subscribe to it)
+"$VENV/bin/pip" install -q -r "$ROOT/backend/requirements-device.txt" -r "$HERE/requirements-build.txt"
 "$VENV/bin/pyinstaller" --noconfirm --clean --log-level WARN \
   --name plateful-server --onedir \
   --distpath "$HERE/build/dist" --workpath "$HERE/build/work" --specpath "$HERE/build" \
   --paths "$ROOT/backend" \
   --collect-submodules app --collect-submodules uvicorn \
   --collect-data argon2 --copy-metadata fastapi \
+  --exclude-module pywebpush --exclude-module py_vapid \
   --add-data "$ROOT/backend/app/migrations:app/migrations" \
   "$ROOT/backend/local_main.py"
 mv "$HERE/build/dist/plateful-server" "$DIST/server"

@@ -29,6 +29,9 @@
   let noz = $state(null);   // GET /printers/:id/nozzle
   let power = $state('');   // own power while printing in W, '' = model default
   let autoStart = $state(false);   // queue across printers: start the next fitting order once the plate is clear
+  let lanes = $state('');   // Klipper: filament lanes set by hand, '' = automatic (lib/lanes.js)
+  // not the U1: it reports its slots itself
+  const canLanes = $derived(printer?.protocol === 'moonraker' && !String(model || '').startsWith('snapmaker_u1'));
 
   const nozzleTypes = $derived([
     { value: '', label: t('nozzle.auto') },
@@ -64,6 +67,7 @@
       ntype = printer.settings?.nozzle_type || '';
       power = printer.settings?.power_w ? String(printer.settings.power_w) : '';
       autoStart = !!printer.settings?.auto_start;
+      lanes = printer.settings?.lanes ? String(printer.settings.lanes) : '';
       noz = null;
       get(`/printers/${printer.id}/nozzle`).then((r) => (noz = r)).catch(() => {});
       get(`/printers/${printer.id}/cameras`).then((r) => (cams = r.cameras)).catch(() => {});
@@ -94,6 +98,14 @@
       }
       if (w !== (printer.settings?.power_w || 0)) body.power_w = w;
       if (autoStart !== !!printer.settings?.auto_start) body.auto_start = autoStart;
+      if (canLanes) {
+        const n = lanes.trim() ? Number(lanes.trim()) : 0;
+        if (!Number.isInteger(n) || n < 0 || n > 16) {
+          error = t('printers.lanes_hint');
+          return;
+        }
+        if (n !== (printer.settings?.lanes || 0)) body.lanes = n;
+      }
       if (Object.keys(body).length) upsertPrinter(await api(`/printers/${printer.id}`, { method: 'PATCH', body }));
       if (body.model) await refreshCatalog();
       const clean = cams.filter((c) => c.url.trim()).map((c) => ({ name: c.name.trim(), url: c.url.trim(), kind: c.kind }));
@@ -145,6 +157,9 @@
         <p class="note">{nozzleNote}</p>
         <Field label={t('printers.power_w')} hint={t('printers.power_hint', { w: printer.power_w_default ?? 120 })}
                bind:value={power} inputmode="numeric" placeholder={String(printer.power_w_default ?? 120)} />
+        {#if canLanes}
+          <Field label={t('printers.lanes')} hint={t('printers.lanes_hint')} bind:value={lanes} inputmode="numeric" />
+        {/if}
         <List footer={t('auto_start.hint')}>
           <Row title={t('auto_start.title')}>
             {#snippet trailing()}<Switch bind:checked={autoStart} label={t('auto_start.title')} />{/snippet}

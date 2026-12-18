@@ -61,6 +61,8 @@
       : 'No server needed: Plateful slices here on this device with Snapmaker Orca. Separate library and printers.';
   }
   const $ = (id) => document.getElementById(id);
+  // index.html starts with only the logo when a saved server opens directly; the form comes back when it is needed
+  const showForm = () => document.documentElement.classList.remove('auto');
   document.documentElement.lang = de ? 'de' : 'en';
   $('lead').textContent = T.lead;
   $('label').textContent = T.label;
@@ -191,6 +193,7 @@
   async function needOrca() {
     const s = await invoke('orca_status');
     if (s.installed) return false;
+    showForm();
     $('orca').hidden = false;
     $('localgo').hidden = true;
     $('localhint').hidden = true;
@@ -247,6 +250,7 @@
       const q = new URLSearchParams({ key, app: location.origin, to: target() });
       location.href = `http://127.0.0.1:${port}/api/auth/local?${q}`;
     } catch (e) {
+      showForm();
       $('localgo').disabled = false;
       $('localgo').textContent = T.local;
       $('localerror').textContent = `${T.localFailed} (${e}).`;
@@ -302,16 +306,22 @@
   if (params.get('switch') === 'local') {
     localReady.then((ok) => {
       if (ok) return openLocal();
+      showForm();
       $('localerror').textContent = T.localFailed;
       $('url').focus();
     });
   } else if (!params.has('device') && saved === LOCAL && !params.has('change')) {
-    localReady.then((ok) => (ok ? openLocal() : $('url').focus()));
+    localReady.then((ok) => {
+      if (ok) return openLocal();
+      showForm();
+      $('url').focus();
+    });
   } else if (server) {
     $('go').disabled = true;
     $('go').textContent = T.checking;
     reachable(server).then((ok) => {
       if (ok) return open(server);
+      showForm();
       $('go').disabled = false;
       $('go').textContent = T.go;
       pending = server;
@@ -319,6 +329,7 @@
       $('anyway').hidden = false;
     });
   } else {
+    showForm();
     $('url').focus();
   }
 })();

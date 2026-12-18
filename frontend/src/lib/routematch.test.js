@@ -67,7 +67,7 @@ test('Wunschkonten nur auf freigegebenen Seiten (Erlaubnisliste)', async () => {
 });
 
 test('Seitenregister: Wunschkonten bekommen nur ausgewählte Seiten', async () => {
-  // routes.js imports Svelte components, so read the paths as text
+  // routes.js loads the pages through lib/lazy.svelte.js (Svelte runes), so read the paths as text
   const { readFileSync } = await import('node:fs');
   const src = readFileSync(new URL('../pages/routes.js', import.meta.url), 'utf8');
   const open = [...src.matchAll(/\{ path: '([^']+)'[^\n]*requester: true/g)].map((m) => m[1]).sort();

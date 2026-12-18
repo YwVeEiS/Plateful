@@ -11,6 +11,7 @@
   import { get, put, del } from '../lib/api.js';
   import { toast } from '../lib/ui.svelte.js';
   import { go } from '../lib/router.svelte.js';
+  import { guideKey } from '../lib/materialguide.js';
 
   let { printerId, tool = $bindable(null) } = $props();
 
@@ -35,6 +36,14 @@
     const index = tool.index;
     tool = null;
     go(`/more/calibrate?printer=${printerId}&tool=${index}`);
+  }
+
+  // material guide (B4): close the sheet, open the card for this material
+  const guide = $derived(guideKey(type));
+  function aboutMaterial() {
+    const key = guide;
+    tool = null;
+    go(`/more/materials?m=${encodeURIComponent(key)}`);
   }
 
   const label = $derived(tool ? (tool.label === 'ext' ? t('printers.external') : tool.label) : '');
@@ -149,6 +158,11 @@
         {#if custom}<button type="button" class="chip on">{type}</button>{/if}
       </div>
     </List>
+    {#if guide}
+      <List>
+        <Row icon="bulb" tint="#ffcc00" title={t('materials.more_about', { mat: guide })} onclick={aboutMaterial} chevron />
+      </List>
+    {/if}
 
     <List header={t('slots.color')}>
       <div class="colors">

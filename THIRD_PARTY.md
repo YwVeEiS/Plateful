@@ -10,6 +10,7 @@ It uses the following components, each under its own license.
 | [Snapmaker Orca](https://github.com/Snapmaker/OrcaSlicer) (OrcaSlicer, based on Bambu Studio / PrusaSlicer) | AGPL-3.0 | Slicing engine, unmodified AppImage, run as a separate program |
 | Printer and filament profiles from Orca | AGPL-3.0 | read from the AppImage |
 | Test models from Orca (`resources/handy_models`) | see below | read from the Orca installation, not part of Plateful |
+| HMS message texts from [Bambu Studio](https://github.com/bambulab/BambuStudio) (`resources/hms`, German and English) | AGPL-3.0 | explain Bambu printer messages; downloaded at a fixed commit when the image is built (`backend/docker/build-hms.py`), only the texts, compacted |
 | Ubuntu 24.04, Python, ffmpeg | various (GPL/LGPL and others) | Ubuntu packages |
 | FastAPI | MIT | |
 | Uvicorn | BSD-3-Clause | |
@@ -58,6 +59,9 @@ not affiliated with any of these companies.
 "Print a test model" offers the models that ship with Orca. Plateful reads them from the Orca installation (in the
 Android app they are copied from Orca's Flatpak into the app) and does not change them; the preview images are
 rendered by the backend.
+
+The group "For learning" (Benchy, Orca Cube, Voron Design Cube, Orca Tolerance Test, Orca String Hell) uses only
+models of this list with a known free licence; the texts about what to watch for are Plateful's own.
 
 | Model | Source | License |
 |---|---|---|

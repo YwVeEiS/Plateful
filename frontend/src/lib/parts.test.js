@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { clampBottom, partGeometry, payload, maxExtruder, partsKey } from './parts.js';
+import { readFileSync } from 'node:fs';
+import { clampBottom, partGeometry, payload, maxExtruder, partsKey, fitText, MISSING_GLYPH } from './parts.js';
 
 const base = new THREE.Matrix4().toArray();
 
@@ -40,4 +41,22 @@ test('Job: only sources with content, settings per kind', async () => {
   assert.equal(maxExtruder(map), 3);
   assert.equal(partsKey(new Map([[1, { parts: [], ranges: [] }]])), '');
   assert.equal(await payload(THREE, new Map()), null);
+});
+
+const fontGlyphs = JSON.parse(readFileSync(new URL('./fonts/droid_sans_bold.latin.typeface.json', import.meta.url))).glyphs;
+
+test('Reduced text font: Latin, umlauts and signs in, Cyrillic out', () => {
+  const need = 'AZaz09ÄÖÜäöüßẞ€°±×–—„“‚‘…·%&@#?!ÀÉÈçñøåłśčžőĞş™−≈≤≥';
+  const absent = [...need].filter((c) => !fontGlyphs[c]);
+  assert.deepEqual(absent, ['ẞ']); // capital sharp s: not in Droid Sans, falls back to the placeholder
+  assert.ok(fontGlyphs[MISSING_GLYPH]);
+  assert.ok(!fontGlyphs['Ж'] && !fontGlyphs['Ω']);
+  for (const g of Object.values(fontGlyphs)) assert.ok(Object.keys(g).every((k) => k === 'ha' || k === 'o')); // space: no outline
+});
+
+test('Text part: known characters unchanged, missing ones become the placeholder', () => {
+  assert.deepEqual(fitText('Grüße 3D-Druck 25 °C ±0,1', fontGlyphs), { text: 'Grüße 3D-Druck 25 °C ±0,1', missing: [] });
+  // decomposed umlaut (u + combining diaeresis) is composed first
+  assert.equal(fitText('Gru\u0308ße', fontGlyphs).text, 'Grüße');
+  assert.deepEqual(fitText('Ж1Ж\n☃', fontGlyphs), { text: `${MISSING_GLYPH}1${MISSING_GLYPH}\n${MISSING_GLYPH}`, missing: ['Ж', '☃'] });
 });

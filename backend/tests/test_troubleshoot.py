@@ -59,6 +59,7 @@ def test_stringing_nozzle_down_then_retraction():
     # between parts: retraction first
     assert main(ctx(), "stringing", "between")["field"] == "filament_retraction_length"
     assert "stringing.tip.dry" in tips(ctx(), "stringing")
+    assert "stringing.tip.calibrate_retract" in tips(ctx(), "stringing")  # K1: the retraction test
 
 
 def test_retraction_limits_per_extruder():
@@ -183,7 +184,7 @@ def test_feedback_and_next_print(client, admin, monkeypatch):
     monkeypatch.setattr(config, "ORCA_PROFILES", "/nonexistent")   # without profiles: typical values
     monkeypatch.setattr(slicer, "_library", None)
     pid, fid, sid, jid = _seed()
-    assert client.get(f"/api/jobs/{jid}/feedback").json() == {"feedback": None}
+    assert client.get(f"/api/jobs/{jid}/feedback").json() == {"feedback": None, "learn": None}
     r = client.post(f"/api/jobs/{jid}/feedback", json={
         "rating": "bad", "problems": [{"id": "warping"}, {"id": "stringing", "detail": "everywhere"},
                                       {"id": "warping"}]})
@@ -239,6 +240,18 @@ def test_feedback_rules_use_the_print(client, admin, monkeypatch):
     assert by["warping.brim_wider"]["after"] == 8 and "warping.tip.chamber_preheat" in by
     assert by["gaps.quality"]["after"] == "standard"
     assert by["bed_adhesion.bed"]["before"] == 105 and by["bed_adhesion.bed"]["after"] == 110
+
+
+def test_learning_model_on_the_rating_card(client, admin):
+    pid, fid, sid, jid = _seed(status="done")
+    conn = db.connect()
+    try:
+        conn.execute("UPDATE files SET name = 'OrcaToleranceTest.stl' WHERE id = ?", (fid,))
+        conn.commit()
+    finally:
+        conn.close()
+    assert client.get(f"/api/jobs/{jid}/feedback").json()["learn"] == {
+        "id": "tolerance", "title": "Orca Tolerance Test", "next": "/more/calibrate"}
 
 
 def test_job_must_have_ended(client, admin):

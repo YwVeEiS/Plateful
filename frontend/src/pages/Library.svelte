@@ -5,6 +5,7 @@
   import Page from '../components/Page.svelte';
   import EmptyState from '../components/EmptyState.svelte';
   import Icon from '../components/Icon.svelte';
+  import Name from '../components/Name.svelte';
   import Button from '../components/Button.svelte';
   import Segmented from '../components/Segmented.svelte';
   import Sheet from '../components/Sheet.svelte';
@@ -13,6 +14,7 @@
   import Row from '../components/Row.svelte';
   import ModelHistory from '../components/ModelHistory.svelte';
   import { get, patch, del } from '../lib/api.js';
+  import { shortName } from '../lib/names.js';
   import { t, errorText, formatDate } from '../lib/i18n.svelte.js';
   import { toast } from '../lib/ui.svelte.js';
   import { session } from '../lib/session.svelte.js';
@@ -152,7 +154,7 @@
       await del(`/files/${f.id}`);
       files = files.filter((x) => x.id !== f.id);
       deleting = null;
-      toast(t('library.deleted', { name: stem(f.name) }));
+      toast(t('library.deleted', { name: shortName(stem(f.name)) }));
     } catch (err) {
       toast(errorText(err), { kind: 'error', ms: 4500 });
     } finally {
@@ -200,7 +202,7 @@
               {/if}
             </span>
             <span class="text">
-              <span class="name" title={stem(f.name)}>{stem(f.name)}</span>
+              <span class="name"><Name name={stem(f.name)} /></span>
               <span class="sub">{meta(f)}</span>
               <span class="sub">{when(f)}</span>
             </span>
@@ -399,9 +401,6 @@
   }
   .name {
     font-weight: 600;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .sub {
     font-size: 13px;

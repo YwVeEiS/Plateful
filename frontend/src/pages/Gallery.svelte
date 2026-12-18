@@ -9,6 +9,7 @@
   import Button from '../components/Button.svelte';
   import Switch from '../components/Switch.svelte';
   import Icon from '../components/Icon.svelte';
+  import Name from '../components/Name.svelte';
   import { get, patch, del } from '../lib/api.js';
   import { t, errorText, formatDate } from '../lib/i18n.svelte.js';
   import { route, go } from '../lib/router.svelte.js';
@@ -175,7 +176,7 @@
               {#if it.seconds}<span class="len">{length(it.seconds)}</span>{/if}
               <span class="play"><Icon name="play" size={16} stroke={2.4} /></span>
             </span>
-            <span class="name">{title(it)}</span>
+            <span class="name"><Name name={title(it)} lines={1} /></span>
             <span class="sub">{sub(it)}</span>
           </button>
           <button type="button" class="star" class:on={it.favorite} onclick={() => star(it)}
@@ -340,9 +341,6 @@
   .name {
     font-size: 15px;
     font-weight: 600;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
   .sub,
   .meta {

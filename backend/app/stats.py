@@ -107,15 +107,8 @@ def energy(watts: float, seconds: float | None, per_kwh: float) -> tuple[float, 
     return kwh, kwh * (per_kwh or 0)
 
 
-def _public(j: dict, usage: list[dict], watts: float = 0, per_kwh: float = 0, rating: str | None = None) -> dict:
-    thumb = None
-    if (thumbs_dir() / f"{j['id']}.png").exists():
-        thumb = f"/api/history/{j['id']}/thumb.png"
-    elif (config.SLICES_DIR / str(j["slice_id"]) / "thumb.png").exists():
-        thumb = f"/api/slices/{j['slice_id']}/thumbnail.png"
-    elif j["file_id"] and not j["file_deleted"]:
-        thumb = f"/api/files/{j['file_id']}/thumb.png"
-    res = json.loads(j["result"] or "{}")
+def _figures(j: dict, usage: list[dict], watts: float = 0, per_kwh: float = 0, rating: str | None = None) -> dict:
+    """What the statistics need of a job: amounts and costs, without preview image, error or slice details."""
     seconds = j["seconds"] if j["seconds"] and j["seconds"] > 0 else 0
     kwh, e_cost = energy(watts, seconds, per_kwh)
     cost = round(sum(u["cost"] or 0 for u in usage), 2)
@@ -123,7 +116,7 @@ def _public(j: dict, usage: list[dict], watts: float = 0, per_kwh: float = 0, ra
         "id": j["id"], "name": j["name"], "status": j["status"], "printer_id": j["printer_id"],
         "printer": j["printer"], "user": j["user"], "started_at": j["started_at"], "finished_at": j["finished_at"],
         "seconds": round(j["seconds"]) if j["seconds"] and j["seconds"] > 0 else None,
-        "planned_seconds": res.get("seconds"), "file_id": None if j["file_deleted"] else j["file_id"],
+        "file_id": None if j["file_deleted"] else j["file_id"],
         "slice_id": j["slice_id"],
         "grams": round(sum(u["grams"] or 0 for u in usage), 1),
         "cost": cost,   # filament
@@ -132,13 +125,29 @@ def _public(j: dict, usage: list[dict], watts: float = 0, per_kwh: float = 0, ra
         "estimated": any(u.get("estimated") for u in usage),
         "filaments": [{"material": u["material"], "color": u["color"], "grams": u["grams"], "cost": u["cost"],
                        "spool_id": u["spool_id"]} for u in usage],
-        "error": json.loads(j["error"]) if j["error"] else None,
-        "thumbnail": thumb,
         "rating": rating,   # 'good' / 'bad' from the "print failed" help, None = not rated
     }
 
 
-def _collect(conn, where: str, args: list, limit: int | None = None) -> list[dict]:
+def _public(j: dict, usage: list[dict], watts: float = 0, per_kwh: float = 0, rating: str | None = None) -> dict:
+    """History entry: the figures plus preview image, planned time and error (file checks per job)."""
+    thumb = None
+    if (thumbs_dir() / f"{j['id']}.png").exists():
+        thumb = f"/api/history/{j['id']}/thumb.png"
+    elif (config.SLICES_DIR / str(j["slice_id"]) / "thumb.png").exists():
+        thumb = f"/api/slices/{j['slice_id']}/thumbnail.png"
+    elif j["file_id"] and not j["file_deleted"]:
+        thumb = f"/api/files/{j['file_id']}/thumb.png"
+    res = json.loads(j["result"] or "{}")
+    return _figures(j, usage, watts, per_kwh, rating) | {
+        "planned_seconds": res.get("seconds"),
+        "error": json.loads(j["error"]) if j["error"] else None,
+        "thumbnail": thumb,
+    }
+
+
+def _collect(conn, where: str, args: list, limit: int | None = None, full: bool = True) -> list[dict]:
+    """Jobs with usage and costs; `full=False` leaves out preview image, error and planned time (statistics)."""
     from .troubleshoot import ratings
 
     settings = get_app_settings(conn)
@@ -148,13 +157,14 @@ def _collect(conn, where: str, args: list, limit: int | None = None) -> list[dic
     usage = _usage(conn, [j["id"] for j in jobs])
     rated = ratings(conn, [j["id"] for j in jobs])
     watts: dict = {}
+    make = _public if full else _figures
     out = []
     for j in jobs:
         key = (j["printer_model"], j["printer_settings"])
         if key not in watts:
             watts[key] = power_w(*key)
-        out.append(_public(j, usage.get(j["id"]) or _fallback_usage(j, per_kg), watts[key], per_kwh,
-                           rated.get(j["id"])))
+        out.append(make(j, usage.get(j["id"]) or _fallback_usage(j, per_kg), watts[key], per_kwh,
+                        rated.get(j["id"])))
     return out
 
 
@@ -193,7 +203,7 @@ def stats(days: int = 30, printer_id: int | None = None, user: dict = Depends(cu
     if printer_id:
         where += " AND j.printer_id = ?"
         args.append(printer_id)
-    items = _collect(conn, where, args)
+    items = _collect(conn, where, args, full=False)
     totals = {"prints": len(items), "done": 0, "failed": 0, "cancelled": 0, "bad": 0, "seconds": 0, "grams": 0.0,
               "cost": 0.0, "energy_kwh": 0.0, "energy_cost": 0.0, "cost_total": 0.0}
     printers: dict[int, dict] = {}

@@ -7,6 +7,7 @@ new wishes to the admins (push kind "wish"), decisions and progress to the wishe
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import sqlite3
@@ -273,17 +274,16 @@ async def cancel(wish_id: int, user: dict = Depends(current_user), conn: sqlite3
 
 # --- Following the job ----------------------------------------------------------------------
 
-async def on_live(msg: dict) -> None:
-    """Hub listener: a job or an order (queue across printers) changed → its wishes take over the status
-    (and tell the wisher)."""
-    kind = msg.get("type")
-    if kind not in ("job", "order"):
-        return
-    job = msg.get(kind) or {}
-    jid, jstatus = job.get("id"), job.get("status")
-    status = (JOB_TO_WISH if kind == "job" else ORDER_TO_WISH).get(jstatus)
-    if not jid or not status:
-        return
+_seen: dict[tuple[str, int], str] = {}   # (job|order, id) → last status a message carried
+SEEN_MAX = 500
+
+
+def forget_seen() -> None:
+    _seen.clear()
+
+
+def _follow(kind: str, jid: int, status: str) -> list[dict]:
+    """Wishes of this job/order that still have another status: update them, return them (runs in a thread)."""
     conn = db.connect()
     try:
         changed = []
@@ -293,8 +293,31 @@ async def on_live(msg: dict) -> None:
                 continue
             conn.execute("UPDATE wishes SET status = ?, updated_at = ? WHERE id = ?", (status, iso(now_utc()), r["id"]))
             changed.append(r)
+        return changed
     finally:
         conn.close()
+
+
+async def on_live(msg: dict) -> None:
+    """Hub listener: a job or an order (queue across printers) changed → its wishes take over the status
+    (and tell the wisher). Progress messages repeat the same status many times: the database is only asked when
+    the status of that job/order changed, and then in a thread, so the event loop (all live updates) doesn't wait."""
+    kind = msg.get("type")
+    if kind not in ("job", "order"):
+        return
+    job = msg.get(kind) or {}
+    jid, jstatus = job.get("id"), job.get("status")
+    status = (JOB_TO_WISH if kind == "job" else ORDER_TO_WISH).get(jstatus)
+    if not jid or not status:
+        return
+    key = (kind, jid)
+    if _seen.get(key) == jstatus:
+        return
+    _seen.pop(key, None)
+    _seen[key] = jstatus   # newest last, so trimming drops the oldest
+    while len(_seen) > SEEN_MAX:
+        _seen.pop(next(iter(_seen)))
+    changed = await asyncio.to_thread(_follow, kind, jid, status)
     for r in changed:
         text = STATUS_TEXT[status] if jstatus not in ("failed", "cancelled") else \
             "Der Druck hat nicht geklappt, er wird neu gestartet."

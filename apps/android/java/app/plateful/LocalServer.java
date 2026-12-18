@@ -20,8 +20,8 @@ import java.util.TimeZone;
 
 /**
  * Local mode: start the Plateful backend (Python) in its own process, on 127.0.0.1 only, like the
- * desktop app (apps/tauri/src-tauri/src/local.rs). Python and Orca run with a bundled glibc through their
- * loader (libpld.so or libold.so), see apps/android/README.md. While it runs, LocalService keeps the app
+ * desktop app (apps/tauri/src-tauri/src/local.rs). Python and Orca run with a bundled glibc through
+ * its loader (libold.so), see apps/android/README.md. While it runs, LocalService keeps the app
  * in the foreground with a notification so Android doesn't kill the process.
  */
 final class LocalServer {
@@ -55,7 +55,7 @@ final class LocalServer {
 
         String nat = rt.nativeDir;
         String r = rt.root.getPath();
-        ProcessBuilder pb = new ProcessBuilder(nat + "/libpld.so", "--library-path", r + "/p",
+        ProcessBuilder pb = new ProcessBuilder(nat + "/libold.so", "--library-path", r + "/o:" + r + "/p",
                 nat + "/libpython.so", r + "/backend/local_main.py")
                 .directory(data).redirectErrorStream(true).redirectOutput(new File(data, "server.log"));
         Map<String, String> e = pb.environment();

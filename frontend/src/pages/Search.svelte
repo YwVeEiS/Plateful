@@ -2,13 +2,14 @@
   // Model search on Printables (public API). Tapping opens the model like a pasted link.
   // MakerWorld and Thingiverse block server queries; for them there are buttons that open their search in the browser.
   import Page from '../components/Page.svelte';
+  import Name from '../components/Name.svelte';
   import Icon from '../components/Icon.svelte';
   import Button from '../components/Button.svelte';
   import Segmented from '../components/Segmented.svelte';
   import EmptyState from '../components/EmptyState.svelte';
   import LinkImport from '../components/LinkImport.svelte';
   import { get } from '../lib/api.js';
-  import { t, errorText } from '../lib/i18n.svelte.js';
+  import { t, errorText, i18n } from '../lib/i18n.svelte.js';
   import { route, go } from '../lib/router.svelte.js';
 
   const initial = route.query.q || '';
@@ -39,7 +40,7 @@
     error = null;
     try {
       const offset = append ? items.length : 0;
-      const r = await get(`/import/search?q=${encodeURIComponent(query)}&order=${order}&offset=${offset}`);
+      const r = await get(`/import/search?q=${encodeURIComponent(query)}&order=${order}&offset=${offset}&lang=${i18n.lang}`);
       if (my !== seq) return;
       items = append ? [...items, ...r.items.filter((x) => !items.some((y) => y.id === x.id))] : r.items;
       total = r.total;
@@ -113,7 +114,7 @@
                 <Icon name="cube" size={30} />
               {/if}
             </span>
-            <span class="name">{it.title}</span>
+            <span class="name"><Name name={it.title} /></span>
             <span class="sub">
               {#if it.author}<span class="who">{it.author}</span>{/if}
               <span class="nums">♥ {count(it.likes)} · ↓ {count(it.downloads)}</span>
@@ -216,11 +217,6 @@
     font-weight: 600;
     font-size: 15px;
     line-height: 1.25;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
   }
   .sub {
     display: flex;

@@ -24,6 +24,10 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Set;
 import java.util.function.Consumer;
 
 /**
@@ -36,7 +40,14 @@ import java.util.function.Consumer;
  * points that out.
  */
 final class MakerWorldLogin {
-    static final String START = "https://makerworld.com/de";
+    /** Languages MakerWorld offers (makerworld.com/<lang>); same list as the backend (importer.SITE_LANGS). */
+    static final Set<String> SITE_LANGS = new HashSet<>(Arrays.asList("en", "de", "fr", "es", "it", "ja", "ko"));
+
+    /** Start page in the device language, English if MakerWorld doesn't offer it. */
+    static String startUrl(Locale locale) {
+        String lang = locale == null ? "" : locale.getLanguage().toLowerCase(Locale.ROOT);
+        return "https://makerworld.com/" + (SITE_LANGS.contains(lang) ? lang : "en");
+    }
     private static final String[] SITES = {"https://makerworld.com", "https://bambulab.com", "https://api.bambulab.com"};
 
     final View view;
@@ -102,7 +113,7 @@ final class MakerWorldLogin {
         });
         box.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
         view = box;
-        web.loadUrl(START);
+        web.loadUrl(startUrl(Locale.getDefault()));
         poll();
     }
 

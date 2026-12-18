@@ -2,14 +2,15 @@
   "name": "plateful-frontend",
   "private": true,
   "license": "AGPL-3.0-only",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
     "test": "node --test src/lib/",
-    "test:layout": "playwright test"
+    "test:layout": "playwright test",
+    "font:subset": "node scripts/subset-font.mjs"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",

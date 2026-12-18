@@ -5,10 +5,19 @@
   import Icon from '../../components/Icon.svelte';
   import Segmented from '../../components/Segmented.svelte';
   import AccentPicker from '../../components/AccentPicker.svelte';
+  import Switch from '../../components/Switch.svelte';
   import { t, detect } from '../../lib/i18n.svelte.js';
+  import { toast } from '../../lib/ui.svelte.js';
   import { session, setSetting } from '../../lib/session.svelte.js';
+  import { hintPrefs } from '../../lib/hints.js';
 
   const s = $derived(session.user.settings);
+  const hints = $derived(hintPrefs(s));
+
+  function showHidden() {
+    setSetting('precheck_hidden', []);
+    toast(t('precheck.settings_shown'));
+  }
   const themes = $derived([
     { value: 'auto', label: t('appearance.theme_auto') },
     { value: 'light', label: t('appearance.theme_light') },
@@ -41,6 +50,30 @@
       </Row>
     {/each}
   </List>
+
+  <List header={t('precheck.settings_header')} footer={t('precheck.settings_footer')}>
+    <Row title={t('precheck.settings_on')}>
+      {#snippet trailing()}
+        <Switch checked={hints.on} label={t('precheck.settings_on')} onchange={(v) => setSetting('precheck', v)} />
+      {/snippet}
+    </Row>
+    {#if hints.hidden.length}
+      <Row
+        title={t('precheck.settings_show_hidden')}
+        value={String(hints.hidden.length)}
+        onclick={showHidden} />
+    {/if}
+  </List>
+
+  {#if !session.user?.is_requester}
+  <List header={t('appearance.firstlayer_header')} footer={t('appearance.firstlayer_footer')}>
+    <Row title={t('appearance.firstlayer_on')}>
+      {#snippet trailing()}
+        <Switch checked={!!s.first_layer} label={t('appearance.firstlayer_on')} onchange={(v) => setSetting('first_layer', v)} />
+      {/snippet}
+    </Row>
+  </List>
+  {/if}
 </Page>
 
 <style>

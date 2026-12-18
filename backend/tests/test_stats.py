@@ -152,3 +152,102 @@ def test_slice_cost_with_power(client, admin):
     c = client.get(f"/api/slices/{sid}/cost").json()
     assert c["power_w"] == 120 and c["energy_kwh"] == 0.12 and c["energy_cost"] == 0.04
     assert c["cost_total"] == round(c["cost"] + 0.042, 2)
+
+
+def _seed_many(n: int = 400):
+    """Varied jobs: several printers (own watts or model default), 1-3 filaments, months, ratings, jobs without
+    usage rows (estimate from the slicer), failed and cancelled prints, missing material/colour/cost."""
+    import random
+
+    from app import config
+
+    rnd = random.Random(7)
+    conn = db.connect()
+    try:
+        printers = [conn.execute("INSERT INTO printers(name, model, protocol, host, settings) VALUES (?, ?, 'moonraker', 'x', ?)",
+                                 (name, model, json.dumps(st))).lastrowid
+                    for name, model, st in [("U1", "snapmaker-u1", {}), ("P1S", "m", {"power_w": 140}),
+                                            ("X1C", "bambu-x1c", {"power_w": 0})]]
+        files = [conn.execute("INSERT INTO files(user_id, name, ext, size, sha256, deleted_at) VALUES (1, ?, '.3mf', 1, 'x', ?)",
+                              (f"m{i}.3mf", "2026-01-01" if i % 4 == 0 else None)).lastrowid for i in range(12)]
+        slices = []
+        for i in range(40):
+            k = rnd.randint(1, 3)
+            res = {"seconds": rnd.randint(600, 30000), "grams": [round(rnd.uniform(0, 120), 2) for _ in range(k)],
+                   "filament_types": [rnd.choice(["PLA", "petg", "ASA"]) for _ in range(k)],
+                   "filament_colours": [rnd.choice(["#FF0000", "#ffffffff", "#000000"]) for _ in range(k)]}
+            slices.append((conn.execute("INSERT INTO slices(file_id, user_id, printer_id, model, status, result) "
+                                        "VALUES (?, 1, ?, 'm', 'done', ?)",
+                                        (rnd.choice(files), printers[0], json.dumps(res))).lastrowid, res))
+        (config.DATA_DIR / "history").mkdir(parents=True, exist_ok=True)
+        for i in range(n):
+            sid, res = rnd.choice(slices)
+            status = rnd.choices(["done", "failed", "cancelled"], [8, 1, 1])[0]
+            day = rnd.randint(0, 700)
+            start = f"datetime('now', '-{day} days', '-{rnd.randint(0, 86000)} seconds')"
+            jid = conn.execute(
+                "INSERT INTO jobs(slice_id, printer_id, user_id, name, status, started_at, finished_at, error) "
+                f"VALUES (?, ?, 1, ?, ?, {start}, datetime({start}, '+{rnd.randint(-5, 40000)} seconds'), ?)",
+                (sid, rnd.choice(printers), f"Teil {rnd.randint(1, 30)}", status,
+                 json.dumps({"code": "x"}) if status == "failed" else None)).lastrowid
+            if rnd.random() < 0.8:
+                for f, g in enumerate(res["grams"]):
+                    gr = round(g * rnd.uniform(0.1, 1), 2)
+                    conn.execute("INSERT INTO spool_usage(job_id, printer_id, spool_id, filament, material, color, grams, "
+                                 "cost) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                                 (jid, printers[0], rnd.choice([None, 3]), f,
+                                  rnd.choice([res["filament_types"][f], None]), rnd.choice([res["filament_colours"][f], None]),
+                                  gr, rnd.choice([round(gr * 0.025, 3), None])))
+            if rnd.random() < 0.2:
+                conn.execute("INSERT INTO print_feedback(job_id, user_id, rating) VALUES (?, 1, ?)",
+                             (jid, rnd.choice(["good", "bad"])))
+            if rnd.random() < 0.3:
+                (config.DATA_DIR / "history" / f"{jid}.png").write_bytes(b"x")
+        conn.commit()
+    finally:
+        conn.close()
+    return printers
+
+
+def test_stats_same_as_full_history_entries(client, admin, monkeypatch):
+    """The statistics skip preview image, error and planned time per job. The numbers must stay exactly the same
+    as when they were summed from the full history entries (the way before)."""
+    from app import stats
+
+    printers = _seed_many()
+    client.put("/api/admin/settings", json={"price_per_kg": 23.5, "price_per_kwh": 0.317})
+    cases = [{"days": 0}, {"days": 30}, {"days": 365}, {"days": 0, "printer_id": printers[1]}]
+    new = [client.get("/api/stats", params=p).json() for p in cases]
+    collect = stats._collect
+    monkeypatch.setattr(stats, "_collect", lambda *a, **kw: collect(*a, **kw | {"full": True}))  # the way before
+    old = [client.get("/api/stats", params=p).json() for p in cases]
+    assert new == old
+    assert new[0]["totals"]["prints"] > 300 and new[0]["estimated"] and len(new[0]["months"]) > 12
+    assert new[0]["totals"]["energy_kwh"] > 0 and new[0]["totals"]["bad"] > 0
+
+    # independent: summed here from the history entries (same order as the statistics)
+    items, before = [], None
+    while True:
+        page = client.get("/api/history", params={"limit": 100, **({"before": before} if before else {})}).json()
+        items += page["items"]
+        if not page["more"]:
+            break
+        before = items[-1]["id"]
+    t = new[0]["totals"]
+    assert t["prints"] == len(items) and t["seconds"] == sum(i["seconds"] or 0 for i in items)
+    g = c = k = 0.0
+    for i in items:
+        g, c, k = g + i["grams"], c + i["cost"], k + i["energy_kwh"]
+    assert (t["grams"], t["cost"], t["energy_kwh"]) == (round(g, 2), round(c, 2), round(k, 3))
+    assert t["energy_cost"] == round(k * 0.317, 2)
+    for p in new[0]["printers"]:
+        mine = [i for i in items if i["printer_id"] == p["printer_id"]]
+        assert p["prints"] == len(mine) and p["done"] == sum(i["status"] == "done" for i in mine)
+        assert p["power_w"] == mine[0]["power_w"]
+
+
+def test_history_keeps_thumbnail_error_and_plan(client, admin):
+    _seed_many(60)
+    items = client.get("/api/history", params={"limit": 100}).json()["items"]
+    assert any(i["thumbnail"] for i in items) and any(i["error"] for i in items)
+    assert all("planned_seconds" in i and "thumbnail" in i and "error" in i for i in items)

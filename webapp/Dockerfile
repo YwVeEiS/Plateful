@@ -9,6 +9,9 @@ COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend/ ./
 RUN npm run build
+# .gz next to the assets for nginx gzip_static
+COPY webapp/compress-assets.mjs /tmp/
+RUN node /tmp/compress-assets.mjs /src/dist/assets
 
 FROM nginx:1.29-alpine
 COPY --from=build /src/dist /usr/share/nginx/html

@@ -1,13 +1,19 @@
 """Plateful-Backend (FastAPI)."""
 import asyncio
+import sqlite3
 import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import Headers, MutableHeaders
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from . import __version__, admin, auth, backup, calibration, config, current_version, db, dispatch, importer, live, onboarding, orders, printing, push, requirements_ok, samples, spools, stats, summary, timelapse, tokens, detect, troubleshoot, userprofiles, wishes
+from . import maintenance
+from . import firstlayer
 from .cameras import relay
 from .engine import device, slicer
 from .printers import api as printers_api
@@ -19,6 +25,7 @@ UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     db.migrate()
+    wishes.forget_seen()   # job ids of another database (tests, restored backup) mean other jobs
     conn = db.connect()
     try:
         auth.bootstrap_admin(conn)
@@ -49,24 +56,6 @@ app.state.testing = False
 
 
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "[::1]")
-
-
-@app.middleware("http")
-async def csrf_and_cache(request: Request, call_next):
-    # Local mode: only requests to 127.0.0.1/localhost. A foreign web page whose name points to 127.0.0.1
-    # (DNS rebinding) sends its own host name along and so can't reach the API.
-    if config.LOCAL_KEY and request.headers.get("host", "").rsplit(":", 1)[0] not in LOCAL_HOSTS:
-        return JSONResponse({"detail": {"code": "host_not_allowed"}}, status_code=421)
-    # Writing API calls only with our own header: a foreign form (cross-site) can't set it.
-    # No browser sends access tokens (Bearer) on its own, so they don't need the header.
-    if request.method in UNSAFE_METHODS and request.url.path.startswith("/api/"):
-        bearer = request.headers.get("authorization", "").lower().startswith("bearer ")
-        if not bearer and request.headers.get(config.CSRF_HEADER) != "1":
-            return JSONResponse({"detail": {"code": "csrf_header_missing"}}, status_code=403)
-    response = await call_next(request)
-    if request.url.path.startswith("/api/"):
-        response.headers.setdefault("Cache-Control", "no-store")
-    return response
 
 
 # Wish accounts (role requester, family mode) may only use these API paths: an allow list, so a new router is
@@ -101,18 +90,83 @@ def requester_allowed(method: str, path: str) -> bool:
     return False
 
 
-@app.middleware("http")
-async def requester_guard(request: Request, call_next):
-    path = request.url.path
-    if path.startswith("/api/") and not requester_allowed(request.method, path):
-        conn = db.connect()
+def _lookup_user(scope: Scope) -> tuple[dict | None, sqlite3.Connection]:
+    conn = db.connect()
+    try:
+        return auth.session_user(Request(scope), conn), conn
+    except BaseException:
+        conn.close()
+        raise
+
+
+class Gate:
+    """All request checks in one plain ASGI middleware (instead of @app.middleware, which pipes every response,
+    camera streams and timelapses included, through an extra task and queue):
+
+    - local mode: only requests to 127.0.0.1/localhost. A foreign web page whose name points to 127.0.0.1
+      (DNS rebinding) sends its own host name along and so can't reach the API.
+    - writing API calls only with our own header: a foreign form (cross-site) can't set it. No browser sends
+      access tokens (Bearer) on its own, so they don't need the header.
+    - wish accounts only on REQUESTER_ALLOWED. The session is looked up once: the result goes to
+      request.state.user (auth.current_user uses it) and the connection to the request's get_db.
+    - API answers get Cache-Control: no-store.
+    WebSockets and lifespan pass through untouched (/ws checks its session itself)."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        path, method = scope["path"], scope["method"]
+        api = path.startswith("/api/")
+        conn = None
+        if api and not requester_allowed(method, path):
+            user, conn = await run_in_threadpool(_lookup_user, scope)
+            if user and user["role"] == "requester":
+                conn.close()
+                await _deny(scope, receive, send, 403, "requester_forbidden")
+                return
+            scope.setdefault("state", {})["user"] = user
+            scope[db.SCOPE_CONN] = conn
         try:
-            u = auth.session_user(request, conn)
+            headers = Headers(scope=scope)
+            if config.LOCAL_KEY and headers.get("host", "").rsplit(":", 1)[0] not in LOCAL_HOSTS:
+                await _deny(scope, receive, send, 421, "host_not_allowed")
+                return
+            if api and method in UNSAFE_METHODS:
+                bearer = headers.get("authorization", "").lower().startswith("bearer ")
+                if not bearer and headers.get(config.CSRF_HEADER) != "1":
+                    await _deny(scope, receive, send, 403, "csrf_header_missing")
+                    return
+            if not api:
+                await self.app(scope, receive, send)
+                return
+
+            async def send_api(message: Message) -> None:
+                if message["type"] == "http.response.start":
+                    # not taken over by get_db (endpoint without a connection): no need to keep it open while
+                    # the body is sent
+                    left = scope.pop(db.SCOPE_CONN, None)
+                    if left is not None:
+                        left.close()
+                    MutableHeaders(scope=message).setdefault("cache-control", "no-store")
+                await send(message)
+
+            await self.app(scope, receive, send_api)
         finally:
-            conn.close()
-        if u and u["role"] == "requester":
-            return JSONResponse({"detail": {"code": "requester_forbidden"}}, status_code=403)
-    return await call_next(request)
+            left = scope.pop(db.SCOPE_CONN, None)
+            if left is not None:
+                left.close()
+
+
+async def _deny(scope: Scope, receive: Receive, send: Send, status: int, code: str) -> None:
+    await JSONResponse({"detail": {"code": code}}, status_code=status,
+                       headers={"Cache-Control": "no-store"})(scope, receive, send)
+
+
+app.add_middleware(Gate)
 
 
 # Start time of this process: an update script uses it to tell whether uvicorn really reloaded the code
@@ -150,6 +204,10 @@ app.include_router(wishes.catalog_router)
 app.include_router(calibration.router)
 app.include_router(orders.router)
 app.include_router(troubleshoot.router)
+app.include_router(maintenance.router)
+app.include_router(firstlayer.router)
+from .learn import router as learn_router  # noqa: E402
+app.include_router(learn_router)
 manager.listeners.append(push.on_printer_change)
 
 

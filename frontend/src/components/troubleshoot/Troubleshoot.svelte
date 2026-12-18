@@ -52,9 +52,20 @@
   const groups = $derived(grouped(feedback));
   const mains = $derived(groups.map((g) => g.main).filter(Boolean));
   const anyMaterial = $derived(mains.some((s) => s.scope === 'material' && chosen[s.id]));
+  // a tip that points to a test print: flow, or retraction for strings (K1)
+  const calibKind = $derived(
+    ['flow', 'retract'].find((k) => groups.some((g) => g.tips.some((x) => x.text_key === `tip_calibrate_${k}`))) ?? null,
+  );
   const calibrate = $derived(
-    feedback?.context && groups.some((g) => g.tips.some((x) => x.text_key === 'tip_calibrate_flow'))
+    feedback?.context && calibKind
       ? `#/more/calibrate?printer=${feedback.context.printer_id}&tool=${feedback.context.tool}`
+      : '',
+  );
+
+  // adhesion, first layer, warping: often a greasy bed → maintenance card on the printer page (B6)
+  const bedPage = $derived(
+    feedback?.context?.printer_id && groups.some((g) => ['bed_adhesion', 'first_layer', 'warping'].includes(g.problem))
+      ? `#/printer/${feedback.context.printer_id}`
       : '',
   );
 
@@ -158,7 +169,13 @@
     {#if calibrate}
       <div class="calib">
         <span>{t('trouble.calibrate_hint')}</span>
-        <Button kind="secondary" size="sm" href={calibrate} onclick={() => (open = false)}><Icon name="scale" size={15} stroke={2.2} />{t('trouble.calibrate')}</Button>
+        <Button kind="secondary" size="sm" href={calibrate} onclick={() => (open = false)}><Icon name="scale" size={15} stroke={2.2} />{t(calibKind === 'retract' ? 'trouble.calibrate_retract' : 'trouble.calibrate')}</Button>
+      </div>
+    {/if}
+    {#if bedPage}
+      <div class="calib">
+        <span>{t('trouble.bed_maintenance')}</span>
+        <Button kind="secondary" size="sm" href={bedPage} onclick={() => (open = false)}><Icon name="sparkles" size={15} stroke={2.2} />{t('trouble.bed_maintenance_open')}</Button>
       </div>
     {/if}
     {#if mains.length}

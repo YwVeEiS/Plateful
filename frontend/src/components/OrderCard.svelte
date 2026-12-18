@@ -3,6 +3,7 @@
   // wished colours and what can be done now (start, another printer, move, remove).
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
+  import Name from './Name.svelte';
   import { t, errorText } from '../lib/i18n.svelte.js';
   import { printerById } from '../lib/printers.svelte.js';
 
@@ -48,7 +49,7 @@
       {/if}
     </span>
     <span class="text">
-      <span class="name" title={order.name}>{order.name}</span>
+      <span class="name"><Name name={order.name} /></span>
       <span class="sub">
         <span class="dots">
           {#each order.wants as w, i (i)}
@@ -122,9 +123,6 @@
   }
   .name {
     font-weight: 600;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .sub {
     display: flex;
