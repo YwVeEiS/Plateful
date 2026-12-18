@@ -455,9 +455,9 @@ async def run(job: SliceJob, on_state=None, runner=None) -> dict:
     device). It gets the job and command and returns (exit code, log, last command, seconds)."""
     if runner is None and not Path(config.ORCA_BIN).exists():
         raise SliceError("engine_missing", config.ORCA_BIN)
-    job.workdir.mkdir(parents=True, exist_ok=True)
-    cmd = build_command(job)
-    (job.workdir / "command.txt").write_text(" ".join(cmd), encoding="utf-8")
+    # preparing (edited project written as a new 3MF, profiles) and evaluating (G-code, thumbnails) read and
+    # write large files: worker thread, so the event loop stays free
+    cmd = await asyncio.to_thread(_prepare, job)
     if runner is not None:
         code, logtext, cmd, secs = await runner(job, cmd)
     else:
@@ -467,6 +467,17 @@ async def run(job: SliceJob, on_state=None, runner=None) -> dict:
             t0 = time.monotonic()
             code, logtext, cmd = await execute(cmd, job.workdir, job.plate)
             secs = round(time.monotonic() - t0, 1)
+    return await asyncio.to_thread(_finish, job, cmd, code, logtext, secs)
+
+
+def _prepare(job: SliceJob) -> list[str]:
+    job.workdir.mkdir(parents=True, exist_ok=True)
+    cmd = build_command(job)
+    (job.workdir / "command.txt").write_text(" ".join(cmd), encoding="utf-8")
+    return cmd
+
+
+def _finish(job: SliceJob, cmd: list[str], code: int | None, logtext: str, secs: float) -> dict:
     (job.workdir / "command.txt").write_text(" ".join(cmd), encoding="utf-8")
     (job.workdir / "slice.log").write_text(logtext, encoding="utf-8")
     return _collect(job, code, logtext, secs)
@@ -483,7 +494,7 @@ async def execute(cmd: list[str], workdir: Path, plate: int) -> tuple[int | None
         # project values out of range (Bambu Studio: -1 = "automatic"): adjust, once more
         if not clamped and inp.suffix.lower() == ".3mf" and inp.parent == workdir:
             clamped = True
-            fixed = files3d.clamp_project(inp, files3d.range_errors(logtext))
+            fixed = await asyncio.to_thread(files3d.clamp_project, inp, files3d.range_errors(logtext))
             if fixed:
                 log.info("Projektwerte angeglichen: %s", ", ".join(fixed))
                 _retry(workdir, logtext, "range")

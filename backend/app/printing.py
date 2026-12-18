@@ -752,10 +752,48 @@ async def create_slice(body: SliceIn, user: dict = Depends(current_user), conn: 
     return await start_slice(conn, user, body)
 
 
+@dataclasses.dataclass
+class _PreparedSlice:
+    sid: int
+    job: slicer.SliceJob
+    extras: list[tuple[int, int]]
+    more_jobs: list[tuple[int, slicer.SliceJob]]
+    group: list[dict]
+    replaced: list[int]  # older slices of the file marked cancelled: stop their tasks
+    printer_id: int
+    printer_settings: dict | None  # changed settings of the printer (build plate) for the manager
+
+
 async def start_slice(conn, user: dict, body: SliceIn, order_id: int | None = None) -> dict:
     """Check the request, store the slice (and its further plates) and start slicing in the background.
     order_id: slice for an order of the queue across printers (orders.py): it replaces no other slice of the
-    file, and a slice the user starts on the print page doesn't replace it either."""
+    file, and a slice the user starts on the print page doesn't replace it either.
+
+    The checks read the 3MF (zip/XML) and write to SQLite: that runs in a worker thread, so a large file or slow
+    storage doesn't hold up the event loop (printer status, camera, other requests)."""
+    a = manager.adapters.get(body.printer_id)
+    state = dict(a.state) if a else None
+    tools = list(state.get("tools") or []) if state else []
+    p = await asyncio.to_thread(_prepare_slice, conn, user, body, order_id, tools, state)
+    if p.printer_settings is not None:
+        manager.update_settings(p.printer_id, p.printer_settings)
+    for o in p.replaced:
+        t = _slice_tasks.pop(o, None)
+        if t:
+            t.cancel()
+    out = public_slice(row(conn.execute("SELECT * FROM slices WHERE id = ?", (p.sid,))))
+    # a request for the same file that was checked at the same time may have replaced this one meanwhile
+    if out["status"] != "cancelled":
+        _slice_tasks[p.sid] = asyncio.create_task(_run_slice(p.sid, p.job, p.extras, p.more_jobs, body.device))
+    out["group"] = p.group
+    return out
+
+
+def _prepare_slice(
+    conn, user: dict, body: SliceIn, order_id: int | None, tools: list[dict], state: dict | None
+) -> _PreparedSlice:
+    """The synchronous part of start_slice (worker thread): check, store, build the slicer job.
+    tools/state: snapshot of the printer's live state, taken in the event loop."""
     f = _get_file(conn, body.file_id, user)
     prow = load_row(conn, body.printer_id)
     if not prow:
@@ -827,8 +865,6 @@ async def start_slice(conn, user: dict, body: SliceIn, order_id: int | None = No
                 raise scene.EditError("edit_invalid")
     except scene.EditError as e:
         raise HTTPException(400, {"code": str(e)}) from None
-    a = manager.adapters.get(body.printer_id)
-    tools = a.state.get("tools", []) if a else []
     mapping = list(body.mapping[: len(wanted)])
     while len(mapping) < len(wanted):
         mapping.append(mapping[-1] if mapping else 0)
@@ -901,10 +937,11 @@ async def start_slice(conn, user: dict, body: SliceIn, order_id: int | None = No
             for k, v in parts.items()
         }
     # remember the build plate per printer
+    printer_settings = None
     if prow["settings"].get("plate") != plate_type:
         prow["settings"]["plate"] = plate_type
         conn.execute("UPDATE printers SET settings = ? WHERE id = ?", (json.dumps(prow["settings"]), prow["id"]))
-        manager.update_settings(prow["id"], prow["settings"])
+        printer_settings = prow["settings"]
     with transaction(conn):
         # replace older, still running jobs of the same file
         old = (
@@ -953,10 +990,6 @@ async def start_slice(conn, user: dict, body: SliceIn, order_id: int | None = No
                 seen[key] = c3.lastrowid
                 more.append((c3.lastrowid, e))
             copies.append((seen[key], k))
-    for o in old:
-        t = _slice_tasks.pop(o, None)
-        if t:
-            t.cancel()
     job = slicer.SliceJob(
         source=model_path(f),
         source_name=f["name"],
@@ -979,7 +1012,7 @@ async def start_slice(conn, user: dict, body: SliceIn, order_id: int | None = No
         process_profile=own_process,
         filament_data=own_fils,
         process_name=process_name,
-        nozzle_type=nozzle.effective_type(prow["settings"], a.state if a else None),
+        nozzle_type=nozzle.effective_type(prow["settings"], state),
         calib=test["calib"] if test else None,
     )
     if edit:
@@ -998,10 +1031,7 @@ async def start_slice(conn, user: dict, body: SliceIn, order_id: int | None = No
             "state": "waiting",
         }
         conn.execute("UPDATE slices SET params = ? WHERE id = ?", (json.dumps(params), sid))
-    _slice_tasks[sid] = asyncio.create_task(_run_slice(sid, job, extras, more_jobs, body.device))
-    out = public_slice(row(conn.execute("SELECT * FROM slices WHERE id = ?", (sid,))))
-    out["group"] = group
-    return out
+    return _PreparedSlice(sid, job, extras, more_jobs, group, old, prow["id"], printer_settings)
 
 
 async def _set_slice(sid: int, **values) -> dict | None:
@@ -1163,7 +1193,7 @@ async def device_result(
     data = await request.body()
     if len(data) > device.MAX_ZIP:
         raise HTTPException(413, {"code": "device_zip_too_big"})
-    device.accept(w, data)
+    await device.accept_async(w, data)
     return {"ok": True}
 
 
@@ -1967,15 +1997,19 @@ def cleanup_slices(conn) -> int:
     return removed
 
 
+def _cleanup_once() -> None:
+    conn = db.connect()
+    try:
+        n = cleanup_slices(conn)
+        if n:
+            log.info("Cleaned up: %d old slice folders", n)
+    except Exception:  # noqa: BLE001
+        log.exception("Cleanup")
+    finally:
+        conn.close()
+
+
 async def cleanup_loop() -> None:
     while True:
-        conn = db.connect()
-        try:
-            n = cleanup_slices(conn)
-            if n:
-                log.info("Cleaned up: %d old slice folders", n)
-        except Exception:  # noqa: BLE001
-            log.exception("Cleanup")
-        finally:
-            conn.close()
+        await asyncio.to_thread(_cleanup_once)  # deletes whole slice folders: not in the event loop
         await asyncio.sleep(6 * 3600)

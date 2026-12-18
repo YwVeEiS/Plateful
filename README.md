@@ -452,6 +452,14 @@ cd frontend && npm test
 
 One test checks that `de.js` and `en.js` have the same keys and placeholders.
 
+Keep the event loop free: printer status, the camera relay and every other request share one event loop, and
+anything that blocks it makes all of them hang. An endpoint is only `async def` when it really waits (printer
+adapter, subprocess, upload stream, HTTP); otherwise it is a plain `def` and FastAPI runs it in the threadpool. In an
+`async` handler, file, zip/3MF, G-code, gzip, hashing and other CPU work goes into `await asyncio.to_thread(...)`
+(a sync helper function); small, quick database queries may stay. Futures, tasks and the live hub stay in the event
+loop. `backend/tests/test_event_loop.py` runs upload, slice start and queueing of a large 3MF in an event loop in
+debug mode and fails when one step blocks it for more than 100 ms (`PLATEFUL_LOOP_TEST_MB=50` for a bigger file).
+
 Layout test (before every PR that touches the frontend): opens every page and the main sheets in phone widths
 (320–412 px) with overlong names and checks that the page never gets wider than the screen. It uses mocked API
 answers (`frontend/tests/fixtures/`), no backend needed. It runs in Playwright's Chromium if installed

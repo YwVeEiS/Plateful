@@ -9,6 +9,7 @@ own values on top; printer-specific G-code is dropped then.
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import re
@@ -689,7 +690,7 @@ async def import_profiles(
     if len(content) > MAX_UPLOAD:
         raise HTTPException(413, {"code": "import_too_large"})
     try:
-        items = parse_upload(file.filename or "", content)
+        items = await asyncio.to_thread(parse_upload, file.filename or "", content)  # zip of up to 20 MB
     except UserProfileError as e:
         raise HTTPException(400, {"code": str(e)}) from None
     imported, updated, skipped = [], [], []

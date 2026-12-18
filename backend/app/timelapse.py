@@ -201,7 +201,7 @@ async def prepare(printer_id: int, name: str, user: dict = Depends(current_user)
     if st["status"] in ("ready", "working"):
         return st
     _errors.pop(key, None)
-    prune()
+    await asyncio.to_thread(prune)
 
     async def run():
         try:
@@ -219,7 +219,7 @@ async def prepare(printer_id: int, name: str, user: dict = Depends(current_user)
 
 
 @router.get("/printers/{printer_id}/timelapses/video")
-async def video(printer_id: int, name: str, download: bool = False, user: dict = Depends(current_user)):
+def video(printer_id: int, name: str, download: bool = False, user: dict = Depends(current_user)):
     p = _video_path(printer_id, name)
     if not p.exists():
         raise HTTPException(404, {"code": "timelapse_not_ready"})
@@ -431,7 +431,7 @@ async def archive(printer_id: int, it: dict, job: dict | None) -> int:
     tmp = adir / f".{printer_id}-{int(time.time() * 1000)}.mp4.part"
     try:
         if cached.exists():
-            shutil.copyfile(cached, tmp)
+            await asyncio.to_thread(shutil.copyfile, cached, tmp)  # videos are large
         else:
             await _prepare(printer_id, name)
             cached.replace(tmp)
@@ -486,7 +486,7 @@ async def archive(printer_id: int, it: dict, job: dict | None) -> int:
             conn.close()
     finally:
         tmp.unlink(missing_ok=True)
-    prune_archive()
+    await asyncio.to_thread(prune_archive)
     return tid
 
 
