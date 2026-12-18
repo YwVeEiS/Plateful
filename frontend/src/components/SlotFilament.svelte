@@ -12,6 +12,8 @@
   import { toast } from '../lib/ui.svelte.js';
   import { go } from '../lib/router.svelte.js';
   import { guideKey } from '../lib/materialguide.js';
+  import { session } from '../lib/session.svelte.js';
+  import { isExpert } from '../lib/hints.js';
 
   let { printerId, tool = $bindable(null) } = $props();
 
@@ -39,7 +41,7 @@
   }
 
   // material guide (B4): close the sheet, open the card for this material
-  const guide = $derived(guideKey(type));
+  const guide = $derived(isExpert(session.user?.settings) ? null : guideKey(type)); // not in experienced mode
   function aboutMaterial() {
     const key = guide;
     tool = null;

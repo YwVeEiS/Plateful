@@ -1,7 +1,7 @@
 // Notes after slicing per account: switched off, hidden ones, sticky ones always visible.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { hintPrefs, visibleHints, hiddenCount, withHidden, withoutHidden, mergeLegacy, HIDDEN_MAX } from './hints.js';
+import { hintPrefs, isExpert, visibleHints, hiddenCount, withHidden, withoutHidden, mergeLegacy, HIDDEN_MAX } from './hints.js';
 
 const items = [
   { id: 'nozzle', sticky: true },
@@ -12,9 +12,9 @@ const items = [
 const ids = (xs) => xs.map((x) => x.id);
 
 test('hints: defaults are on, nothing hidden', () => {
-  assert.deepEqual(hintPrefs(undefined), { on: true, hidden: [] });
-  assert.deepEqual(hintPrefs({ precheck_hidden: ['a', 3, null] }), { on: true, hidden: ['a'] });
-  assert.deepEqual(hintPrefs({ precheck: false, precheck_hidden: 'x' }), { on: false, hidden: [] });
+  assert.deepEqual(hintPrefs(undefined), { on: true, hidden: [], expert: false });
+  assert.deepEqual(hintPrefs({ precheck_hidden: ['a', 3, null] }), { on: true, hidden: ['a'], expert: false });
+  assert.deepEqual(hintPrefs({ precheck: false, precheck_hidden: 'x' }), { on: false, hidden: [], expert: false });
 });
 
 test('hints: hidden ones go, sticky ones stay', () => {
@@ -28,6 +28,20 @@ test('hints: switched off shows only real problems', () => {
   assert.deepEqual(ids(visibleHints(items, p)), ['nozzle', 'short:3']);
   assert.equal(hiddenCount(items, p), 0);
   assert.deepEqual(visibleHints([], p), []);
+});
+
+test('hints: experienced mode keeps real problems and slicer warnings, drops tips', () => {
+  assert.equal(isExpert(undefined), false);
+  assert.equal(isExpert({ expert: 'yes' }), false);
+  assert.equal(isExpert({ expert: true }), true);
+  assert.equal(hintPrefs({ expert: true }).expert, true);
+  const list = [...items, { id: 'orca:orca_floating', warn: true }];
+  const p = { on: true, hidden: ['supports'], expert: true };
+  assert.deepEqual(ids(visibleHints(list, p)), ['nozzle', 'short:3', 'orca:orca_floating']);
+  assert.equal(hiddenCount(list, p), 0);
+  assert.deepEqual(ids(visibleHints(list, { ...p, hidden: ['orca:orca_floating'] })), ['nozzle', 'short:3']);
+  assert.equal(hiddenCount(list, { ...p, hidden: ['orca:orca_floating'] }), 1);
+  assert.deepEqual(ids(visibleHints(list, { ...p, on: false })), ['nozzle', 'short:3']);
 });
 
 test('hints: hide and show again', () => {

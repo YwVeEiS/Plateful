@@ -9,6 +9,7 @@
   import PrintSetup from './PrintSetup.svelte';
   import WishSetup from '../components/WishSetup.svelte';
   import { session } from '../lib/session.svelte.js';
+  import { isExpert } from '../lib/hints.js';
   import LinkImport from '../components/LinkImport.svelte';
   import SamplePicker from '../components/SamplePicker.svelte';
   import { t, errorText, formatDate } from '../lib/i18n.svelte.js';
@@ -173,7 +174,7 @@
       />
       <Button size="sm" type="submit" disabled={!link.trim()}>{findUrl(link) || /^[^\s]+\.[a-z]{2,}\/\S+/i.test(link.trim()) ? t('link.open') : t('search.go')}</Button>
     </form>
-    <p class="link-hint caption">{t('link.hint')}</p>
+    {#if !isExpert(session.user?.settings)}<p class="link-hint caption">{t('link.hint')}</p>{/if}
 
     {#if samples.length}
       <div class="samples">

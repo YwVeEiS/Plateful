@@ -21,6 +21,7 @@ const DAY = 86400000;
  *   short:     spools that may run out ([{spool_id, missing (text), slot}], from /slices/<id>/cost)
  * Returns [{id, key, vars, why, fix?, sticky?}], most important first. `key`/`why` are i18n keys under precheck.
  * `fix`: {plate} | {tool, filament} | {basic: {key: value}} | {lanes: true} (filament n → lane n). `sticky`: can't be hidden for good.
+ * `warn`: a warning of the slicer, not a tip; still shows in experienced mode (lib/hints.js).
  */
 export function precheck(ctx) {
   const out = [];
@@ -180,7 +181,7 @@ export function checkOrca(ctx) {
     const id = `orca:${hit ? key : w.msg}`;
     if (seen.has(id)) continue;
     seen.add(id);
-    const item = { id, key, vars: { msg: w.msg }, why: `${key}_why` };
+    const item = { id, key, vars: { msg: w.msg }, why: `${key}_why`, warn: true };
     if (key === 'orca_floating' && ctx.basic?.supports === 'off') item.fix = { basic: { supports: 'auto' } };
     out.push(item);
   }

@@ -1,8 +1,10 @@
 <script>
   // Purpose chips over the basic settings (B8): Decor · Functional part · Quick test · Outdoors. A chip only
   // sets the existing values (lib/purpose.js); it is lit while the values still match. One sentence says what
-  // it set; "Outdoors" suggests ASA when the material isn't ASA.
+  // it set; "Outdoors" suggests ASA when the material isn't ASA. Not shown in experienced mode (lib/hints.js).
   import { t } from '../lib/i18n.svelte.js';
+  import { session } from '../lib/session.svelte.js';
+  import { isExpert } from '../lib/hints.js';
   import { PURPOSES, matches, applyPurpose, changes, suggestMaterial } from '../lib/purpose.js';
 
   let { basic = $bindable(), withQuality = true, types = [] } = $props();
@@ -24,6 +26,7 @@
   }
 </script>
 
+{#if !isExpert(session.user?.settings)}
 <div class="purpose">
   <span class="title" id="purpose-title">{t('purpose.title')}</span>
   <div class="chips" role="group" aria-labelledby="purpose-title">
@@ -36,6 +39,7 @@
     {#if material}<p class="note tip" data-material={material}>{t('purpose.material', { m: material })}</p>{/if}
   {/if}
 </div>
+{/if}
 
 <style>
   .purpose {
