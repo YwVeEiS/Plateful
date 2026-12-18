@@ -1,6 +1,7 @@
 // Printers, jobs and slice results: load once, after that the live channel keeps everything current.
 import { get } from './api.js';
 import { onLive } from './live.svelte.js';
+import { fixedLanes, ownLanes } from './lanes.js';
 
 export const store = $state({
   loaded: false,
@@ -158,7 +159,7 @@ export function autoMapping(filaments, printer, multi = filaments.length > 1) {
   const ams = tools.filter((t) => t.index !== 254);
   if (multi && ams.length) tools = ams;
   if (!tools.length) return filaments.map(() => 0);
-  return filaments.map((f) => {
+  const picked = filaments.map((f) => {
     let best = tools[0];
     let score = Infinity;
     for (const t of tools) {
@@ -172,6 +173,8 @@ export function autoMapping(filaments, printer, multi = filaments.length > 1) {
     }
     return best.index;
   });
+  // lanes set by hand: the printer can't switch them, so filament n takes lane n wherever that has a filament
+  return fixedLanes(printer) ? ownLanes(picked, tools) : picked;
 }
 
 function normType(s) {

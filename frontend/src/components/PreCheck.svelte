@@ -36,6 +36,7 @@
 
   function fixLabel(fix) {
     if (fix.plate) return t('precheck.fix_plate', { plate: plateName(fix.plate) });
+    if (fix.lanes) return t('precheck.fix_lanes');
     if (fix.tool != null) return t('precheck.fix_tool');
     if (fix.basic?.supports) return t('precheck.fix_supports');
     if (fix.basic?.adhesion) return t('precheck.fix_brim');
