@@ -5,9 +5,9 @@
 # PROFILE_VENDORS (Orca profile vendors to pack, comma-separated, empty = all),
 # result: /out (lib/arm64-v8a/*.so and assets/, from pack.py).
 set -euo pipefail
-ORCA_VERSION=2.4.1
+ORCA_VERSION=2.4.2
 ORCA_URL="https://github.com/Snapmaker/OrcaSlicer/releases/download/v$ORCA_VERSION/Snapmaker_Orca-Linux-flatpak_V${ORCA_VERSION}_aarch64.flatpak"
-ORCA_SHA256=ec11c4b59ae59783b20b79e0d9ea1c9b373644764e6d99fa4d56535891f0f204
+ORCA_SHA256=ed9239ae7c1aecc84be4107c9cf19d077525ab4542984625d51d9accb43becbf
 # Only needed by the user interface (never called while slicing), replaced by stubs (stub_libs.py)
 STUBS=libwebkit2gtk-4.1.so.0,libjavascriptcoregtk-4.1.so.0,libgstreamer-1.0.so.0,libgstbase-1.0.so.0,libicuuc.so.77,libglycin-2.so.0,libsystemd.so.0
 W=/build

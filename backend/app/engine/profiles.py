@@ -13,8 +13,9 @@ from pathlib import Path
 
 KINDS = ("machine", "process", "filament")
 
-# Entries the CLI can't handle: `wipe_tower_filament` in the U1 process and `wipe_tower_extruder` (in many
-# vendor processes, e.g. every Anycubic one) make it crash (Snapmaker Orca 2.4.1),
+# Entries the CLI can't handle: `wipe_tower_filament` in the U1 process makes it crash, so does
+# `wipe_tower_extruder` (many vendor processes, e.g. every Anycubic one) in Snapmaker Orca 2.4.1 (fixed in
+# 2.4.2, still dropped for installs on 2.4.1),
 # Orca doesn't know the Bambu Studio values `*_filament = 0` ("default").
 DROP_KEYS = {"wipe_tower_filament", "wipe_tower_extruder"}
 FILAMENT_INDEX_KEYS = ("solid_infill_filament", "sparse_infill_filament", "wall_filament",
@@ -36,6 +37,7 @@ class Library:
         self.extra_names: set[str] = set()  # machine names from the extra folder
         self._lock = threading.Lock()
         self._index: dict[str, dict[str, tuple[str, dict]]] | None = None
+        self._renamed: dict[str, dict[str, str]] = {k: {} for k in KINDS}
         self._flat: dict[tuple[str, str, str], dict] = {}
 
     # --- Einlesen ------------------------------------------------------------
@@ -44,15 +46,25 @@ class Library:
             with self._lock:
                 if self._index is None:
                     idx: dict[str, dict[str, tuple[str, dict]]] = {k: {} for k in KINDS}
+                    old_names: list[tuple[str, str, str, tuple[str, dict]]] = []
                     if not self.root.is_dir():
                         raise ProfileError(f"Profile folder missing: {self.root}")
-                    self._read(idx, self.root)
+                    self._read(idx, old_names, self.root)
                     if self.extra and self.extra.is_dir():
-                        self._read(idx, self.extra, extra=True)
+                        self._read(idx, old_names, self.extra, extra=True)
+                    # Profiles Orca renamed (`renamed_from`, e.g. 2.4.2: "Snapmaker PLA Basic @U1" →
+                    # "Snapmaker PLA Basic @U1 0.4 nozzle"): names stored in Plateful keep working.
+                    # Only where no profile has that name any more.
+                    for kind, vendor, old, hit in old_names:
+                        if idx[kind].setdefault(f"{vendor}\0{old}", hit) is hit:
+                            self._renamed[kind].setdefault(f"{vendor}\0{old}", hit[1].get("name") or old)
+                        if idx[kind].setdefault(old, hit) is hit:
+                            self._renamed[kind].setdefault(old, hit[1].get("name") or old)
                     self._index = idx
         return self._index
 
-    def _read(self, idx: dict[str, dict[str, tuple[str, dict]]], root: Path, extra: bool = False) -> None:
+    def _read(self, idx: dict[str, dict[str, tuple[str, dict]]], old_names: list, root: Path,
+              extra: bool = False) -> None:
         for vendor in sorted(os.listdir(root)):
             vdir = root / vendor
             if not vdir.is_dir():
@@ -78,6 +90,9 @@ class Library:
                         idx[kind].setdefault(f"{vendor}\0{name}", (vendor, d))
                         idx[kind].setdefault(f"{vendor}\0{f[:-5]}", (vendor, d))
                         idx[kind].setdefault(name, (vendor, d))
+                        for old in str(d.get("renamed_from") or "").split(";"):
+                            if old.strip() and old.strip() != name:
+                                old_names.append((kind, vendor, old.strip(), (vendor, d)))
 
     def printers_for(self, name: str) -> list[str]:
         """Printer names a process or filament profile has to name in compatible_printers for this printer.
@@ -100,7 +115,7 @@ class Library:
     def names(self, kind: str, vendor: str | None = None, instantiable: bool = True) -> list[str]:
         out = []
         for key, (v, d) in self._load()[kind].items():
-            if "\0" in key:
+            if "\0" in key or key in self._renamed[kind]:
                 continue
             if vendor and v != vendor:
                 continue
@@ -108,6 +123,12 @@ class Library:
                 continue
             out.append(key)
         return sorted(set(out))
+
+    def current(self, kind: str, name: str, vendor: str | None = None) -> str:
+        """The name a profile has now: an old name of a renamed profile gives the new one, otherwise `name`."""
+        self._load()
+        ren = self._renamed[kind]
+        return (vendor and ren.get(f"{vendor}\0{name}")) or ren.get(name) or name
 
     # --- Resolving ------------------------------------------------------------
     def flat(self, kind: str, name: str, vendor: str | None = None) -> dict:
@@ -128,7 +149,7 @@ class Library:
             d.pop("inherits", None)
             for k in DROP_KEYS:
                 d.pop(k, None)
-            d["name"] = name
+            d["name"] = self.current(kind, name, vendor)
             d["from"] = "system"
             d["instantiation"] = "true"
             self._flat[key] = d

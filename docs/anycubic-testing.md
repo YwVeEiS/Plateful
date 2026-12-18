@@ -29,7 +29,7 @@ Write down the printer's IP address (Settings → Network). Best: reserve it in 
    says "not in LAN mode", check step 1. If it isn't listed, choose **Enter manually** and type the IP address.
 2. Pick the **model** (the slicer profile):
    - **Kobra S1:** "Anycubic Kobra S1 0.4 nozzle".
-   - **Kobra S1 Max:** "Anycubic Kobra S1 Max 0.4 nozzle". The slicer bundled with Plateful (Orca 2.4.1) has no S1
+   - **Kobra S1 Max:** "Anycubic Kobra S1 Max 0.4 nozzle". The slicer bundled with Plateful (Orca 2.4.2) has no S1
      Max profile yet, so Plateful brings its own: it builds on the Kobra S1 profile and takes over the values of the
      official S1 Max profile from OrcaSlicer 2.5 (350 × 350 × 350 mm, hardened nozzle, speeds, start, end and
      filament change G-code). The print settings are those of the Kobra S1. Leave a note if prints look wrong

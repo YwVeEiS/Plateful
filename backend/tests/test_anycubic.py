@@ -376,7 +376,7 @@ def test_kobra_s1_max_is_built_in(lib):  # noqa: F811
     flat = m["machine_flat"]
     assert flat["printable_area"] == ["0x0", "350x0", "350x350", "0x350"] and flat["printable_height"] == "350"
     assert flat["printer_model"] == "Anycubic Kobra S1 Max" and flat["nozzle_type"] == "hardened_steel"
-    # values Orca 2.4.1 refuses stay out, the S1's are kept
+    # a value Orca 2.4.1 / 2.4.2 refuse stays out, the S1's is kept
     assert "printer_flush_multiplier" not in flat and flat["retraction_distances_when_cut"] == ["18"]
     # the S1's process and filament profiles
     assert m["quality"]["standard"] == "0.20mm Standard @Anycubic Kobra S1 0.4 nozzle"

@@ -1,6 +1,6 @@
 """Objects sunk below the bed (Bambu Studio "sinking"): flatten the part below z = 0 onto the bed.
 
-Orca 2.4.1's CLI crashes on loading a project with such an object (PartPlate::check_outside asks the GUI for the
+Orca's CLI (2.4.1 and 2.4.2) crashes on loading a project with such an object (PartPlate::check_outside asks the GUI for the
 build volume). Bambu Studio and Orca only print the part above the bed anyway, so: split the triangles that cross
 the bed plane and move everything below onto it. The mesh stays closed, the part above z = 0 stays exactly as it
 was, the part below becomes a flat sheet at z = 0 that no layer cuts.

@@ -174,7 +174,7 @@ def test_build_command_uses_own_profiles(tmp_path, lib):
 @needs_profiles
 def test_unknown_process_base_keeps_layer_height(lib):
     base, fallback, _ = userprofiles._base(lib, "snapmaker_u1", "process",
-                                           "0.08 Extra Fine @Snapmaker U1 (0.4 nozzle)", {"wall_loops": "3"})
+                                           "0.08 Phantom @Snapmaker U1 (0.4 nozzle)", {"wall_loops": "3"})
     assert fallback and base["layer_height"] == "0.08"
     base, _, _ = userprofiles._base(lib, "snapmaker_u1", "process", "0.20 High Quality @Snapmaker U1 (0.4 nozzle)", {})
     assert base["name"] == "0.20mm High Quality @Snapmaker U1 (0.4 nozzle)"
