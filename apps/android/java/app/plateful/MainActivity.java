@@ -534,7 +534,10 @@ public class MainActivity extends Activity {
             if (picking != null) picking.onReceiveValue(null);
             picking = callback;
             Intent i = params.createIntent();
-            i.setType("*/*"); // .3mf/.stl haben oft keinen passenden MIME-Typ
+            // .3mf/.stl often have no matching MIME type: offer every file. The accept list would
+            // otherwise arrive as EXTRA_MIME_TYPES and grey them out; the page checks the file itself.
+            i.setType("*/*");
+            i.removeExtra(Intent.EXTRA_MIME_TYPES);
             i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
             try {
                 startActivityForResult(i, PICK);
