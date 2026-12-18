@@ -494,7 +494,7 @@
     }
     const p = printerById(id);
     plateType = p?.settings?.plate ?? store.catalog?.models?.[p?.model]?.default_plate ?? 'textured';
-    options.bed_level = p?.protocol === 'bambu';
+    options.bed_level = true;
     // Orca profiles belong to one printer
     if (isSys(processProfile)) processProfile = null;
     if (filProfiles.some(isSys)) filProfiles = filProfiles.map((v) => (isSys(v) ? null : v));
