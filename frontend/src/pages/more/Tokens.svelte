@@ -60,17 +60,23 @@
   <p class="intro">{t('tokens.intro')}</p>
   <form onsubmit={create}>
     <Field label={t('tokens.name')} hint={t('tokens.name_hint')} bind:value={name} required />
-    <Button type="submit" full busy={busy} disabled={!name.trim()}>{t('tokens.create')}</Button>
+    <Button type="submit" full {busy} disabled={!name.trim()}>{t('tokens.create')}</Button>
   </form>
 
   {#if tokens.length}
     <div class="list">
       <List header={t('tokens.existing')}>
         {#each tokens as tk (tk.id)}
-          <Row icon="key" tint="#ff9500" title={tk.name}
-               subtitle={`${tk.prefix}… · ${tk.last_used ? t('tokens.used', { date: formatDate(tk.last_used, { time: true }) }) : t('tokens.unused')}`}>
+          <Row
+            icon="key"
+            tint="#ff9500"
+            title={tk.name}
+            subtitle={`${tk.prefix}… · ${tk.last_used ? t('tokens.used', { date: formatDate(tk.last_used, { time: true }) }) : t('tokens.unused')}`}
+          >
             {#snippet trailing()}
-              <button type="button" class="x" aria-label={t('common.delete')} onclick={() => (removing = tk)}><Icon name="trash" size={18} /></button>
+              <button type="button" class="x" aria-label={t('common.delete')} onclick={() => (removing = tk)}>
+                <Icon name="trash" size={18} />
+              </button>
             {/snippet}
           </Row>
         {/each}

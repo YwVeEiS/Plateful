@@ -26,7 +26,9 @@
   const src = (i) => (shown.includes(i) ? i : (shown[0] ?? i));
   const wants = $derived(filaments.map((_, i) => overrides[src(i)] ?? base[src(i)] ?? { type: null, color: null }));
   const shownWants = $derived(shown.map((i) => wants[i]));
-  const fitting = $derived(printers.filter((p) => (!allowed.length || allowed.includes(p.id)) && printerFits(shownWants, p, mode)));
+  const fitting = $derived(
+    printers.filter((p) => (!allowed.length || allowed.includes(p.id)) && printerFits(shownWants, p, mode)),
+  );
 
   export function payload() {
     return { wants, color_mode: mode, allowed };
@@ -55,14 +57,19 @@
   const onlyText = $derived(allowed.length ? t('pool.only_n', { n: allowed.length }) : t('pool.only_all'));
 </script>
 
-<List header={t('pool.wants')} footer={fitting.length ? t('pool.fits', { names: fitting.map((p) => p.name).join(', ') }) : t('pool.fits_none')}>
+<List
+  header={t('pool.wants')}
+  footer={fitting.length ? t('pool.fits', { names: fitting.map((p) => p.name).join(', ') }) : t('pool.fits_none')}
+>
   {#each shown as i (i)}
     {@const w = wants[i]}
     <Row onclick={() => openPick(i)} chevron>
       <span class="jrow">
         <span class="jk">{shown.length > 1 ? t('pool.color_n', { n: i + 1 }) : t('pool.color')}</span>
         <span class="jv">
-          <span class="sw" style:background={w?.color || 'var(--fill)'} style:color={onColor(w?.color)}>{w?.color ? '' : '?'}</span>
+          <span class="sw" style:background={w?.color || 'var(--fill)'} style:color={onColor(w?.color)}>
+            {w?.color ? '' : '?'}
+          </span>
           <span class="mtext">{w?.type || '–'}</span>
         </span>
       </span>
@@ -83,7 +90,12 @@
 <Sheet open={picking != null} title={t('pool.pick')} onclose={() => (picking = null)}>
   <List footer={loaded && !loaded.length ? t('pool.pick_none') : t('pool.pick_hint')}>
     {#if picking != null && base[picking]}
-      <Row onclick={() => { overrides = { ...overrides, [picking]: undefined }; picking = null; }}>
+      <Row
+        onclick={() => {
+          overrides = { ...overrides, [picking]: undefined };
+          picking = null;
+        }}
+      >
         <span class="prow">
           <span class="sw" style:background={base[picking].color || 'var(--fill)'}></span>
           <span class="pname">{base[picking].type || '–'}</span>

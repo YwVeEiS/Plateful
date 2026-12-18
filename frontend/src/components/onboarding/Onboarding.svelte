@@ -89,7 +89,13 @@
       {:else if step === 'plate' && printer}
         <StepPlate {printer} {model} onnext={next} onback={back} />
       {:else if step === 'test' && printer}
-        <StepTest {printer} sample={data.sample} sampleTitle={data.samples.find((s) => s.id === data.sample)?.title} onnext={next} onback={back} />
+        <StepTest
+          {printer}
+          sample={data.sample}
+          sampleTitle={data.samples.find((s) => s.id === data.sample)?.title}
+          onnext={next}
+          onback={back}
+        />
       {:else if step === 'done'}
         <StepDone {printer} push={data.push} detect={data.detect_configured} />
       {/if}

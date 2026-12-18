@@ -1,6 +1,7 @@
 """QIDI Box (experimental): lanes from save_variables + officiall_filas_list.cfg, the value_t mapping at the start.
 Unit tests of qidibox.py (based on the tests of community PR #102) and the Moonraker adapter against a fake
 Moonraker (WebSocket + HTTP), no real printer."""
+
 import asyncio
 import copy
 
@@ -40,6 +41,7 @@ def variables(boxes=2):
 
 # --- qidibox.py ------------------------------------------------------------------------------
 
+
 def test_two_boxes_give_eight_lanes():
     t = qidibox.tools(variables(), qidibox.parse_filas(FILAS))
     assert [x["label"] for x in t] == ["1A", "1B", "1C", "1D", "2A", "2B", "2C", "2D"]
@@ -75,6 +77,7 @@ def test_map_commands():
 
 
 # --- Moonraker adapter -----------------------------------------------------------------------
+
 
 class FakeQidi(FakeMoonraker):
     """A QIDI Plus4-like Moonraker: save_variables with a box and the filament list as a config file."""
@@ -113,6 +116,7 @@ def _run(fake: FakeQidi, body):
         finally:
             await a.stop()
             await fake.stop()
+
     asyncio.run(run())
 
 
@@ -179,10 +183,19 @@ def test_start_sets_the_mapping_before_the_print(monkeypatch, tmp_path):
         a.printer["settings"] = {"lanes": 4}
         assert a._lanes() == 0  # noqa: SLF001
         await a.send_job(f, "x.gcode", [6, -1, 0], True, {})
-        assert fake.gcodes == ["SAVE_VARIABLE VARIABLE=value_t0 VALUE=\"'slot6'\"",
-                               "SAVE_VARIABLE VARIABLE=value_t2 VALUE=\"'slot0'\""]
-        start = [c for c in fake.calls if c in ("/server/files/upload", "/printer/gcode/script", "/printer/print/start")]
-        assert start == ["/server/files/upload", "/printer/gcode/script", "/printer/gcode/script", "/printer/print/start"]
+        assert fake.gcodes == [
+            "SAVE_VARIABLE VARIABLE=value_t0 VALUE=\"'slot6'\"",
+            "SAVE_VARIABLE VARIABLE=value_t2 VALUE=\"'slot0'\"",
+        ]
+        start = [
+            c for c in fake.calls if c in ("/server/files/upload", "/printer/gcode/script", "/printer/print/start")
+        ]
+        assert start == [
+            "/server/files/upload",
+            "/printer/gcode/script",
+            "/printer/gcode/script",
+            "/printer/print/start",
+        ]
         fake.gcodes.clear()
         await a.send_job(f, "x.gcode", [6], False, {})  # only uploading: the mapping stays as it is
         assert fake.gcodes == []

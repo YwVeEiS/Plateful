@@ -59,13 +59,21 @@
     <Row title={t('onboarding.none_found')} />
   {/if}
   {#each found as f (f.host + (f.serial || ''))}
-    <Row icon={ICON[f.protocol] || 'printer'} title={f.name || modelLabel(f.model)} subtitle={subtitle(f)} onclick={() => tap(f)} chevron />
+    <Row
+      icon={ICON[f.protocol] || 'printer'}
+      title={f.name || modelLabel(f.model)}
+      subtitle={subtitle(f)}
+      onclick={() => tap(f)}
+      chevron
+    />
   {/each}
 </List>
 {#if error}<p class="ob-error">{error}</p>{/if}
 
 <div class="row-btns">
-  <Button kind="secondary" busy={run > 0} onclick={search}><Icon name="refresh" size={17} stroke={2} />{t('onboarding.search_again')}</Button>
+  <Button kind="secondary" busy={run > 0} onclick={search}>
+    <Icon name="refresh" size={17} stroke={2} />{t('onboarding.search_again')}
+  </Button>
   <Button kind="plain" onclick={() => (help = !help)}>{t('onboarding.not_listed')}</Button>
 </div>
 
@@ -76,7 +84,11 @@
       {#each ['help_network', 'help_power', 'help_bambu', 'help_ip'] as k (k)}<li>{t(`onboarding.${k}`)}</li>{/each}
     </ul>
   </div>
-  <Button kind="secondary" full onclick={() => onpick({ manual: true, protocol: null, host: '', model: null, name: '' })}>
+  <Button
+    kind="secondary"
+    full
+    onclick={() => onpick({ manual: true, protocol: null, host: '', model: null, name: '' })}
+  >
     {t('onboarding.manual')}
   </Button>
 {/if}

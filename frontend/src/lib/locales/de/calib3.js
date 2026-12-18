@@ -23,10 +23,12 @@ export default {
     pin: 'Stift',
     hole: 'Loch {n}',
     pick_fit: 'In welches Loch passt der Stift gerade noch? Das engste antippen.',
-    pick_fit_hint: 'Den Sechskant-Stift aus dem letzten Loch drücken und in die Löcher stecken, vom weitesten zum engsten. Er soll ohne Gewalt hineingehen und sich drehen lassen. Die Zahl unter dem Loch ist das Spiel je Seite.',
+    pick_fit_hint:
+      'Den Sechskant-Stift aus dem letzten Loch drücken und in die Löcher stecken, vom weitesten zum engsten. Er soll ohne Gewalt hineingehen und sich drehen lassen. Die Zahl unter dem Loch ist das Spiel je Seite.',
     decimal: ',',
     pick_shrink: 'Miss das Kreuz mit dem Messschieber und trag die Maße ein.',
-    pick_shrink_hint: 'Erst ganz abkühlen lassen. X ist der Arm mit der Kerbe am Ende. Etwa in halber Höhe messen, nicht am untersten Rand.',
+    pick_shrink_hint:
+      'Erst ganz abkühlen lassen. X ist der Arm mit der Kerbe am Ende. Etwa in halber Höhe messen, nicht am untersten Rand.',
     shrink_tools: 'Zum Auswerten brauchst du einen Messschieber.',
     shrink_pla: 'Bei PLA und PETG meist unnötig: Sie schrumpfen kaum. Lohnt sich vor allem bei ASA, ABS, PA und PC.',
     measure_drawing: 'Messkreuz von oben mit den Maßen X und Y',
@@ -40,12 +42,14 @@ export default {
     fit_result: 'Spiel für Passungen: {v} je Seite',
     fit_save: 'Speichern',
     fit_saved: 'Gespeichert: {v} Spiel je Seite für {material} auf {printer}.',
-    fit_use: 'Beim Konstruieren: So viel Luft je Seite einplanen, damit Teile ineinanderpassen. Beim Drucken eines Modells kannst du den Wert mit „Für dieses Modell übernehmen“ als Lochausgleich nutzen.',
+    fit_use:
+      'Beim Konstruieren: So viel Luft je Seite einplanen, damit Teile ineinanderpassen. Beim Drucken eines Modells kannst du den Wert mit „Für dieses Modell übernehmen“ als Lochausgleich nutzen.',
     fit_now_sub: 'Spiel je Seite, aus dem Passungstest',
     fit_known: 'Gemessen: {v} Spiel je Seite',
     fit_hint_title: 'Lochausgleich aus dem Passungstest aktiv',
     fit_offer: 'Passungstest: {v} mm Spiel für {material}',
-    fit_offer_text: 'Für Teile, die ineinander passen sollen und ohne Spiel konstruiert sind: Löcher werden um diesen Wert größer.',
+    fit_offer_text:
+      'Für Teile, die ineinander passen sollen und ohne Spiel konstruiert sind: Löcher werden um diesen Wert größer.',
     fit_take: 'Für dieses Modell übernehmen',
     fit_taken: 'Lochausgleich für dieses Modell übernommen.',
     kind: {

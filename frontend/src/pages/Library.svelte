@@ -168,12 +168,27 @@
     <div class="tools">
       <label class="search">
         <Icon name="search" size={17} stroke={2} />
-        <input type="search" bind:value={q} placeholder={t('library.search')} aria-label={t('library.search')} autocapitalize="off" spellcheck="false" />
+        <input
+          type="search"
+          bind:value={q}
+          placeholder={t('library.search')}
+          aria-label={t('library.search')}
+          autocapitalize="off"
+          spellcheck="false"
+        />
       </label>
-      <div class="sort"><Segmented options={sortOpts} bind:value={sort} onchange={setSort} label={t('library.sort_label')} /></div>
+      <div class="sort">
+        <Segmented options={sortOpts} bind:value={sort} onchange={setSort} label={t('library.sort_label')} />
+      </div>
       <div class="chips" role="group" aria-label={t('library.filter_label')}>
         {#each filters as v (v)}
-          <button type="button" class="chip" class:on={filter === v} aria-pressed={filter === v} onclick={() => (filter = v)}>
+          <button
+            type="button"
+            class="chip"
+            class:on={filter === v}
+            aria-pressed={filter === v}
+            onclick={() => (filter = v)}
+          >
             {t(`library.filter_${v}`)}
           </button>
         {/each}
@@ -198,7 +213,12 @@
               {#if noThumb[f.id]}
                 <Icon name="cube" size={40} stroke={1.4} />
               {:else}
-                <img src={`/api/files/${f.id}/thumb.png`} alt="" loading="lazy" onerror={() => (noThumb[f.id] = true)} />
+                <img
+                  src={`/api/files/${f.id}/thumb.png`}
+                  alt=""
+                  loading="lazy"
+                  onerror={() => (noThumb[f.id] = true)}
+                />
               {/if}
             </span>
             <span class="text">
@@ -219,7 +239,12 @@
               <path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.6Z" />
             </svg>
           </button>
-          <button type="button" class="more" onclick={() => (menu = f)} aria-label={t('library.actions', { name: stem(f.name) })}>
+          <button
+            type="button"
+            class="more"
+            onclick={() => (menu = f)}
+            aria-label={t('library.actions', { name: stem(f.name) })}
+          >
             <Icon name="more" size={20} stroke={2.2} />
           </button>
           {#if f.again_slice && !session.user?.is_requester}
@@ -259,11 +284,17 @@
     <Field label={t('library.name')} bind:value={newName} autofocus maxlength="190" />
   </form>
   {#snippet actions()}
-    <Button size="lg" full busy={busy === 'rename'} disabled={!newName.trim()} onclick={doRename}>{t('common.save')}</Button>
+    <Button size="lg" full busy={busy === 'rename'} disabled={!newName.trim()} onclick={doRename}>
+      {t('common.save')}
+    </Button>
   {/snippet}
 </Sheet>
 
-<Sheet open={!!deleting} title={deleting ? t('library.delete_title', { name: stem(deleting.name) }) : ''} onclose={() => (deleting = null)}>
+<Sheet
+  open={!!deleting}
+  title={deleting ? t('library.delete_title', { name: stem(deleting.name) }) : ''}
+  onclose={() => (deleting = null)}
+>
   <p class="sheet-text">{t('library.delete_text')}</p>
   {#snippet actions()}
     <Button size="lg" full kind="danger" busy={busy === 'delete'} onclick={doDelete}>{t('library.delete')}</Button>

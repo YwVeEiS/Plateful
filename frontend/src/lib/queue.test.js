@@ -11,8 +11,14 @@ test('open orders by position, ended ones newest first', () => {
     { id: 5, status: 'printing', position: 2 },
   ];
   const { open, ended } = sortedOrders(list);
-  assert.deepEqual(open.map((o) => o.id), [3, 5, 2]);
-  assert.deepEqual(ended.map((o) => o.id), [4, 1]);
+  assert.deepEqual(
+    open.map((o) => o.id),
+    [3, 5, 2],
+  );
+  assert.deepEqual(
+    ended.map((o) => o.id),
+    [4, 1],
+  );
   assert.deepEqual(orderCounts(list), { waiting: 1, ready: 1 });
 });
 
@@ -21,7 +27,11 @@ test('wished colours come from the mapped tools, else from the file', () => {
     { index: 0, type: 'PLA', color: '#FF0000' },
     { index: 3, type: 'PETG', color: '#00FF00' },
   ];
-  const fil = [{ type: 'PLA', color: '#111111' }, { type: null, color: '#222222' }, { type: 'ABS', color: null }];
+  const fil = [
+    { type: 'PLA', color: '#111111' },
+    { type: null, color: '#222222' },
+    { type: 'ABS', color: null },
+  ];
   assert.deepEqual(wantsFrom(fil, [3, 9, 0], tools), [
     { type: 'PETG', color: '#00FF00' },
     { type: null, color: '#222222' },
@@ -30,7 +40,14 @@ test('wished colours come from the mapped tools, else from the file', () => {
 });
 
 test('printer fits: material, colour mode, unknown filament', () => {
-  const p = { state: { tools: [{ index: 0, type: 'PLA', color: '#B01818' }, { index: 1, type: 'PET', color: '#FFFFFF' }] } };
+  const p = {
+    state: {
+      tools: [
+        { index: 0, type: 'PLA', color: '#B01818' },
+        { index: 1, type: 'PET', color: '#FFFFFF' },
+      ],
+    },
+  };
   const red = [{ type: 'PLA', color: '#E02020' }];
   assert.equal(printerFits(red, p, 'similar'), true);
   assert.equal(printerFits(red, p, 'exact'), false);

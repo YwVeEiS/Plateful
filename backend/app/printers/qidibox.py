@@ -13,6 +13,7 @@ The numbers are looked up in `config/officiall_filas_list.cfg` (sic) on the prin
 The mapping is set with SAVE_VARIABLE before the start: Klipper writes it to the printer's variables file,
 so it stays after the print (also for prints started on the printer's screen) until something sets it again.
 """
+
 from __future__ import annotations
 
 import configparser
@@ -77,24 +78,32 @@ def tools(variables: dict, filas: dict) -> list[dict]:
         fil = _int(variables.get(f"filament_slot{i}"))
         empty = _int(state) == 0 if state is not None else fil == 0
         material = types.get(fil)
-        out.append({
-            "index": i,
-            "label": label(i),
-            "type": None if empty or not material else material.upper(),
-            "sub_type": None,
-            "vendor": None if empty else vendors.get(_int(variables.get(f"vendor_slot{i}"), -1)),
-            "color": None if empty else _color(colors.get(_int(variables.get(f"color_slot{i}"), -1))),
-            "empty": empty,
-            "detected": not empty,
-            # None, not False: the printer loads a lane itself when the print asks for it
-            "loaded": True if _int(state) == 2 else None,
-            "remain": None, "spool_id": None, "card_uid": None, "weight": None,
-        })
+        out.append(
+            {
+                "index": i,
+                "label": label(i),
+                "type": None if empty or not material else material.upper(),
+                "sub_type": None,
+                "vendor": None if empty else vendors.get(_int(variables.get(f"vendor_slot{i}"), -1)),
+                "color": None if empty else _color(colors.get(_int(variables.get(f"color_slot{i}"), -1))),
+                "empty": empty,
+                "detected": not empty,
+                # None, not False: the printer loads a lane itself when the print asks for it
+                "loaded": True if _int(state) == 2 else None,
+                "remain": None,
+                "spool_id": None,
+                "card_uid": None,
+                "weight": None,
+            }
+        )
     return out
 
 
 def map_commands(mapping: list[int]) -> list[str]:
     """G-code that tells the printer which lane each filament of the print comes from:
     mapping[i] = lane for filament (tool) i, -1 = unused (left as it is)."""
-    return [f"SAVE_VARIABLE VARIABLE=value_t{i} VALUE=\"'slot{lane}'\""
-            for i, lane in enumerate(mapping[:MAX_TOOLS]) if lane is not None and lane >= 0]
+    return [
+        f"SAVE_VARIABLE VARIABLE=value_t{i} VALUE=\"'slot{lane}'\""
+        for i, lane in enumerate(mapping[:MAX_TOOLS])
+        if lane is not None and lane >= 0
+    ]

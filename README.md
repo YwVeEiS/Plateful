@@ -461,7 +461,24 @@ answers (`frontend/tests/fixtures/`), no backend needed. It runs in Playwright's
 cd frontend && npm run test:layout
 ```
 
-GitHub Actions ([`.github/workflows/docker.yml`](.github/workflows/docker.yml)) builds the Docker images for every
+Lint and format (the CI checks the same, so run this before a PR). Backend with `ruff` (settings in
+`backend/pyproject.toml`), frontend with `prettier` and `svelte-check`, 120 characters per line on both sides:
+
+```bash
+cd backend && .venv/bin/ruff check . && .venv/bin/ruff format .
+```
+
+```bash
+cd frontend && npm run format && npm run check
+```
+
+`ruff check --fix` repairs many findings by itself; `npm run lint` only checks the formatting without changing files.
+The commit that formatted everything once is listed in `.git-blame-ignore-revs`; to hide it in `git blame`:
+`git config blame.ignoreRevsFile .git-blame-ignore-revs`.
+
+GitHub Actions: [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs lint, `pytest`, `npm test`, the build
+and the layout test for every pull request on `develop`/`main` and every push to `develop`.
+[`.github/workflows/docker.yml`](.github/workflows/docker.yml) builds the Docker images for every
 `v*` tag and pushes them to `ghcr.io/<owner>/plateful-backend` and `ghcr.io/<owner>/plateful-webapp`.
 
 ## MCP server

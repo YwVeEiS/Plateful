@@ -31,7 +31,9 @@
 
 <div class="measure">
   <svg class="cross" viewBox="-68 -70 136 136" role="img" aria-label={t('calib.measure_drawing')}>
-    <path d="M50,-5 L50,-1.5 L48.5,0 L50,1.5 L50,5 L5,5 L5,50 L-5,50 L-5,5 L-50,5 L-50,-5 L-5,-5 L-5,-50 L5,-50 L5,-5 Z" />
+    <path
+      d="M50,-5 L50,-1.5 L48.5,0 L50,1.5 L50,5 L5,5 L5,50 L-5,50 L-5,5 L-50,5 L-50,-5 L-5,-5 L-5,-50 L5,-50 L5,-5 Z"
+    />
     <g class="dim">
       <line x1="-50" y1="-57" x2="50" y2="-57" />
       <line x1="-50" y1="-60" x2="-50" y2="-54" />
@@ -50,12 +52,21 @@
       <label class="line">
         <span>
           <span>{t(`calib.measure_${k}`)}</span>
-          <small>{t('calib.measure_nominal', { v: fmt(nominal[k]) })}{k === 'z' ? ` · ${t('calib.optional')}` : ''}</small>
+          <small>
+            {t('calib.measure_nominal', { v: fmt(nominal[k]) })}{k === 'z' ? ` · ${t('calib.optional')}` : ''}
+          </small>
         </span>
         <span class="numwrap">
-          <input class="num" type="text" inputmode="decimal" autocomplete="off" {disabled}
-                 placeholder={fmt(nominal[k])} bind:value={values[k]}
-                 onkeydown={(e) => e.key === 'Enter' && send()} />
+          <input
+            class="num"
+            type="text"
+            inputmode="decimal"
+            autocomplete="off"
+            {disabled}
+            placeholder={fmt(nominal[k])}
+            bind:value={values[k]}
+            onkeydown={(e) => e.key === 'Enter' && send()}
+          />
           <small class="unit">mm</small>
         </span>
       </label>

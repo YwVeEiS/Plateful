@@ -53,7 +53,12 @@
 
 <Page title={t('account.title')} backTo="/more" backLabel={t('more.title')} narrow>
   <form onsubmit={saveName}>
-    <Field label={t('fields.display_name')} hint={t('fields.display_name_hint')} bind:value={displayName} maxlength="40" />
+    <Field
+      label={t('fields.display_name')}
+      hint={t('fields.display_name_hint')}
+      bind:value={displayName}
+      maxlength="40"
+    />
     <div class="save">
       <Button type="submit" kind="secondary" busy={savingName} disabled={displayName === session.user.display_name}>
         {t('common.save')}
@@ -73,8 +78,22 @@
 
 <Sheet bind:open={pwOpen} title={t('account.password')}>
   <form onsubmit={changePassword}>
-    <Field label={t('fields.password_old')} type="password" bind:value={oldPw} autocomplete="current-password" required />
-    <Field label={t('fields.password_new')} hint={t('fields.password_hint')} type="password" bind:value={newPw} autocomplete="new-password" required error={pwError} />
+    <Field
+      label={t('fields.password_old')}
+      type="password"
+      bind:value={oldPw}
+      autocomplete="current-password"
+      required
+    />
+    <Field
+      label={t('fields.password_new')}
+      hint={t('fields.password_hint')}
+      type="password"
+      bind:value={newPw}
+      autocomplete="new-password"
+      required
+      error={pwError}
+    />
     <Button size="lg" full type="submit" busy={pwBusy}>{t('common.save')}</Button>
   </form>
 </Sheet>

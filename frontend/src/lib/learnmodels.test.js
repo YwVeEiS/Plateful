@@ -20,14 +20,17 @@ const en = await dict(baseEn, 'en');
 
 const backend = readFileSync(new URL('../../../backend/app/samples.py', import.meta.url), 'utf8');
 const catalog = backend.match(/^CATALOG = \(([\s\S]*?)\n\)/m)[1];
-const entries = [...catalog.matchAll(/Sample\("([\w-]+)"([\s\S]*?)\),?(?=\n    Sample\(|$)/g)].map((m) => ({
+const entries = [...catalog.matchAll(/Sample\(\s*"([\w-]+)"([\s\S]*?)\),?(?=\n    Sample\(|$)/g)].map((m) => ({
   id: m[1],
   learn: /learn=True/.test(m[2]),
   next: /next="/.test(m[2]),
 }));
 
 test('Lernmodelle aus dem Backend gefunden', () => {
-  assert.deepEqual(entries.filter((e) => e.learn).map((e) => e.id), ['benchy', 'orca-cube', 'voron-cube', 'tolerance', 'stringhell']);
+  assert.deepEqual(
+    entries.filter((e) => e.learn).map((e) => e.id),
+    ['benchy', 'orca-cube', 'voron-cube', 'tolerance', 'stringhell'],
+  );
 });
 
 test('Texte für jedes Lernmodell in beiden Sprachen', () => {
@@ -42,10 +45,21 @@ test('Texte für jedes Lernmodell in beiden Sprachen', () => {
 });
 
 test('Gruppen im Picker', () => {
-  const models = [{ id: 'benchy', learn: true }, { id: 'bunny', learn: false }, { id: 'tolerance', learn: true }, { id: 'fdmtest' }];
+  const models = [
+    { id: 'benchy', learn: true },
+    { id: 'bunny', learn: false },
+    { id: 'tolerance', learn: true },
+    { id: 'fdmtest' },
+  ];
   const g = sampleGroups(models);
-  assert.deepEqual(g.learn.map((m) => m.id), ['benchy', 'tolerance']);
-  assert.deepEqual(g.other.map((m) => m.id), ['bunny', 'fdmtest']);
+  assert.deepEqual(
+    g.learn.map((m) => m.id),
+    ['benchy', 'tolerance'],
+  );
+  assert.deepEqual(
+    g.other.map((m) => m.id),
+    ['bunny', 'fdmtest'],
+  );
   assert.deepEqual(sampleGroups(null), { learn: [], other: [] });
 });
 

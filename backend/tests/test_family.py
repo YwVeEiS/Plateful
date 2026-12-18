@@ -1,4 +1,5 @@
 """Family mode: wish accounts (role requester), rights, wishes, notifications, live filter."""
+
 import asyncio
 import json
 import re
@@ -29,8 +30,9 @@ def sent(monkeypatch):
 def _requester(client, name="mia"):
     code = client.post("/api/admin/invites", json={"note": "Mia", "role": "requester"}).json()["code"]
     other = TestClient(client.app, headers={"X-Plateful": "1"})
-    r = other.post("/api/auth/register", json={"username": name, "password": "geheim123", "code": code,
-                                               "display_name": "Mia"})
+    r = other.post(
+        "/api/auth/register", json={"username": name, "password": "geheim123", "code": code, "display_name": "Mia"}
+    )
     assert r.status_code == 200, r.text
     assert r.json()["user"]["role"] == "requester" and r.json()["user"]["is_requester"] is True
     return other, r.json()["user"]
@@ -45,16 +47,22 @@ def _upload(c, name="Drache.stl"):
 def _job(file_id, status="queued"):
     conn = db.connect()
     try:
-        pid = conn.execute("INSERT INTO printers(name, model, protocol, host) VALUES ('U1', 'm', 'moonraker', 'x')").lastrowid
-        sid = conn.execute("INSERT INTO slices(file_id, user_id, printer_id, model, status) VALUES (?, 1, ?, 'm', 'done')",
-                           (file_id, pid)).lastrowid
-        return conn.execute("INSERT INTO jobs(slice_id, printer_id, user_id, name, status) VALUES (?, ?, 1, 'x', ?)",
-                            (sid, pid, status)).lastrowid, pid
+        pid = conn.execute(
+            "INSERT INTO printers(name, model, protocol, host) VALUES ('U1', 'm', 'moonraker', 'x')"
+        ).lastrowid
+        sid = conn.execute(
+            "INSERT INTO slices(file_id, user_id, printer_id, model, status) VALUES (?, 1, ?, 'm', 'done')",
+            (file_id, pid),
+        ).lastrowid
+        return conn.execute(
+            "INSERT INTO jobs(slice_id, printer_id, user_id, name, status) VALUES (?, ?, 1, 'x', ?)", (sid, pid, status)
+        ).lastrowid, pid
     finally:
         conn.close()
 
 
 # --- Migration -------------------------------------------------------------------------------------
+
 
 def test_migration_keeps_accounts(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DATA_DIR", tmp_path)
@@ -62,8 +70,10 @@ def test_migration_keeps_accounts(tmp_path, monkeypatch):
     conn = sqlite3.connect(config.DB_PATH, isolation_level=None)
     for i, sql in enumerate(db.MIGRATIONS, start=1):
         conn.executescript("BEGIN;" + sql + f"; PRAGMA user_version = {i}; COMMIT;")
-    conn.execute("INSERT INTO users(id, username, display_name, password_hash, role, settings) "
-                 "VALUES (1, 'admin', 'A', 'h', 'admin', '{\"theme\":\"dark\"}'), (2, 'anna', '', 'h2', 'user', '{}')")
+    conn.execute(
+        "INSERT INTO users(id, username, display_name, password_hash, role, settings) "
+        "VALUES (1, 'admin', 'A', 'h', 'admin', '{\"theme\":\"dark\"}'), (2, 'anna', '', 'h2', 'user', '{}')"
+    )
     conn.execute("INSERT INTO sessions(token_hash, user_id, expires_at) VALUES ('t', 2, '2099-01-01')")
     conn.execute("INSERT INTO invites(code, created_by, role, expires_at) VALUES ('C', 1, 'user', '2099-01-01')")
     conn.execute("INSERT INTO files(id, user_id, name, ext, size, sha256) VALUES (5, 2, 'x.stl', '.stl', 1, 's')")
@@ -73,7 +83,9 @@ def test_migration_keeps_accounts(tmp_path, monkeypatch):
     c = db.connect()
     try:
         assert [tuple(r) for r in c.execute("SELECT id, username, role, settings FROM users ORDER BY id")] == [
-            (1, "admin", "admin", '{"theme":"dark"}'), (2, "anna", "user", "{}")]
+            (1, "admin", "admin", '{"theme":"dark"}'),
+            (2, "anna", "user", "{}"),
+        ]
         # nothing that points to the accounts went missing (foreign keys were off while rebuilding)
         assert c.execute("SELECT user_id FROM sessions").fetchone()[0] == 2
         assert c.execute("SELECT user_id FROM files WHERE id = 5").fetchone()[0] == 2
@@ -91,6 +103,7 @@ def test_migration_keeps_accounts(tmp_path, monkeypatch):
 
 
 # --- Rights -----------------------------------------------------------------------------------------
+
 
 def _api_routes(routes, prefix=""):
     """(method, path) of every API route; newer FastAPI keeps included routers nested."""
@@ -111,10 +124,15 @@ def _concrete(path: str) -> str:
 # must be looked at on purpose: the test fails for any route that is open to wish accounts but not listed here.
 EXPECTED_OPEN = {
     ("GET", "/api/health"),
-    ("GET", "/api/files"), ("POST", "/api/files"), ("GET", "/api/files/{file_id}"),
-    ("GET", "/api/files/{file_id}/model"), ("GET", "/api/files/{file_id}/plates/{plate}.png"),
-    ("GET", "/api/files/{file_id}/thumb.png"), ("GET", "/api/files/{file_id}/scene"),
-    ("PATCH", "/api/files/{file_id}"), ("DELETE", "/api/files/{file_id}"),
+    ("GET", "/api/files"),
+    ("POST", "/api/files"),
+    ("GET", "/api/files/{file_id}"),
+    ("GET", "/api/files/{file_id}/model"),
+    ("GET", "/api/files/{file_id}/plates/{plate}.png"),
+    ("GET", "/api/files/{file_id}/thumb.png"),
+    ("GET", "/api/files/{file_id}/scene"),
+    ("PATCH", "/api/files/{file_id}"),
+    ("DELETE", "/api/files/{file_id}"),
     ("GET", "/api/catalog/colors"),
 }
 OPEN_PREFIXES = ("/api/auth", "/api/me", "/api/import", "/api/samples", "/api/push", "/api/wishes")
@@ -133,7 +151,7 @@ def test_rights_over_all_routes(client, admin):
         res = req.request(method, _concrete(path), json={})
         assert res.status_code == 403, (method, path, res.status_code)
         assert res.json()["detail"]["code"] == "requester_forbidden", (method, path)
-    assert checked > 80   # printers, jobs, slices, stats, spools, cameras, admin, tokens, profiles, …
+    assert checked > 80  # printers, jobs, slices, stats, spools, cameras, admin, tokens, profiles, …
     unexpected = {(m, p) for m, p in open_ if (m, p) not in EXPECTED_OPEN and not p.startswith(OPEN_PREFIXES)}
     assert unexpected == set()
     # the library history of a model (printers, costs) stays closed
@@ -170,18 +188,33 @@ def test_role_patch_and_invite(client, admin):
 
 # --- Wishes -------------------------------------------------------------------------------------
 
+
 def test_wish_lifecycle(client, admin, sent):
     req, u = _requester(client)
     f = _upload(req)
-    r = req.post("/api/wishes", json={"file_id": f["id"], "copies": 2, "note": "in Blau bitte",
-                                      "colors": [{"color": "0055ff", "material": "PLA"}]})
+    r = req.post(
+        "/api/wishes",
+        json={
+            "file_id": f["id"],
+            "copies": 2,
+            "note": "in Blau bitte",
+            "colors": [{"color": "0055ff", "material": "PLA"}],
+        },
+    )
     assert r.status_code == 201, r.text
     w = r.json()
     assert w["status"] == "open" and w["colors"] == [{"color": "#0055FF", "material": "PLA"}] and w["from"] == "Mia"
-    assert "job_id" not in w   # wish accounts don't see job ids
+    assert "job_id" not in w  # wish accounts don't see job ids
     # the admin gets a notification, the wisher not
-    assert sent == [{"kind": "wish", "title": "Neuer Druckwunsch von Mia", "body": "„Drache“ ×2: in Blau bitte",
-                     "user_id": admin["id"], "url": "#/wishes"}]
+    assert sent == [
+        {
+            "kind": "wish",
+            "title": "Neuer Druckwunsch von Mia",
+            "body": "„Drache“ ×2: in Blau bitte",
+            "user_id": admin["id"],
+            "url": "#/wishes",
+        }
+    ]
     assert client.get("/api/wishes/summary").json() == {"open": 1, "requesters": 1, "total": 1}
     assert [x["id"] for x in client.get("/api/wishes").json()["wishes"]] == [w["id"]]
     assert req.get("/api/wishes/summary").json()["open"] == 1
@@ -195,11 +228,14 @@ def test_wish_lifecycle(client, admin, sent):
     assert sent[0]["user_id"] == u["id"] and "Warteschlange" in sent[0]["body"]
     asyncio.run(wishes.on_live({"type": "job", "job": {"id": jid, "status": "printing"}}))
     assert req.get(f"/api/wishes/{w['id']}").json()["status"] == "printing"
-    asyncio.run(wishes.on_live({"type": "job", "job": {"id": jid, "status": "printing"}}))   # no change, no note
+    asyncio.run(wishes.on_live({"type": "job", "job": {"id": jid, "status": "printing"}}))  # no change, no note
     asyncio.run(wishes.on_live({"type": "job", "job": {"id": jid, "status": "done"}}))
     assert req.get(f"/api/wishes/{w['id']}").json()["status"] == "done"
-    assert [s["body"] for s in sent] == ["„Drache“ ist in der Warteschlange.", "„Drache“ wird gerade gedruckt.",
-                                         "„Drache“ ist fertig!"]
+    assert [s["body"] for s in sent] == [
+        "„Drache“ ist in der Warteschlange.",
+        "„Drache“ wird gerade gedruckt.",
+        "„Drache“ ist fertig!",
+    ]
     assert all(s["user_id"] == u["id"] for s in sent)
     # done is final
     assert client.post(f"/api/wishes/{w['id']}/decline", json={"note": "x"}).status_code == 409
@@ -228,8 +264,15 @@ def test_decline_and_cancel(client, admin, sent):
     r = client.post(f"/api/wishes/{a['id']}/decline", json={"note": "Zu groß für den Drucker"})
     assert r.json()["status"] == "declined"
     assert req.get(f"/api/wishes/{a['id']}").json()["decision_note"] == "Zu groß für den Drucker"
-    assert sent == [{"kind": "wish", "title": "Dein Druckwunsch",
-                     "body": "„Drache“ wurde abgelehnt. Zu groß für den Drucker", "user_id": u["id"], "url": "#/wishes"}]
+    assert sent == [
+        {
+            "kind": "wish",
+            "title": "Dein Druckwunsch",
+            "body": "„Drache“ wurde abgelehnt. Zu groß für den Drucker",
+            "user_id": u["id"],
+            "url": "#/wishes",
+        }
+    ]
     assert req.post(f"/api/wishes/{a['id']}/cancel").status_code == 409
     assert req.post(f"/api/wishes/{b['id']}/cancel").json()["status"] == "cancelled"
     assert client.post(f"/api/wishes/{b['id']}/approve", json={}).status_code == 409
@@ -255,19 +298,27 @@ def test_wish_needs_own_file_and_limits(client, admin, sent):
 
 def test_catalog_colors(client, admin):
     class A:
-        state = {"tools": [
-            {"index": 0, "type": "PLA", "color": "ff0000", "loaded": True},
-            {"index": 1, "type": "PLA", "color": "#FF0000"},   # same colour in a second slot
-            {"index": 2, "type": "PETG", "color": "00ff00", "empty": True},
-            {"index": 3, "type": "PETG", "color": ""},
-        ]}
+        state = {
+            "tools": [
+                {"index": 0, "type": "PLA", "color": "ff0000", "loaded": True},
+                {"index": 1, "type": "PLA", "color": "#FF0000"},  # same colour in a second slot
+                {"index": 2, "type": "PETG", "color": "00ff00", "empty": True},
+                {"index": 3, "type": "PETG", "color": ""},
+            ]
+        }
 
         def camera(self):
             return None
 
     manager.adapters[901] = A()
-    manager.rows[901] = {"id": 901, "name": "Geheimer Name", "model": "m", "protocol": "moonraker", "host": "x",
-                         "settings": {}}
+    manager.rows[901] = {
+        "id": 901,
+        "name": "Geheimer Name",
+        "model": "m",
+        "protocol": "moonraker",
+        "host": "x",
+        "settings": {},
+    }
     try:
         req, _ = _requester(client)
         r = req.get("/api/catalog/colors").json()
@@ -279,6 +330,7 @@ def test_catalog_colors(client, admin):
 
 
 # --- Notifications and live channel -------------------------------------------------------------
+
 
 def test_push_for_everyone_skips_requesters(client, admin, monkeypatch):
     req, u = _requester(client)
@@ -314,8 +366,13 @@ def test_live_filter():
     hub = live.Hub()
     a, m, o = WS(), WS(), WS()
     hub.clients = {a: {"id": 1, "role": "admin"}, m: {"id": 2, "role": "requester"}, o: {"id": 3, "role": "requester"}}
-    for msg in ({"type": "printer", "printer": {"id": 1}}, {"type": "job", "job": {"id": 1}},
-                {"type": "slice"}, {"type": "spools"}, {"type": "wish", "wish": {"user_id": 2}}):
+    for msg in (
+        {"type": "printer", "printer": {"id": 1}},
+        {"type": "job", "job": {"id": 1}},
+        {"type": "slice"},
+        {"type": "spools"},
+        {"type": "wish", "wish": {"user_id": 2}},
+    ):
         asyncio.run(hub.broadcast(msg))
     assert a.got == ["printer", "job", "slice", "spools", "wish"]
     assert m.got == ["wish"]

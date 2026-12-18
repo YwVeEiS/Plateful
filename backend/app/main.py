@@ -1,4 +1,5 @@
 """Plateful-Backend (FastAPI)."""
+
 import asyncio
 import sqlite3
 import time
@@ -11,9 +12,36 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from . import __version__, admin, auth, backup, calibration, config, current_version, db, dispatch, importer, live, onboarding, orders, printing, push, requirements_ok, samples, spools, stats, summary, timelapse, tokens, detect, troubleshoot, userprofiles, wishes
-from . import maintenance
-from . import firstlayer
+from . import (
+    __version__,
+    admin,
+    auth,
+    backup,
+    calibration,
+    config,
+    current_version,
+    db,
+    detect,
+    dispatch,
+    firstlayer,
+    importer,
+    live,
+    maintenance,
+    onboarding,
+    orders,
+    printing,
+    push,
+    requirements_ok,
+    samples,
+    spools,
+    stats,
+    summary,
+    timelapse,
+    tokens,
+    troubleshoot,
+    userprofiles,
+    wishes,
+)
 from .cameras import relay
 from .engine import device, slicer
 from .printers import api as printers_api
@@ -25,7 +53,7 @@ UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     db.migrate()
-    wishes.forget_seen()   # job ids of another database (tests, restored backup) mean other jobs
+    wishes.forget_seen()  # job ids of another database (tests, restored backup) mean other jobs
     conn = db.connect()
     try:
         auth.bootstrap_admin(conn)
@@ -35,7 +63,7 @@ async def lifespan(app: FastAPI):
     if not app.state.testing:
         scheduler.start()
         await manager.start()
-        dispatch.kick()   # orders that waited while the server was down
+        dispatch.kick()  # orders that waited while the server was down
         cleaner = asyncio.create_task(printing.cleanup_loop())
         spool_sync = asyncio.create_task(spools.sync_loop())
         detector = asyncio.create_task(detect.loop())
@@ -50,8 +78,9 @@ async def lifespan(app: FastAPI):
     await manager.stop()
 
 
-app = FastAPI(title="Plateful", version=__version__, lifespan=lifespan,
-              docs_url="/api/docs", openapi_url="/api/openapi.json")
+app = FastAPI(
+    title="Plateful", version=__version__, lifespan=lifespan, docs_url="/api/docs", openapi_url="/api/openapi.json"
+)
 app.state.testing = False
 
 
@@ -76,7 +105,7 @@ REQUESTER_ALLOWED: tuple[tuple[str, str], ...] = (
     ("PATCH", "/api/files/"),
     ("DELETE", "/api/files/"),
 )
-REQUESTER_BLOCKED_BELOW = ("/prints", "/prefs", "/prefs/next")   # sub paths closed inside an allowed prefix
+REQUESTER_BLOCKED_BELOW = ("/prints", "/prefs", "/prefs/next")  # sub paths closed inside an allowed prefix
 
 
 def requester_allowed(method: str, path: str) -> bool:
@@ -162,8 +191,9 @@ class Gate:
 
 
 async def _deny(scope: Scope, receive: Receive, send: Send, status: int, code: str) -> None:
-    await JSONResponse({"detail": {"code": code}}, status_code=status,
-                       headers={"Cache-Control": "no-store"})(scope, receive, send)
+    await JSONResponse({"detail": {"code": code}}, status_code=status, headers={"Cache-Control": "no-store"})(
+        scope, receive, send
+    )
 
 
 app.add_middleware(Gate)
@@ -176,8 +206,13 @@ STARTED = round(time.time(), 3)
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "version": current_version(), "started": STARTED, "requirements_ok": requirements_ok(),
-            "engine": slicer.engine_info()}
+    return {
+        "ok": True,
+        "version": current_version(),
+        "started": STARTED,
+        "requirements_ok": requirements_ok(),
+        "engine": slicer.engine_info(),
+    }
 
 
 app.include_router(auth.router)
@@ -207,6 +242,7 @@ app.include_router(troubleshoot.router)
 app.include_router(maintenance.router)
 app.include_router(firstlayer.router)
 from .learn import router as learn_router  # noqa: E402
+
 app.include_router(learn_router)
 manager.listeners.append(push.on_printer_change)
 

@@ -9,6 +9,7 @@ Gallery: when a print ends, the backend copies its timelapse (after a short wait
 to `DATA_DIR/timelapses/archive/<id>.mp4`, linked to the job. Favorites stay, the rest is deleted after
 `timelapse_keep_days` or, oldest first, above `timelapse_max_gb` (app settings).
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -17,7 +18,7 @@ import logging
 import re
 import shutil
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -33,7 +34,7 @@ log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["timelapse"])
 
 KEEP_DAYS = 14
-MAX_BYTES = 3 * 1024 ** 3
+MAX_BYTES = 3 * 1024**3
 _NAME = re.compile(r"^[^/\\\x00]{1,200}$")
 
 _tasks: dict[tuple[int, str], asyncio.Task] = {}
@@ -89,7 +90,11 @@ def prune() -> None:
     root = config.DATA_DIR / "timelapses"
     if not root.exists():
         return
-    files = sorted((p for p in root.glob("*/*") if p.is_file() and p.parent.name != "archive"), key=lambda p: p.stat().st_mtime, reverse=True)
+    files = sorted(
+        (p for p in root.glob("*/*") if p.is_file() and p.parent.name != "archive"),
+        key=lambda p: p.stat().st_mtime,
+        reverse=True,
+    )
     total = 0
     for p in files:
         st = p.stat()
@@ -105,9 +110,30 @@ async def _convert(src: Path, dest: Path) -> None:
     if not ffmpeg:
         raise PrinterError("timelapse_needs_ffmpeg")
     proc = await asyncio.create_subprocess_exec(
-        ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(src), "-an", "-c:v", "libx264",
-        "-preset", "veryfast", "-crf", "26", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-f", "mp4", str(dest),
-        stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
+        ffmpeg,
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-y",
+        "-i",
+        str(src),
+        "-an",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "26",
+        "-pix_fmt",
+        "yuv420p",
+        "-movflags",
+        "+faststart",
+        "-f",
+        "mp4",
+        str(dest),
+        stdout=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.PIPE,
+    )
     _, err = await proc.communicate()
     if proc.returncode != 0:
         raise PrinterError("timelapse_convert_failed", (err or b"").decode(errors="replace")[-300:])
@@ -144,6 +170,7 @@ def _status(printer_id: int, name: str) -> dict:
 
 def _q(name: str) -> str:
     from urllib.parse import quote
+
     return quote(name, safe="")
 
 
@@ -154,8 +181,14 @@ async def list_timelapses(printer_id: int, fresh: bool = False, user: dict = Dep
     out = []
     for it in items:
         st = _status(printer_id, it["name"])
-        out.append({**it, "ready": st["status"] == "ready", "convert": not it["name"].lower().endswith(".mp4"),
-                    "gallery_id": saved.get(it["name"])})
+        out.append(
+            {
+                **it,
+                "ready": st["status"] == "ready",
+                "convert": not it["name"].lower().endswith(".mp4"),
+                "gallery_id": saved.get(it["name"]),
+            }
+        )
     return {"timelapses": out}
 
 
@@ -192,8 +225,12 @@ async def video(printer_id: int, name: str, download: bool = False, user: dict =
         raise HTTPException(404, {"code": "timelapse_not_ready"})
     p.touch()  # last used
     fname = name.rsplit(".", 1)[0] + ".mp4"
-    return FileResponse(p, media_type="video/mp4", filename=fname if download else None,
-                        content_disposition_type="attachment" if download else "inline")
+    return FileResponse(
+        p,
+        media_type="video/mp4",
+        filename=fname if download else None,
+        content_disposition_type="attachment" if download else "inline",
+    )
 
 
 @router.get("/printers/{printer_id}/timelapses/thumb")
@@ -247,7 +284,7 @@ def _ts(text: str | None) -> float | None:
     if not text:
         return None
     try:
-        return datetime.strptime(text[:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc).timestamp()
+        return datetime.strptime(text[:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=UTC).timestamp()
     except ValueError:
         return None
 
@@ -264,8 +301,12 @@ def _archived(printer_id: int) -> dict[str, int]:
     """Remote names in the gallery → id (without deleted copies)."""
     conn = db.connect()
     try:
-        return {r["remote_name"]: r["id"] for r in conn.execute(
-            "SELECT id, remote_name FROM timelapses WHERE printer_id = ? AND deleted_at IS NULL", (printer_id,))}
+        return {
+            r["remote_name"]: r["id"]
+            for r in conn.execute(
+                "SELECT id, remote_name FROM timelapses WHERE printer_id = ? AND deleted_at IS NULL", (printer_id,)
+            )
+        }
     finally:
         conn.close()
 
@@ -274,8 +315,10 @@ def _known(printer_id: int) -> set[str]:
     """Remote names ever copied, deleted ones included: they are not copied again by themselves."""
     conn = db.connect()
     try:
-        return {r["remote_name"] for r in conn.execute(
-            "SELECT remote_name FROM timelapses WHERE printer_id = ?", (printer_id,))}
+        return {
+            r["remote_name"]
+            for r in conn.execute("SELECT remote_name FROM timelapses WHERE printer_id = ?", (printer_id,))
+        }
     finally:
         conn.close()
 
@@ -303,7 +346,9 @@ def pick_video(items: list[dict], skip: set[str], job: dict | None, ended: float
     start = _ts(job.get("started_at") or job.get("created_at")) if job else None
     end = (_ts(job.get("finished_at")) if job else None) or ended
     if start:
-        in_time = [it for it in cands if it.get("modified") and start - WINDOW_BEFORE <= it["modified"] <= end + WINDOW_AFTER]
+        in_time = [
+            it for it in cands if it.get("modified") and start - WINDOW_BEFORE <= it["modified"] <= end + WINDOW_AFTER
+        ]
         if in_time:
             return newest(in_time)
     recent = [it for it in cands if (it.get("modified") or 0) >= end - NEWEST_WITHIN]
@@ -312,9 +357,13 @@ def pick_video(items: list[dict], skip: set[str], job: dict | None, ended: float
 
 def _job_for(conn, printer_id: int, it: dict) -> dict | None:
     """For a video copied by hand: the job whose G-code name is in the video name, else the one running at its time."""
-    jobs = db.rows(conn.execute(
-        "SELECT * FROM jobs WHERE printer_id = ? AND status IN ('done', 'failed', 'cancelled') "
-        "ORDER BY id DESC LIMIT 200", (printer_id,)))
+    jobs = db.rows(
+        conn.execute(
+            "SELECT * FROM jobs WHERE printer_id = ? AND status IN ('done', 'failed', 'cancelled') "
+            "ORDER BY id DESC LIMIT 200",
+            (printer_id,),
+        )
+    )
     for j in jobs:
         stem = _stem(j.get("remote_file"))
         if len(stem) >= 3 and stem.lower() in it["name"].lower():
@@ -332,8 +381,9 @@ async def _probe_seconds(path: Path) -> float | None:
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         return None
-    proc = await asyncio.create_subprocess_exec(ffmpeg, "-hide_banner", "-i", str(path),
-                                                stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
+    proc = await asyncio.create_subprocess_exec(
+        ffmpeg, "-hide_banner", "-i", str(path), stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE
+    )
     _, err = await proc.communicate()
     m = re.search(rb"Duration: (\d+):(\d\d):(\d\d(?:\.\d+)?)", err or b"")
     if not m:
@@ -347,9 +397,27 @@ async def _frame(path: Path, at: float, dest: Path) -> bool:
     if not ffmpeg:
         return False
     proc = await asyncio.create_subprocess_exec(
-        ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{max(0.0, at):.2f}", "-i", str(path),
-        "-frames:v", "1", "-vf", "scale=480:-2", "-q:v", "5", "-f", "image2", str(dest),
-        stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+        ffmpeg,
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-y",
+        "-ss",
+        f"{max(0.0, at):.2f}",
+        "-i",
+        str(path),
+        "-frames:v",
+        "1",
+        "-vf",
+        "scale=480:-2",
+        "-q:v",
+        "5",
+        "-f",
+        "image2",
+        str(dest),
+        stdout=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.DEVNULL,
+    )
     await proc.wait()
     return proc.returncode == 0 and dest.exists() and dest.stat().st_size > 0
 
@@ -368,23 +436,34 @@ async def archive(printer_id: int, it: dict, job: dict | None) -> int:
             await _prepare(printer_id, name)
             cached.replace(tmp)
         seconds = await _probe_seconds(tmp)
-        recorded = iso(datetime.fromtimestamp(it["modified"], timezone.utc)) if it.get("modified") else None
+        recorded = iso(datetime.fromtimestamp(it["modified"], UTC)) if it.get("modified") else None
         if job and job.get("started_at"):
             recorded = job["started_at"]
         conn = db.connect()
         try:
-            old = db.row(conn.execute("SELECT id FROM timelapses WHERE printer_id = ? AND remote_name = ?",
-                                      (printer_id, name)))
-            values = (job["id"] if job else None, (job or {}).get("name") or title_of(name), tmp.stat().st_size,
-                      seconds, recorded)
+            old = db.row(
+                conn.execute("SELECT id FROM timelapses WHERE printer_id = ? AND remote_name = ?", (printer_id, name))
+            )
+            values = (
+                job["id"] if job else None,
+                (job or {}).get("name") or title_of(name),
+                tmp.stat().st_size,
+                seconds,
+                recorded,
+            )
             if old:
                 tid = old["id"]
-                conn.execute("UPDATE timelapses SET job_id = ?, name = ?, size = ?, seconds = ?, recorded_at = ?, "
-                             "deleted_at = NULL, created_at = ? WHERE id = ?", (*values, iso(now_utc()), tid))
+                conn.execute(
+                    "UPDATE timelapses SET job_id = ?, name = ?, size = ?, seconds = ?, recorded_at = ?, "
+                    "deleted_at = NULL, created_at = ? WHERE id = ?",
+                    (*values, iso(now_utc()), tid),
+                )
             else:
                 tid = conn.execute(
                     "INSERT INTO timelapses(job_id, name, size, seconds, recorded_at, printer_id, remote_name) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?)", (*values, printer_id, name)).lastrowid
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (*values, printer_id, name),
+                ).lastrowid
             video = adir / f"{tid}.mp4"
             tmp.replace(video)
             thumb = adir / f"{tid}.jpg"
@@ -398,8 +477,10 @@ async def archive(printer_id: int, it: dict, job: dict | None) -> int:
                 thumb.write_bytes(data)
             elif not await _frame(video, (seconds or 0) / 2, thumb):
                 thumb.unlink(missing_ok=True)
-            conn.execute("UPDATE timelapses SET file = ?, thumb = ? WHERE id = ?",
-                         (video.name, thumb.name if thumb.exists() else None, tid))
+            conn.execute(
+                "UPDATE timelapses SET file = ?, thumb = ? WHERE id = ?",
+                (video.name, thumb.name if thumb.exists() else None, tid),
+            )
             conn.commit()
         finally:
             conn.close()
@@ -416,9 +497,12 @@ def prune_archive() -> int:
     try:
         s = db.get_app_settings(conn)
         keep = float(s.get("timelapse_keep_days") or 0)
-        limit = float(s.get("timelapse_max_gb") or 0) * 1024 ** 3
-        items = db.rows(conn.execute("SELECT id, size, favorite, created_at FROM timelapses "
-                                     "WHERE deleted_at IS NULL ORDER BY created_at, id"))
+        limit = float(s.get("timelapse_max_gb") or 0) * 1024**3
+        items = db.rows(
+            conn.execute(
+                "SELECT id, size, favorite, created_at FROM timelapses WHERE deleted_at IS NULL ORDER BY created_at, id"
+            )
+        )
         now = time.time()
         gone = []
         total = sum(r["size"] or 0 for r in items)
@@ -431,8 +515,9 @@ def prune_archive() -> int:
                 total -= r["size"] or 0
         for tid in gone:
             _drop_files(tid)
-            conn.execute("UPDATE timelapses SET deleted_at = ?, file = NULL, thumb = NULL WHERE id = ?",
-                         (iso(now_utc()), tid))
+            conn.execute(
+                "UPDATE timelapses SET deleted_at = ?, file = NULL, thumb = NULL WHERE id = ?", (iso(now_utc()), tid)
+            )
         conn.commit()
         return len(gone)
     finally:
@@ -463,9 +548,13 @@ async def archive_after_print(printer_id: int, ended: float) -> int | None:
         return None
     conn = db.connect()
     try:
-        job = db.row(conn.execute(
-            "SELECT * FROM jobs WHERE printer_id = ? AND status IN ('done', 'failed', 'cancelled') "
-            "AND finished_at IS NOT NULL ORDER BY finished_at DESC, id DESC LIMIT 1", (printer_id,)))
+        job = db.row(
+            conn.execute(
+                "SELECT * FROM jobs WHERE printer_id = ? AND status IN ('done', 'failed', 'cancelled') "
+                "AND finished_at IS NOT NULL ORDER BY finished_at DESC, id DESC LIMIT 1",
+                (printer_id,),
+            )
+        )
     finally:
         conn.close()
     if job and (_ts(job["finished_at"]) or 0) < ended - 15 * 60:
@@ -508,26 +597,40 @@ manager.listeners.append(on_printer_change)
 
 def _public(r: dict) -> dict:
     tid = r["id"]
-    return {"id": tid, "printer_id": r["printer_id"], "printer_name": r.get("printer_name") or "",
-            "job_id": r["job_id"], "name": r["name"] or "", "remote_name": r["remote_name"],
-            "size": r["size"], "seconds": r["seconds"], "favorite": bool(r["favorite"]),
-            "recorded_at": r["recorded_at"] or r["created_at"], "created_at": r["created_at"],
-            "video_url": f"/api/timelapses/{tid}/video",
-            "thumb_url": f"/api/timelapses/{tid}/thumb" if r["thumb"] else None}
+    return {
+        "id": tid,
+        "printer_id": r["printer_id"],
+        "printer_name": r.get("printer_name") or "",
+        "job_id": r["job_id"],
+        "name": r["name"] or "",
+        "remote_name": r["remote_name"],
+        "size": r["size"],
+        "seconds": r["seconds"],
+        "favorite": bool(r["favorite"]),
+        "recorded_at": r["recorded_at"] or r["created_at"],
+        "created_at": r["created_at"],
+        "video_url": f"/api/timelapses/{tid}/video",
+        "thumb_url": f"/api/timelapses/{tid}/thumb" if r["thumb"] else None,
+    }
 
 
 def _get(conn, tid: int) -> dict:
-    r = db.row(conn.execute("SELECT t.*, p.name AS printer_name FROM timelapses t "
-                            "LEFT JOIN printers p ON p.id = t.printer_id WHERE t.id = ? AND t.deleted_at IS NULL",
-                            (tid,)))
+    r = db.row(
+        conn.execute(
+            "SELECT t.*, p.name AS printer_name FROM timelapses t "
+            "LEFT JOIN printers p ON p.id = t.printer_id WHERE t.id = ? AND t.deleted_at IS NULL",
+            (tid,),
+        )
+    )
     if not r or not r["file"]:
         raise HTTPException(404, {"code": "timelapse_not_found"})
     return r
 
 
 @router.get("/timelapses")
-def gallery(printer_id: int | None = None, favorite: bool = False, job_id: int | None = None,
-            user: dict = Depends(current_user)):
+def gallery(
+    printer_id: int | None = None, favorite: bool = False, job_id: int | None = None, user: dict = Depends(current_user)
+):
     where, args = ["t.deleted_at IS NULL", "t.file IS NOT NULL"], []
     if printer_id is not None:
         where.append("t.printer_id = ?")
@@ -539,17 +642,28 @@ def gallery(printer_id: int | None = None, favorite: bool = False, job_id: int |
         where.append("t.favorite = 1")
     conn = db.connect()
     try:
-        items = db.rows(conn.execute(
-            "SELECT t.*, p.name AS printer_name FROM timelapses t LEFT JOIN printers p ON p.id = t.printer_id "
-            f"WHERE {' AND '.join(where)} ORDER BY COALESCE(t.recorded_at, t.created_at) DESC, t.id DESC", args))
-        printers = db.rows(conn.execute(
-            "SELECT DISTINCT p.id, p.name FROM timelapses t JOIN printers p ON p.id = t.printer_id "
-            "WHERE t.deleted_at IS NULL AND t.file IS NOT NULL ORDER BY p.name"))
+        items = db.rows(
+            conn.execute(
+                "SELECT t.*, p.name AS printer_name FROM timelapses t LEFT JOIN printers p ON p.id = t.printer_id "
+                f"WHERE {' AND '.join(where)} ORDER BY COALESCE(t.recorded_at, t.created_at) DESC, t.id DESC",
+                args,
+            )
+        )
+        printers = db.rows(
+            conn.execute(
+                "SELECT DISTINCT p.id, p.name FROM timelapses t JOIN printers p ON p.id = t.printer_id "
+                "WHERE t.deleted_at IS NULL AND t.file IS NOT NULL ORDER BY p.name"
+            )
+        )
         s = db.get_app_settings(conn)
     finally:
         conn.close()
-    return {"timelapses": [_public(r) for r in items], "printers": printers,
-            "keep_days": s["timelapse_keep_days"], "max_gb": s["timelapse_max_gb"]}
+    return {
+        "timelapses": [_public(r) for r in items],
+        "printers": printers,
+        "keep_days": s["timelapse_keep_days"],
+        "max_gb": s["timelapse_max_gb"],
+    }
 
 
 @router.get("/timelapses/{tid}/video")
@@ -563,8 +677,12 @@ def gallery_video(tid: int, download: bool = False, user: dict = Depends(current
     if not p.exists():
         raise HTTPException(404, {"code": "timelapse_not_found"})
     fname = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", r["name"] or title_of(r["remote_name"]) or "timelapse")[:120] + ".mp4"
-    return FileResponse(p, media_type="video/mp4", filename=fname if download else None,
-                        content_disposition_type="attachment" if download else "inline")
+    return FileResponse(
+        p,
+        media_type="video/mp4",
+        filename=fname if download else None,
+        content_disposition_type="attachment" if download else "inline",
+    )
 
 
 @router.get("/timelapses/{tid}/thumb")
@@ -621,8 +739,9 @@ async def gallery_delete(tid: int, remote: bool = False, user: dict = Depends(cu
     _drop_files(tid)
     conn = db.connect()
     try:
-        conn.execute("UPDATE timelapses SET deleted_at = ?, file = NULL, thumb = NULL WHERE id = ?",
-                     (iso(now_utc()), tid))
+        conn.execute(
+            "UPDATE timelapses SET deleted_at = ?, file = NULL, thumb = NULL WHERE id = ?", (iso(now_utc()), tid)
+        )
         conn.commit()
     finally:
         conn.close()

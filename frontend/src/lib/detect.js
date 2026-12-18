@@ -22,9 +22,15 @@ const LIP_HEIGHT = 3; // … and not higher than this (mm) prints without suppor
 function columns(pos, minX, minY, nx, ny, cell) {
   const hits = new Array(nx * ny);
   for (let t = 0; t < pos.length; t += 9) {
-    const ax = pos[t], ay = pos[t + 1], az = pos[t + 2];
-    const bx = pos[t + 3], by = pos[t + 4], bz = pos[t + 5];
-    const cx = pos[t + 6], cy = pos[t + 7], cz = pos[t + 8];
+    const ax = pos[t],
+      ay = pos[t + 1],
+      az = pos[t + 2];
+    const bx = pos[t + 3],
+      by = pos[t + 4],
+      bz = pos[t + 5];
+    const cx = pos[t + 6],
+      cy = pos[t + 7],
+      cz = pos[t + 8];
     const d = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay); // 2 × projected area (sign = normal z)
     if (Math.abs(d) < 1e-9) continue;
     const i0 = Math.max(0, Math.ceil((Math.min(ax, bx, cx) - minX) / cell - 0.5));
@@ -85,10 +91,20 @@ export function smartLimits(limits) {
  * Returns {supports: 'off'|'auto'|'everywhere', adhesion: 'auto'|'on', overhang (mm²), footprint (mm²), height,
  * regions: [{area, x, y, z, onModel}], cell, minX, minY, nx, ny, unsupported: Set of cell keys "k:layer"}.
  */
-export function analyze(pos, { angle = ANGLE, bridge = BRIDGE, minRegion = MIN_REGION, lip = LIP, maxCells = 300 } = {}) {
-  let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+export function analyze(
+  pos,
+  { angle = ANGLE, bridge = BRIDGE, minRegion = MIN_REGION, lip = LIP, maxCells = 300 } = {},
+) {
+  let minX = Infinity,
+    minY = Infinity,
+    minZ = Infinity,
+    maxX = -Infinity,
+    maxY = -Infinity,
+    maxZ = -Infinity;
   for (let i = 0; i < pos.length; i += 3) {
-    const x = pos[i], y = pos[i + 1], z = pos[i + 2];
+    const x = pos[i],
+      y = pos[i + 1],
+      z = pos[i + 2];
     if (x < minX) minX = x;
     if (x > maxX) maxX = x;
     if (y < minY) minY = y;
@@ -117,12 +133,14 @@ export function analyze(pos, { angle = ANGLE, bridge = BRIDGE, minRegion = MIN_R
         continue;
       }
       const zq = s[n] - cell * 0.9; // one layer below (a little less: slopes exactly at the limit stay held)
-      const i = k % nx, j = (k - i) / nx;
+      const i = k % nx,
+        j = (k - i) / nx;
       let held = false;
       for (let dj = -r; dj <= r && !held; dj++) {
         for (let di = -r; di <= r && !held; di++) {
           if (di * di + dj * dj > reach * reach + 1e-6) continue;
-          const ii = i + di, jj = j + dj;
+          const ii = i + di,
+            jj = j + dj;
           if (ii < 0 || jj < 0 || ii >= nx || jj >= ny) continue;
           if (zq - minZ <= BED || solid(spans, jj * nx + ii, zq)) held = true;
         }
@@ -151,10 +169,12 @@ export function analyze(pos, { angle = ANGLE, bridge = BRIDGE, minRegion = MIN_R
     while (stack.length) {
       const [k, z] = stack.pop();
       members.push([k, z]);
-      const i = k % nx, j = (k - i) / nx;
+      const i = k % nx,
+        j = (k - i) / nx;
       for (let dj = -1; dj <= 1; dj++) {
         for (let di = -1; di <= 1; di++) {
-          const ii = i + di, jj = j + dj;
+          const ii = i + di,
+            jj = j + dj;
           if (ii < 0 || jj < 0 || ii >= nx || jj >= ny) continue;
           const kk = jj * nx + ii;
           for (const z2 of byKey.get(kk) ?? []) {
@@ -168,21 +188,43 @@ export function analyze(pos, { angle = ANGLE, bridge = BRIDGE, minRegion = MIN_R
     }
     const area = members.length * cell * cell;
     if (area < minRegion || isLip(spans, nx, ny, members, cell, lip)) continue;
-    let sx = 0, sy = 0, sz = 0, below = 0, i0 = nx, i1 = 0, j0 = ny, j1 = 0;
+    let sx = 0,
+      sy = 0,
+      sz = 0,
+      below = 0,
+      i0 = nx,
+      i1 = 0,
+      j0 = ny,
+      j1 = 0;
     for (const [k, z] of members) {
-      const i = k % nx, j = (k - i) / nx;
-      i0 = Math.min(i0, i); i1 = Math.max(i1, i); j0 = Math.min(j0, j); j1 = Math.max(j1, j);
+      const i = k % nx,
+        j = (k - i) / nx;
+      i0 = Math.min(i0, i);
+      i1 = Math.max(i1, i);
+      j0 = Math.min(j0, j);
+      j1 = Math.max(j1, j);
       sx += minX + (i + 0.5) * cell;
       sy += minY + (j + 0.5) * cell;
       sz += z - minZ;
       // material further down in the same column: supports would have to stand on the model
       const s = spans[k];
-      for (let q = 0; q < s.length; q += 2) if (s[q + 1] < z - 1e-3) { below++; break; }
+      for (let q = 0; q < s.length; q += 2)
+        if (s[q + 1] < z - 1e-3) {
+          below++;
+          break;
+        }
       unsupported.add(`${k}:${z}`);
     }
     const m = members.length;
-    regions.push({ area: Math.round(area * 10) / 10, x: sx / m, y: sy / m, z: sz / m, onModel: below > m / 2,
-                   w: (i1 - i0 + 1) * cell, d: (j1 - j0 + 1) * cell });
+    regions.push({
+      area: Math.round(area * 10) / 10,
+      x: sx / m,
+      y: sy / m,
+      z: sz / m,
+      onModel: below > m / 2,
+      w: (i1 - i0 + 1) * cell,
+      d: (j1 - j0 + 1) * cell,
+    });
   }
   regions.sort((a, b) => b.area - a.area);
   const overhang = regions.reduce((a, g) => a + g.area, 0);
@@ -197,13 +239,20 @@ export function analyze(pos, { angle = ANGLE, bridge = BRIDGE, minRegion = MIN_R
     footprint: Math.round(foot),
     height: Math.round(height * 10) / 10,
     regions,
-    cell, minX, minY, minZ, nx, ny, unsupported,
+    cell,
+    minX,
+    minY,
+    minZ,
+    nx,
+    ny,
+    unsupported,
   };
 }
 
 // ledge: only a few layers high, and every part of it close to material below its lowest layer
 function isLip(spans, nx, ny, members, cell, lip) {
-  let lo = Infinity, hi = -Infinity;
+  let lo = Infinity,
+    hi = -Infinity;
   for (const [, z] of members) {
     lo = Math.min(lo, z);
     hi = Math.max(hi, z);
@@ -211,12 +260,15 @@ function isLip(spans, nx, ny, members, cell, lip) {
   if (hi - lo > LIP_HEIGHT) return false;
   const R = Math.ceil(lip / cell);
   for (const [k, z] of members) {
-    const i = k % nx, j = (k - i) / nx, zq = lo - cell * 0.9;
+    const i = k % nx,
+      j = (k - i) / nx,
+      zq = lo - cell * 0.9;
     let near = false;
     for (let dj = -R; dj <= R && !near; dj++) {
       for (let di = -R; di <= R && !near; di++) {
         if (di * di + dj * dj > R * R) continue;
-        const ii = i + di, jj = j + dj;
+        const ii = i + di,
+          jj = j + dj;
         if (ii < 0 || jj < 0 || ii >= nx || jj >= ny) continue;
         if (solid(spans, jj * nx + ii, zq)) near = true;
       }
@@ -228,18 +280,30 @@ function isLip(spans, nx, ny, members, cell, lip) {
 
 // short bridge: material one layer below on both sides along x or y within `max` cells
 function isBridge(spans, nx, ny, i, j, zq, max) {
-  for (const [dx, dy] of [[1, 0], [0, 1]]) {
-    let a = 0, b = 0;
+  for (const [dx, dy] of [
+    [1, 0],
+    [0, 1],
+  ]) {
+    let a = 0,
+      b = 0;
     for (let s = 1; s <= max; s++) {
-      const ii = i + dx * s, jj = j + dy * s;
+      const ii = i + dx * s,
+        jj = j + dy * s;
       if (ii >= nx || jj >= ny) break;
-      if (solid(spans, jj * nx + ii, zq)) { a = s; break; }
+      if (solid(spans, jj * nx + ii, zq)) {
+        a = s;
+        break;
+      }
     }
     if (!a) continue;
     for (let s = 1; s + a <= max; s++) {
-      const ii = i - dx * s, jj = j - dy * s;
+      const ii = i - dx * s,
+        jj = j - dy * s;
       if (ii < 0 || jj < 0) break;
-      if (solid(spans, jj * nx + ii, zq)) { b = s; break; }
+      if (solid(spans, jj * nx + ii, zq)) {
+        b = s;
+        break;
+      }
     }
     if (b) return true;
   }
@@ -259,17 +323,30 @@ export function markTriangles(pos, res) {
   }
   const out = [];
   for (let t = 0; t < pos.length; t += 9) {
-    const ax = pos[t], ay = pos[t + 1], bx = pos[t + 3], by = pos[t + 4], cx = pos[t + 6], cy = pos[t + 7];
+    const ax = pos[t],
+      ay = pos[t + 1],
+      bx = pos[t + 3],
+      by = pos[t + 4],
+      cx = pos[t + 6],
+      cy = pos[t + 7];
     const d = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
     if (d >= 0) continue; // only faces pointing down
-    const mx = (ax + bx + cx) / 3, my = (ay + by + cy) / 3, mz = (pos[t + 2] + pos[t + 5] + pos[t + 8]) / 3;
-    const i = Math.floor((mx - minX) / cell), j = Math.floor((my - minY) / cell);
+    const mx = (ax + bx + cx) / 3,
+      my = (ay + by + cy) / 3,
+      mz = (pos[t + 2] + pos[t + 5] + pos[t + 8]) / 3;
+    const i = Math.floor((mx - minX) / cell),
+      j = Math.floor((my - minY) / cell);
     let hit = false;
     for (let dj = -1; dj <= 1 && !hit; dj++) {
       for (let di = -1; di <= 1 && !hit; di++) {
-        const ii = i + di, jj = j + dj;
+        const ii = i + di,
+          jj = j + dj;
         if (ii < 0 || jj < 0 || ii >= nx || jj >= ny) continue;
-        for (const z of zs.get(jj * nx + ii) ?? []) if (Math.abs(z - mz) < 2 * cell) { hit = true; break; }
+        for (const z of zs.get(jj * nx + ii) ?? [])
+          if (Math.abs(z - mz) < 2 * cell) {
+            hit = true;
+            break;
+          }
       }
     }
     if (hit) out.push(t / 9);
@@ -286,19 +363,19 @@ function downRotation([x, y, z]) {
   if (c < -1 + 1e-9) return [1, 0, 0, 0, -1, 0, 0, 0, -1]; // half turn about x
   // axis = n × down = (-y, x, 0), normalised
   const s = Math.hypot(x, y);
-  const kx = -y / s, ky = x / s;
-  const sin = s, t = 1 - c;
-  return [
-    t * kx * kx + c, t * kx * ky, sin * ky,
-    t * kx * ky, t * ky * ky + c, -sin * kx,
-    -sin * ky, sin * kx, c,
-  ];
+  const kx = -y / s,
+    ky = x / s;
+  const sin = s,
+    t = 1 - c;
+  return [t * kx * kx + c, t * kx * ky, sin * ky, t * kx * ky, t * ky * ky + c, -sin * kx, -sin * ky, sin * kx, c];
 }
 
 function rotate(pos, r) {
   const out = new Float32Array(pos.length);
   for (let i = 0; i < pos.length; i += 3) {
-    const x = pos[i], y = pos[i + 1], z = pos[i + 2];
+    const x = pos[i],
+      y = pos[i + 1],
+      z = pos[i + 2];
     out[i] = r[0] * x + r[1] * y + r[2] * z;
     out[i + 1] = r[3] * x + r[4] * y + r[5] * z;
     out[i + 2] = r[6] * x + r[7] * y + r[8] * z;
@@ -308,11 +385,20 @@ function rotate(pos, r) {
 
 // centre of mass of a closed mesh (signed tetrahedra against the origin); area centre if it isn't closed
 function centreOfMass(pos) {
-  let v = 0, x = 0, y = 0, z = 0;
+  let v = 0,
+    x = 0,
+    y = 0,
+    z = 0;
   for (let t = 0; t < pos.length; t += 9) {
-    const ax = pos[t], ay = pos[t + 1], az = pos[t + 2];
-    const bx = pos[t + 3], by = pos[t + 4], bz = pos[t + 5];
-    const cx = pos[t + 6], cy = pos[t + 7], cz = pos[t + 8];
+    const ax = pos[t],
+      ay = pos[t + 1],
+      az = pos[t + 2];
+    const bx = pos[t + 3],
+      by = pos[t + 4],
+      bz = pos[t + 5];
+    const cx = pos[t + 6],
+      cy = pos[t + 7],
+      cz = pos[t + 8];
     const d = ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx);
     v += d;
     x += d * (ax + bx + cx);
@@ -391,9 +477,15 @@ export function steadiness(pos, com) {
 function candidates(pos, now, count = 14) {
   const byNormal = new Map();
   const add = (map, t) => {
-    const ux = pos[t + 3] - pos[t], uy = pos[t + 4] - pos[t + 1], uz = pos[t + 5] - pos[t + 2];
-    const vx = pos[t + 6] - pos[t], vy = pos[t + 7] - pos[t + 1], vz = pos[t + 8] - pos[t + 2];
-    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const ux = pos[t + 3] - pos[t],
+      uy = pos[t + 4] - pos[t + 1],
+      uz = pos[t + 5] - pos[t + 2];
+    const vx = pos[t + 6] - pos[t],
+      vy = pos[t + 7] - pos[t + 1],
+      vz = pos[t + 8] - pos[t + 2];
+    const nx = uy * vz - uz * vy,
+      ny = uz * vx - ux * vz,
+      nz = ux * vy - uy * vx;
     const a = Math.hypot(nx, ny, nz);
     if (a < 1e-9) return;
     const key = `${Math.round((nx / a) * 50)},${Math.round((ny / a) * 50)},${Math.round((nz / a) * 50)}`;
@@ -406,7 +498,14 @@ function candidates(pos, now, count = 14) {
     } else map.set(key, { area: a, n: [nx, ny, nz] });
   };
   for (let t = 0; t < pos.length; t += 9) add(byNormal, t);
-  const out = [[0, 0, -1], [0, 0, 1], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0]];
+  const out = [
+    [0, 0, -1],
+    [0, 0, 1],
+    [1, 0, 0],
+    [-1, 0, 0],
+    [0, 1, 0],
+    [0, -1, 0],
+  ];
   const push = (list) => {
     for (const { n } of list) {
       const l = Math.hypot(...n);
@@ -448,7 +547,10 @@ const TIP = 0.25; // tan of the tipping angle below which a part counts as wobbl
  * deadline: time (performance.now()) after which no more candidates are tried; the best so far wins.
  * Returns null (keep it) or {rotation: 3×3 rows, overhang, before, steadier}.
  */
-export function bestOrientation(pos, { maxCells = 120, strict = true, deadline = Infinity, angle = ANGLE, bridge = BRIDGE } = {}) {
+export function bestOrientation(
+  pos,
+  { maxCells = 120, strict = true, deadline = Infinity, angle = ANGLE, bridge = BRIDGE } = {},
+) {
   const now = analyze(pos, { maxCells, angle, bridge });
   if (!now) return null;
   const com = centreOfMass(pos);

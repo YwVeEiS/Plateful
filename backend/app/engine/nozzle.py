@@ -60,8 +60,11 @@ _FIBRE = re.compile(r"(?:^|[-_ ])(?:CF|GF)(?:$|[-_ 0-9])", re.I)
 
 def required_hrc(f: dict) -> int:
     need = int(_num(f.get("required_nozzle_HRC")) or 0)
-    names = [str(first_value(f.get("filament_type")) or ""), str(f.get("name") or ""),
-             str(first_value(f.get("filament_settings_id")) or "")]
+    names = [
+        str(first_value(f.get("filament_type")) or ""),
+        str(f.get("name") or ""),
+        str(first_value(f.get("filament_settings_id")) or ""),
+    ]
     if any(_FIBRE.search(n) for n in names):
         need = max(need, 40)
     return need
@@ -70,7 +73,7 @@ def required_hrc(f: dict) -> int:
 def abrasive(filaments: list[dict], machine: dict, ntype: str | None) -> list[int]:
     """Indexes of filaments that need a harder nozzle than the printer has."""
     hrc = machine_hrc(machine, ntype)
-    return [i for i, f in enumerate(filaments) if (need := required_hrc(f or {})) > max(hrc, _NORMAL)]
+    return [i for i, f in enumerate(filaments) if required_hrc(f or {}) > max(hrc, _NORMAL)]
 
 
 def _flat(lib, m: dict) -> dict:
@@ -95,7 +98,11 @@ def variant(lib, model_id: str, diameter: str | None) -> str | None:
         return None
     builtin = {mm["machine"]: k for k, mm in catalog.MODELS.items()}
     for x in machines.machine_list(lib):
-        if x["vendor"] == m["vendor"] and x["model"] == printer and _num(x["nozzle"]) is not None \
-                and abs(_num(x["nozzle"]) - d) < 0.001:
+        if (
+            x["vendor"] == m["vendor"]
+            and x["model"] == printer
+            and _num(x["nozzle"]) is not None
+            and abs(_num(x["nozzle"]) - d) < 0.001
+        ):
             return builtin.get(x["label"], x["id"])
     return None

@@ -9,7 +9,17 @@
   import { toast } from '../lib/ui.svelte.js';
   import { session } from '../lib/session.svelte.js';
   import { isExpert } from '../lib/hints.js';
-  import { cardVisible, nextStep, titleKey, textKey, actionKey, actionHref, uncalibrated, slotName, slotHref } from '../lib/learn.js';
+  import {
+    cardVisible,
+    nextStep,
+    titleKey,
+    textKey,
+    actionKey,
+    actionHref,
+    uncalibrated,
+    slotName,
+    slotHref,
+  } from '../lib/learn.js';
 
   let data = $state(null);
 
@@ -17,7 +27,9 @@
 
   $effect(() => {
     if (expert) return;
-    get('/learn', { quiet401: true }).then((d) => (data = d)).catch(() => (data = null));
+    get('/learn', { quiet401: true })
+      .then((d) => (data = d))
+      .catch(() => (data = null));
   });
 
   const step = $derived(nextStep(data));
@@ -56,7 +68,11 @@
       <p class="next"><span class="label">{t('learn.next')}</span> <strong>{t(titleKey(step))}</strong></p>
       <p class="text">{t(textKey(step))}</p>
     {:else if slot}
-      <p class="next"><strong>{t('learn.slot_open', { material: slot.material, slot: slotName(slot.label, t('printers.external')) })}</strong></p>
+      <p class="next">
+        <strong>
+          {t('learn.slot_open', { material: slot.material, slot: slotName(slot.label, t('printers.external')) })}
+        </strong>
+      </p>
       <p class="text">{slot.printer}</p>
     {/if}
     <div class="actions">

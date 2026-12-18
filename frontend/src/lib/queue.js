@@ -48,7 +48,10 @@ export function distance(a, b) {
 }
 
 export function normType(t) {
-  const s = String(t || '').toUpperCase().trim().split(/[\s-]/)[0];
+  const s = String(t || '')
+    .toUpperCase()
+    .trim()
+    .split(/[\s-]/)[0];
   return s === 'PET' ? 'PETG' : s;
 }
 

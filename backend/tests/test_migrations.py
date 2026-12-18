@@ -1,4 +1,5 @@
 """Schema migrations: the 10 built-in ones (user_version) plus files in app/migrations/."""
+
 import sqlite3
 
 import pytest

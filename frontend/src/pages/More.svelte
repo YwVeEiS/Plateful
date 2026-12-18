@@ -50,8 +50,13 @@
     {/if}
     <!-- this device's slicing mode belongs to the settings, below their entries -->
     {#if g.id === 'settings' && sw}
-      <List header={t('more.mode_title')} footer={sw.on ? t('more.mode_device_hint') : t('more.mode_server_hint', { host: location.host })}>
-        <div class="pad"><Segmented options={whereOpts} bind:value={where} onchange={switchMode} label={t('more.mode_title')} /></div>
+      <List
+        header={t('more.mode_title')}
+        footer={sw.on ? t('more.mode_device_hint') : t('more.mode_server_hint', { host: location.host })}
+      >
+        <div class="pad">
+          <Segmented options={whereOpts} bind:value={where} onchange={switchMode} label={t('more.mode_title')} />
+        </div>
       </List>
     {/if}
   {/each}

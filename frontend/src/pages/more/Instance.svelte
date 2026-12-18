@@ -19,11 +19,19 @@
 
   function spoolValues() {
     const n = Number(perKg.replace(',', '.'));
-    return { spoolman_url: spoolman.trim(), price_per_kg: Number.isFinite(n) ? n : 20, currency: currency.trim().toUpperCase() };
+    return {
+      spoolman_url: spoolman.trim(),
+      price_per_kg: Number.isFinite(n) ? n : 20,
+      currency: currency.trim().toUpperCase(),
+    };
   }
   const spoolDirty = $derived.by(() => {
     const v = spoolValues();
-    return v.spoolman_url !== (session.app.spoolman_url || '') || v.price_per_kg !== session.app.price_per_kg || v.currency !== session.app.currency;
+    return (
+      v.spoolman_url !== (session.app.spoolman_url || '') ||
+      v.price_per_kg !== session.app.price_per_kg ||
+      v.currency !== session.app.currency
+    );
   });
 
   // electricity price for the estimated power cost (statistics, print page)
@@ -36,7 +44,11 @@
   let detToken = $state('');
   let detBase = $state(session.app.detect_base || '');
   let testing = $state(false);
-  const detDirty = $derived(detUrl.trim() !== (session.app.detect_url || '') || detBase.trim() !== (session.app.detect_base || '') || !!detToken.trim());
+  const detDirty = $derived(
+    detUrl.trim() !== (session.app.detect_url || '') ||
+      detBase.trim() !== (session.app.detect_base || '') ||
+      !!detToken.trim(),
+  );
 
   async function saveDetect() {
     const v = { detect_url: detUrl.trim(), detect_base: detBase.trim() };
@@ -87,7 +99,9 @@
   >
     <Field label={t('instance.name')} hint={t('setup.instance_name_hint')} bind:value={name} maxlength="40" />
     <div class="save">
-      <Button type="submit" kind="secondary" {busy} disabled={name === session.app.instance_name}>{t('common.save')}</Button>
+      <Button type="submit" kind="secondary" {busy} disabled={name === session.app.instance_name}>
+        {t('common.save')}
+      </Button>
     </div>
   </form>
 
@@ -118,7 +132,13 @@
         save(spoolValues());
       }}
     >
-      <Field label={t('instance.spoolman_url')} hint={t('instance.spoolman_hint')} bind:value={spoolman} type="url" placeholder="http://192.168.1.10:7912" />
+      <Field
+        label={t('instance.spoolman_url')}
+        hint={t('instance.spoolman_hint')}
+        bind:value={spoolman}
+        type="url"
+        placeholder="http://192.168.1.10:7912"
+      />
       <div class="two">
         <Field label={t('instance.price_per_kg')} inputmode="decimal" bind:value={perKg} />
         <Field label={t('instance.currency')} bind:value={currency} maxlength="3" />
@@ -153,9 +173,20 @@
       }}
     >
       <Field label={t('detect.url')} bind:value={detUrl} type="url" placeholder="http://192.168.1.10:3333" />
-      <Field label={t('detect.token')} bind:value={detToken} type="password" autocomplete="off"
-             placeholder={session.app.detect_token_set ? t('detect.token_set') : ''} />
-      <Field label={t('detect.base')} hint={t('detect.base_hint')} bind:value={detBase} type="url" placeholder="http://192.168.1.10:8321" />
+      <Field
+        label={t('detect.token')}
+        bind:value={detToken}
+        type="password"
+        autocomplete="off"
+        placeholder={session.app.detect_token_set ? t('detect.token_set') : ''}
+      />
+      <Field
+        label={t('detect.base')}
+        hint={t('detect.base_hint')}
+        bind:value={detBase}
+        type="url"
+        placeholder="http://192.168.1.10:8321"
+      />
       <a class="guide" href={guideUrl} target="_blank" rel="noopener">{t('detect.setup_guide')}</a>
       <p class="hint">{t('detect.setup_guide_hint')}</p>
       <div class="save inline">

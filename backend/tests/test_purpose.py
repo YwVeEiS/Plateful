@@ -1,4 +1,5 @@
 """Purpose chips (B8): only "decor" adds something to the basic settings (seam at the back, ironing on top)."""
+
 from app.engine import catalog
 
 
@@ -10,8 +11,9 @@ def test_clean_basic_keeps_only_known_finish():
 
 
 def test_decor_sets_seam_and_ironing():
-    o = catalog.basic_overrides(catalog.clean_basic({"quality": "fine", "strength": "light", "finish": "decor"}),
-                                "textured")
+    o = catalog.basic_overrides(
+        catalog.clean_basic({"quality": "fine", "strength": "light", "finish": "decor"}), "textured"
+    )
     assert o["seam_position"] == "back"
     assert o["ironing_type"] == "topmost"
     assert o["wall_loops"] == "2" and o["sparse_infill_density"] == "10%"

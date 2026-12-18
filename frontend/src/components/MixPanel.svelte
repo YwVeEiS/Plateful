@@ -34,11 +34,11 @@
   }
   // mixed colour as a preview: mixed linearly (light adds up roughly linearly)
   function blend(m) {
-    const lin = (x) => ((x / 255) ** 2.2);
+    const lin = (x) => (x / 255) ** 2.2;
     const a = hex(colorOf(m.a)).map(lin);
     const b = hex(colorOf(m.b)).map(lin);
     const r = m.ratio / 100;
-    const c = a.map((x, k) => Math.round(((x * (1 - r) + b[k] * r) ** (1 / 2.2)) * 255));
+    const c = a.map((x, k) => Math.round((x * (1 - r) + b[k] * r) ** (1 / 2.2) * 255));
     return `rgb(${c.join(' ')})`;
   }
 </script>
@@ -55,21 +55,36 @@
         <label>
           <span class="dot" style:background={colorOf(m.a) || 'var(--fill)'}></span>
           <select onchange={(e) => set(i, { a: Number(e.currentTarget.value) })}>
-            {#each fils as f (f)}<option value={f} selected={m.a === f} disabled={f === m.b}>{t('print.color_n', { n: f })}</option>{/each}
+            {#each fils as f (f)}<option value={f} selected={m.a === f} disabled={f === m.b}>
+                {t('print.color_n', { n: f })}
+              </option>{/each}
           </select>
         </label>
         <span class="pct">{100 - m.ratio} : {m.ratio}</span>
         <label>
           <span class="dot" style:background={colorOf(m.b) || 'var(--fill)'}></span>
           <select onchange={(e) => set(i, { b: Number(e.currentTarget.value) })}>
-            {#each fils as f (f)}<option value={f} selected={m.b === f} disabled={f === m.a}>{t('print.color_n', { n: f })}</option>{/each}
+            {#each fils as f (f)}<option value={f} selected={m.b === f} disabled={f === m.a}>
+                {t('print.color_n', { n: f })}
+              </option>{/each}
           </select>
         </label>
       </div>
-      <input type="range" min="5" max="95" step="5" value={m.ratio} aria-label={t('mix.ratio')}
-             oninput={(e) => set(i, { ratio: Number(e.currentTarget.value) })} />
+      <input
+        type="range"
+        min="5"
+        max="95"
+        step="5"
+        value={m.ratio}
+        aria-label={t('mix.ratio')}
+        oninput={(e) => set(i, { ratio: Number(e.currentTarget.value) })}
+      />
       <label class="base">
-        <input type="checkbox" checked={base === `m${i + 1}`} onchange={(e) => (base = e.currentTarget.checked ? `m${i + 1}` : '')} />
+        <input
+          type="checkbox"
+          checked={base === `m${i + 1}`}
+          onchange={(e) => (base = e.currentTarget.checked ? `m${i + 1}` : '')}
+        />
         {t('mix.whole')}
       </label>
     </div>

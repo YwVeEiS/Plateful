@@ -1,6 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { hex, toolColors, usedTools, filamentLegend, pickMode, rememberMode, loadModes, saveModes, MODE_KEY } from './layerColors.js';
+import {
+  hex,
+  toolColors,
+  usedTools,
+  filamentLegend,
+  pickMode,
+  rememberMode,
+  loadModes,
+  saveModes,
+  MODE_KEY,
+} from './layerColors.js';
 
 test('Hex-Farben', () => {
   assert.equal(hex('#FF3B30'), '#FF3B30');
@@ -10,7 +20,11 @@ test('Hex-Farben', () => {
 });
 
 test('Farbe je Werkzeug: Spule vor G-Code', () => {
-  assert.deepEqual(toolColors([{ color: '#00FF00' }, { color: null }], ['#111111', '#222222', '#333333']), ['#00FF00', '#222222', '#333333']);
+  assert.deepEqual(toolColors([{ color: '#00FF00' }, { color: null }], ['#111111', '#222222', '#333333']), [
+    '#00FF00',
+    '#222222',
+    '#333333',
+  ]);
   assert.deepEqual(toolColors([], []), ['#c9ccd1']);
   assert.deepEqual(toolColors([{ color: 'x' }], []), ['#c9ccd1']);
 });
@@ -21,7 +35,10 @@ test('benutzte Werkzeuge', () => {
 });
 
 test('Legende nur für benutzte Filamente', () => {
-  const fil = [{ color: '#FF0000', type: 'PLA', slot: '2' }, { color: null, type: 'PETG', slot: 'A1' }];
+  const fil = [
+    { color: '#FF0000', type: 'PLA', slot: '2' },
+    { color: null, type: 'PETG', slot: 'A1' },
+  ];
   assert.deepEqual(filamentLegend(fil, ['#000000', '#0000FF'], [0, 1]), [
     { tool: 0, color: '#FF0000', type: 'PLA', slot: '2' },
     { tool: 1, color: '#0000FF', type: 'PETG', slot: 'A1' },
@@ -51,5 +68,12 @@ test('Speichern und Laden', () => {
   m.set(MODE_KEY, '{kaputt');
   assert.equal(loadModes(storage), null);
   assert.equal(loadModes(undefined), null);
-  saveModes({}, { setItem() { throw new Error('voll'); } });
+  saveModes(
+    {},
+    {
+      setItem() {
+        throw new Error('voll');
+      },
+    },
+  );
 });

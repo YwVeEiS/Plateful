@@ -13,7 +13,17 @@
   import { toast } from '../lib/ui.svelte.js';
   import { session } from '../lib/session.svelte.js';
   import { reportView } from '../lib/report.js';
-  import { store, modelLabel, queueOf, failedOf, duration, endClock, onColor, upsertPrinter, upsertJob } from '../lib/printers.svelte.js';
+  import {
+    store,
+    modelLabel,
+    queueOf,
+    failedOf,
+    duration,
+    endClock,
+    onColor,
+    upsertPrinter,
+    upsertJob,
+  } from '../lib/printers.svelte.js';
 
   let { printer, onsettings, detail = false } = $props();
 
@@ -49,7 +59,9 @@
     objectCount = 0;
     if (!key) return;
     get(`/printers/${printer.id}/objects`)
-      .then((r) => { if (countFor === key) objectCount = r.objects.length; })
+      .then((r) => {
+        if (countFor === key) objectCount = r.objects.length;
+      })
       .catch(() => {});
   });
   let jobCounts = $state({});
@@ -58,7 +70,9 @@
     for (const j of queue) {
       if (j.status === 'sending' || j.id in jobCounts) continue;
       jobCounts[j.id] = 0;
-      get(`/jobs/${j.id}/objects`).then((r) => (jobCounts[j.id] = r.objects.length)).catch(() => {});
+      get(`/jobs/${j.id}/objects`)
+        .then((r) => (jobCounts[j.id] = r.objects.length))
+        .catch(() => {});
     }
   });
   const skippedCount = $derived((s.skipped_objects ?? []).length);
@@ -70,8 +84,13 @@
     return j && ['done', 'cancelled', 'failed'].includes(j.status) && j.started_at ? j : null;
   });
   // after a cancel or failure the printer is idle again: offer it for a day
-  const showRepeat = $derived(!!lastJob && (status === 'finished' || (['idle', 'error'].includes(status)
-    && lastJob.status !== 'done' && Date.now() - Date.parse((lastJob.finished_at || '').replace(' ', 'T') + 'Z') < 864e5)));
+  const showRepeat = $derived(
+    !!lastJob &&
+      (status === 'finished' ||
+        (['idle', 'error'].includes(status) &&
+          lastJob.status !== 'done' &&
+          Date.now() - Date.parse((lastJob.finished_at || '').replace(' ', 'T') + 'Z') < 864e5)),
+  );
 
   function prettyName(n) {
     if (!n) return '';
@@ -90,7 +109,10 @@
     };
     if (s.error) return String(s.error).startsWith('bambu_') ? bambu(String(s.error).slice(6)) : String(s.error);
     const hms = /^([0-9A-F]{8})_([0-9A-F]{8})/.exec(s.message || '');
-    if (hms) return t('printers.reports_code', { code: `${hms[1].slice(0, 4)}-${hms[1].slice(4)}-${hms[2].slice(0, 4)}-${hms[2].slice(4)}` });
+    if (hms)
+      return t('printers.reports_code', {
+        code: `${hms[1].slice(0, 4)}-${hms[1].slice(4)}-${hms[2].slice(0, 4)}-${hms[2].slice(4)}`,
+      });
     return s.message || '';
   }
   // "What does this message mean?": the backend explains codes and known Klipper messages (B2)
@@ -98,14 +120,21 @@
   let reportFor = '';
   let whatOpen = $state(false);
   $effect(() => {
-    const key = (status === 'paused' || status === 'error') && (s.error || s.message)
-      ? `${status}|${s.error ?? ''}|${s.message ?? ''}|${i18n.lang}` : '';
+    const key =
+      (status === 'paused' || status === 'error') && (s.error || s.message)
+        ? `${status}|${s.error ?? ''}|${s.message ?? ''}|${i18n.lang}`
+        : '';
     if (key === reportFor) return;
     reportFor = key;
     reportItems = null;
-    if (!key) { whatOpen = false; return; }
+    if (!key) {
+      whatOpen = false;
+      return;
+    }
     get(`/printers/${printer.id}/explain?lang=${i18n.lang}`)
-      .then((r) => { if (reportFor === key) reportItems = r.items; })
+      .then((r) => {
+        if (reportFor === key) reportItems = r.items;
+      })
       .catch(() => {});
   });
   const ownText = (code) => {
@@ -113,7 +142,7 @@
     return t(key) === key ? null : t(key);
   };
   const report = $derived(reportItems ? reportView(t, reportItems, ownText) : null);
-  const pauseReport = $derived(status === 'paused' ? (report?.text || reportText()) : '');
+  const pauseReport = $derived(status === 'paused' ? report?.text || reportText() : '');
   // The printer refills by itself from another slot (U1, AMS backup): an info, nothing to do
   const refilling = $derived(s.stage === 'refilling');
   function refillText() {
@@ -125,9 +154,10 @@
   const refillsDone = $derived(active && !refilling ? (s.refills ?? []).filter((r) => r.from && r.to) : []);
 
   function stageText() {
-    if (status === 'error') return s.error ? (report?.text || reportText()) : t('printers.status.error');
+    if (status === 'error') return s.error ? report?.text || reportText() : t('printers.status.error');
     if (pauseReport) return pauseReport;
-    if (s.stage) return t(`printers.stage.${s.stage}`) === `printers.stage.${s.stage}` ? s.stage : t(`printers.stage.${s.stage}`);
+    if (s.stage)
+      return t(`printers.stage.${s.stage}`) === `printers.stage.${s.stage}` ? s.stage : t(`printers.stage.${s.stage}`);
     return '';
   }
 
@@ -204,7 +234,7 @@
 <article class="card" class:offline={status === 'offline'} class:detail>
   {#if !detail && cam && status !== 'offline'}
     <a class="cam-link" href={`#/printer/${printer.id}`} aria-label={printer.name}>
-      <Camera printerId={printer.id} cam={cam} every={active ? 5 : 15} />
+      <Camera printerId={printer.id} {cam} every={active ? 5 : 15} />
     </a>
   {/if}
   <header>
@@ -215,7 +245,14 @@
       </div>
     {:else}
       <a class="name" href={`#/printer/${printer.id}`}>
-        <h2><Name name={printer.name} lines={1} middle={false} /><Icon name="chevron-right" size={16} stroke={2.4} class="name-chev" /></h2>
+        <h2>
+          <Name name={printer.name} lines={1} middle={false} /><Icon
+            name="chevron-right"
+            size={16}
+            stroke={2.4}
+            class="name-chev"
+          />
+        </h2>
         <span class="model">{modelLabel(printer.model)}</span>
       </a>
     {/if}
@@ -243,10 +280,14 @@
           {#if whatOpen}
             <div class="what-body">
               {#if report.steps.length}
-                <ol>{#each report.steps as step}<li>{step}</li>{/each}</ol>
+                <ol>
+                  {#each report.steps as step}<li>{step}</li>{/each}
+                </ol>
               {/if}
               {#if report.wiki}
-                <a class="wiki" href={report.wiki} target="_blank" rel="noopener noreferrer"><Icon name="link" size={14} stroke={2.2} />{t('report.wiki')}</a>
+                <a class="wiki" href={report.wiki} target="_blank" rel="noopener noreferrer">
+                  <Icon name="link" size={14} stroke={2.2} />{t('report.wiki')}
+                </a>
               {/if}
               {#if report.code}<p class="report-code">{t('report.code', { code: report.code })}</p>{/if}
               {#if report.raw}<p class="report-code">{t('report.original', { raw: report.raw })}</p>{/if}
@@ -257,7 +298,9 @@
       {#if refilling}
         <p class="refill" role="status"><Icon name="info" size={16} stroke={2.2} /><span>{refillText()}</span></p>
       {:else}
-        {#each refillsDone as r}<p class="refill done"><Icon name="spool" size={15} stroke={2} /><span>{t('printers.refill.done', r)}</span></p>{/each}
+        {#each refillsDone as r}<p class="refill done">
+            <Icon name="spool" size={15} stroke={2} /><span>{t('printers.refill.done', r)}</span>
+          </p>{/each}
       {/if}
       {#if active && pct != null}
         <div class="bar" role="progressbar" aria-valuenow={pct} aria-valuemin="0" aria-valuemax="100">
@@ -267,7 +310,11 @@
           <span class="pct">{pct} %</span>
           {#if s.remaining}
             <span>{t('printers.remaining', { time: duration(s.remaining) })}</span>
-            {#if end}<span>· {end.days > 0 ? t('printers.done_at_tomorrow', { time: end.time }) : t('printers.done_at', { time: end.time })}</span>{/if}
+            {#if end}<span>
+                · {end.days > 0
+                  ? t('printers.done_at_tomorrow', { time: end.time })
+                  : t('printers.done_at', { time: end.time })}
+              </span>{/if}
           {/if}
           {#if s.layers}<span class="layer">{t('printers.layer', { layer: s.layer ?? 0, layers: s.layers })}</span>{/if}
         </div>
@@ -279,7 +326,7 @@
     <div class="temps">
       {#each s.temps?.nozzle ?? [] as n, i}
         {#if n.cur != null && (i === 0 || n.target || n.cur > 40)}
-          <span><small>{t('printers.nozzle')}{(s.temps.nozzle.length > 1) ? ` ${i + 1}` : ''}</small>{temp(n)}</span>
+          <span><small>{t('printers.nozzle')}{s.temps.nozzle.length > 1 ? ` ${i + 1}` : ''}</small>{temp(n)}</span>
         {/if}
       {/each}
       {#if s.temps?.bed}<span><small>{t('printers.bed')}</small>{temp(s.temps.bed)}</span>{/if}
@@ -289,13 +336,26 @@
     {#if tools.length}
       <div class="tools">
         {#each tools as tl (tl.index)}
-          <button type="button" class="tool" class:empty={tl.empty} class:unloaded={tl.loaded === false} title={toolTitle(tl)}
-                  aria-label={t('slots.title', { tool: tl.label === 'ext' ? t('printers.external') : tl.label })} onclick={() => (slotFor = tl)}>
-            <span class="swatch" style:background={tl.empty ? 'transparent' : tl.color || 'var(--fill)'} style:color={onColor(tl.color)}>
+          <button
+            type="button"
+            class="tool"
+            class:empty={tl.empty}
+            class:unloaded={tl.loaded === false}
+            title={toolTitle(tl)}
+            aria-label={t('slots.title', { tool: tl.label === 'ext' ? t('printers.external') : tl.label })}
+            onclick={() => (slotFor = tl)}
+          >
+            <span
+              class="swatch"
+              style:background={tl.empty ? 'transparent' : tl.color || 'var(--fill)'}
+              style:color={onColor(tl.color)}
+            >
               {tl.label === 'ext' ? 'E' : tl.label}
               <span class="edit" aria-hidden="true"><Icon name="pencil" size={10} stroke={2.6} /></span>
             </span>
-            <span class="tool-type" class:unknown={!tl.empty && !tl.type}>{tl.empty ? t('printers.empty_tool') : tl.type || '?'}</span>
+            <span class="tool-type" class:unknown={!tl.empty && !tl.type}>
+              {tl.empty ? t('printers.empty_tool') : tl.type || '?'}
+            </span>
           </button>
         {/each}
       </div>
@@ -307,26 +367,40 @@
       {#if refilling}
         <!-- the printer is busy refilling; pause/resume would only get in the way -->
       {:else if status === 'paused'}
-        <Button kind="secondary" size="sm" busy={busy === 'resume'} onclick={() => action('resume')}><Icon name="play" size={15} stroke={2} />{t('printers.resume')}</Button>
+        <Button kind="secondary" size="sm" busy={busy === 'resume'} onclick={() => action('resume')}>
+          <Icon name="play" size={15} stroke={2} />{t('printers.resume')}
+        </Button>
       {:else}
-        <Button kind="gray" size="sm" busy={busy === 'pause'} onclick={() => action('pause')}><Icon name="pause" size={15} stroke={2.2} />{t('printers.pause')}</Button>
+        <Button kind="gray" size="sm" busy={busy === 'pause'} onclick={() => action('pause')}>
+          <Icon name="pause" size={15} stroke={2.2} />{t('printers.pause')}
+        </Button>
       {/if}
       {#if objectCount >= 2}
-        <Button kind="gray" size="sm" onclick={() => (skipOpen = true)}><Icon name="cube" size={15} stroke={2} />{t('skip.button')}{skippedCount ? ` · ${t('skip.queued_n', { n: skippedCount })}` : ''}</Button>
+        <Button kind="gray" size="sm" onclick={() => (skipOpen = true)}>
+          <Icon name="cube" size={15} stroke={2} />{t('skip.button')}{skippedCount
+            ? ` · ${t('skip.queued_n', { n: skippedCount })}`
+            : ''}
+        </Button>
       {/if}
-      <Button kind="danger" size="sm" onclick={() => (confirmCancel = true)}><Icon name="stop" size={14} stroke={2.2} />{t('printers.cancel')}</Button>
+      <Button kind="danger" size="sm" onclick={() => (confirmCancel = true)}>
+        <Icon name="stop" size={14} stroke={2.2} />{t('printers.cancel')}
+      </Button>
     </div>
   {/if}
 
   {#if needsClear}
     <div class="clear">
       <p>{t('printers.plate_clear_hint')}</p>
-      <Button kind="primary" size="sm" busy={busy === 'clear'} onclick={clearPlate}><Icon name="check" size={16} stroke={2.4} />{t('printers.plate_clear')}</Button>
+      <Button kind="primary" size="sm" busy={busy === 'clear'} onclick={clearPlate}>
+        <Icon name="check" size={16} stroke={2.4} />{t('printers.plate_clear')}
+      </Button>
     </div>
   {/if}
   {#if showRepeat}
     <div class="actions">
-      <Button kind="secondary" size="sm" onclick={() => (repeatOpen = true)}><Icon name="refresh" size={15} stroke={2.2} />{t('repeat.button')}</Button>
+      <Button kind="secondary" size="sm" onclick={() => (repeatOpen = true)}>
+        <Icon name="refresh" size={15} stroke={2.2} />{t('repeat.button')}
+      </Button>
     </div>
   {/if}
 
@@ -340,16 +414,45 @@
             <span class="qsub" class:err={job.status === 'failed'}>
               {#if job.status === 'sending'}{t('printers.queue_sending')}
               {:else if job.status === 'uploaded'}{t('printers.queue_uploaded')}
-              {:else if job.status === 'failed'}{t('printers.queue_failed')}{job.error ? ` · ${errorText(job.error)}` : ''}
-              {:else}#{job.position}{/if}{#if job.options?.skip?.length} · {t('skip.queued_n', { n: job.options.skip.length })}{/if}
+              {:else if job.status === 'failed'}{t('printers.queue_failed')}{job.error
+                  ? ` · ${errorText(job.error)}`
+                  : ''}
+              {:else}#{job.position}{/if}{#if job.options?.skip?.length}
+                · {t('skip.queued_n', { n: job.options.skip.length })}{/if}
             </span>
           </div>
           {#if job.status !== 'sending'}
             {#if jobCounts[job.id] >= 2}
-              <Button kind="gray" size="sm" onclick={() => { skipJob = job; skipJobOpen = true; }} aria-label={t('skip.title')}><Icon name="cube" size={15} stroke={2} /></Button>
+              <Button
+                kind="gray"
+                size="sm"
+                onclick={() => {
+                  skipJob = job;
+                  skipJobOpen = true;
+                }}
+                aria-label={t('skip.title')}
+              >
+                <Icon name="cube" size={15} stroke={2} />
+              </Button>
             {/if}
-            <Button kind="secondary" size="sm" busy={busy === `job${job.id}`} disabled={active || status === 'offline'} onclick={() => startJob(job)}>{t('printers.start_next')}</Button>
-            <button type="button" class="x" aria-label={t('printers.remove')} disabled={busy === `rm${job.id}`} onclick={() => removeJob(job)}><Icon name="close" size={16} stroke={2.2} /></button>
+            <Button
+              kind="secondary"
+              size="sm"
+              busy={busy === `job${job.id}`}
+              disabled={active || status === 'offline'}
+              onclick={() => startJob(job)}
+            >
+              {t('printers.start_next')}
+            </Button>
+            <button
+              type="button"
+              class="x"
+              aria-label={t('printers.remove')}
+              disabled={busy === `rm${job.id}`}
+              onclick={() => removeJob(job)}
+            >
+              <Icon name="close" size={16} stroke={2.2} />
+            </button>
           {/if}
         </div>
       {/each}
@@ -365,7 +468,9 @@
 <Sheet bind:open={confirmCancel} title={t('printers.cancel')}>
   <p class="sheet-text">{t('printers.cancel_confirm')}</p>
   {#snippet actions()}
-    <Button kind="danger" size="lg" full busy={busy === 'cancel'} onclick={() => action('cancel')}>{t('printers.cancel_yes')}</Button>
+    <Button kind="danger" size="lg" full busy={busy === 'cancel'} onclick={() => action('cancel')}>
+      {t('printers.cancel_yes')}
+    </Button>
   {/snippet}
 </Sheet>
 

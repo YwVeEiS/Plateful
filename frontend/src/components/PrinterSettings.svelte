@@ -27,10 +27,10 @@
   let model = $state('');
   let picking = $state(false);
   let ntype = $state('');
-  let noz = $state(null);   // GET /printers/:id/nozzle
-  let power = $state('');   // own power while printing in W, '' = model default
-  let autoStart = $state(false);   // queue across printers: start the next fitting order once the plate is clear
-  let lanes = $state('');   // Klipper: filament lanes set by hand, '' = automatic (lib/lanes.js)
+  let noz = $state(null); // GET /printers/:id/nozzle
+  let power = $state(''); // own power while printing in W, '' = model default
+  let autoStart = $state(false); // queue across printers: start the next fitting order once the plate is clear
+  let lanes = $state(''); // Klipper: filament lanes set by hand, '' = automatic (lib/lanes.js)
   // not the U1: it reports its slots itself
   const canLanes = $derived(printer?.protocol === 'moonraker' && !String(model || '').startsWith('snapmaker_u1'));
 
@@ -41,11 +41,15 @@
     { value: 'hardened_steel', label: t('nozzle.hardened_steel') },
   ]);
   const mm = (d) => (d ? String(d).replace('.', t('nozzle.decimal')) : '');
-  const nozzleNote = $derived([
-    noz?.reported?.diameter ? t('nozzle.reported', { d: mm(noz.reported.diameter) }) : '',
-    !ntype ? autoText : '',
-    t('nozzle.type_hint'),
-  ].filter(Boolean).join(' '));
+  const nozzleNote = $derived(
+    [
+      noz?.reported?.diameter ? t('nozzle.reported', { d: mm(noz.reported.diameter) }) : '',
+      !ntype ? autoText : '',
+      t('nozzle.type_hint'),
+    ]
+      .filter(Boolean)
+      .join(' '),
+  );
   // what "Auto" means right now: reported by the printer, else from the profile
   const autoText = $derived.by(() => {
     if (!noz) return '';
@@ -70,8 +74,12 @@
       autoStart = !!printer.settings?.auto_start;
       lanes = printer.settings?.lanes ? String(printer.settings.lanes) : '';
       noz = null;
-      get(`/printers/${printer.id}/nozzle`).then((r) => (noz = r)).catch(() => {});
-      get(`/printers/${printer.id}/cameras`).then((r) => (cams = r.cameras)).catch(() => {});
+      get(`/printers/${printer.id}/nozzle`)
+        .then((r) => (noz = r))
+        .catch(() => {});
+      get(`/printers/${printer.id}/cameras`)
+        .then((r) => (cams = r.cameras))
+        .catch(() => {});
       open = true;
     }
   });
@@ -109,7 +117,9 @@
       }
       if (Object.keys(body).length) upsertPrinter(await api(`/printers/${printer.id}`, { method: 'PATCH', body }));
       if (body.model) await refreshCatalog();
-      const clean = cams.filter((c) => c.url.trim()).map((c) => ({ name: c.name.trim(), url: c.url.trim(), kind: c.kind }));
+      const clean = cams
+        .filter((c) => c.url.trim())
+        .map((c) => ({ name: c.name.trim(), url: c.url.trim(), kind: c.kind }));
       upsertPrinter(await put(`/printers/${printer.id}/cameras`, { cameras: clean }));
       toast(t('common.saved'));
       close();
@@ -137,7 +147,14 @@
 <Sheet bind:open title={printer?.name ?? ''} onclose={close}>
   {#if printer}
     {#if picking}
-      <ModelPicker value={model} protocol={printer.protocol} onpick={(id) => { model = id; picking = false; }} />
+      <ModelPicker
+        value={model}
+        protocol={printer.protocol}
+        onpick={(id) => {
+          model = id;
+          picking = false;
+        }}
+      />
       <Button kind="plain" full onclick={() => (picking = false)}>{t('common.back')}</Button>
     {:else if !confirmDelete}
       <form onsubmit={save}>
@@ -156,8 +173,13 @@
         <p class="lbl">{t('nozzle.type')}</p>
         <Segmented options={nozzleTypes} bind:value={ntype} />
         <p class="note">{nozzleNote}</p>
-        <Field label={t('printers.power_w')} hint={t('printers.power_hint', { w: printer.power_w_default ?? 120 })}
-               bind:value={power} inputmode="numeric" placeholder={String(printer.power_w_default ?? 120)} />
+        <Field
+          label={t('printers.power_w')}
+          hint={t('printers.power_hint', { w: printer.power_w_default ?? 120 })}
+          bind:value={power}
+          inputmode="numeric"
+          placeholder={String(printer.power_w_default ?? 120)}
+        />
         {#if canLanes && hasQidiBox(printer.state)}
           <p class="lbl">{t('qidi.lanes_box')}</p>
         {:else if canLanes}
@@ -171,9 +193,19 @@
         <Field label={t('printers.name')} bind:value={name} required />
         <Field label={t('printers.host')} bind:value={host} required />
         {#if printer.protocol === 'bambu'}
-          <Field label={t('printers.access_code')} hint={t('printers.access_code_keep')} bind:value={code} type="password" />
+          <Field
+            label={t('printers.access_code')}
+            hint={t('printers.access_code_keep')}
+            bind:value={code}
+            type="password"
+          />
         {:else if printer.protocol === 'prusalink'}
-          <Field label={t('add.prusa_password')} hint={t('printers.access_code_keep')} bind:value={code} type="password" />
+          <Field
+            label={t('add.prusa_password')}
+            hint={t('printers.access_code_keep')}
+            bind:value={code}
+            type="password"
+          />
         {:else if printer.protocol === 'anycubic'}
           <p class="lbl">{t('anycubic.experimental')}</p>
         {:else if hasQidiBox(printer.state) || isQidiModel(printer.model)}
@@ -184,17 +216,27 @@
           <div class="cam">
             <Field label={t('detail.cam_name')} bind:value={c.name} placeholder={t('detail.cam_n', { n: i + 2 })} />
             <Field label={t('detail.cam_url')} bind:value={c.url} placeholder="http://…/stream" />
-            <Segmented options={[{ value: 'mjpeg', label: 'MJPEG' }, { value: 'snapshot', label: t('detail.cam_snapshot') }]} bind:value={c.kind} />
+            <Segmented
+              options={[
+                { value: 'mjpeg', label: 'MJPEG' },
+                { value: 'snapshot', label: t('detail.cam_snapshot') },
+              ]}
+              bind:value={c.kind}
+            />
             <Button kind="plain" size="sm" onclick={() => cams.splice(i, 1)}>{t('common.delete')}</Button>
           </div>
         {/each}
         {#if cams.length < 6}
-          <Button kind="secondary" size="sm" onclick={() => cams.push({ name: '', url: '', kind: 'mjpeg' })}>{t('detail.add_cam')}</Button>
+          <Button kind="secondary" size="sm" onclick={() => cams.push({ name: '', url: '', kind: 'mjpeg' })}>
+            {t('detail.add_cam')}
+          </Button>
         {/if}
         <p class="note">{t('detail.cam_hint')}</p>
         {#if error}<p class="error">{error}</p>{/if}
         <Button type="submit" size="lg" full busy={saving}>{t('common.save')}</Button>
-        <div class="del"><Button kind="danger" full onclick={() => (confirmDelete = true)}>{t('printers.delete')}</Button></div>
+        <div class="del">
+          <Button kind="danger" full onclick={() => (confirmDelete = true)}>{t('printers.delete')}</Button>
+        </div>
       </form>
     {:else}
       <p class="text">{t('printers.delete_confirm', { name: printer.name })}</p>

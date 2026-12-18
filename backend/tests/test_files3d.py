@@ -1,4 +1,5 @@
 """Filamente je Platte in 3MF-Projekten (files3d.analyze)."""
+
 import json
 import zipfile
 
@@ -9,10 +10,12 @@ NS = 'xmlns="http://schemas.microsoft.com/3dformat/core/2015/02" xmlns:p="http:/
 
 def _project(tmp_path, objects, plates, painted=(), ranges=None):
     path = tmp_path / "p.3mf"
-    root = [f'<model {NS}><resources>']
+    root = [f"<model {NS}><resources>"]
     for oid in objects:
-        root.append(f'<object id="{oid}" type="model"><components>'
-                    f'<component p:path="/3D/Objects/o{oid}.model" objectid="1"/></components></object>')
+        root.append(
+            f'<object id="{oid}" type="model"><components>'
+            f'<component p:path="/3D/Objects/o{oid}.model" objectid="1"/></components></object>'
+        )
     root.append("</resources><build/></model>")
     cfg = ["<config>"]
     for oid, (ext, parts) in objects.items():
@@ -30,20 +33,30 @@ def _project(tmp_path, objects, plates, painted=(), ranges=None):
         z.writestr("3D/3dmodel.model", "".join(root))
         for oid in objects:
             tri = '<triangle v1="0" v2="1" v3="2"%s/>' % (' paint_color="4"' if oid in painted else "")
-            z.writestr(f"3D/Objects/o{oid}.model", f"<model {NS}><resources><object id=\"1\"><mesh><triangles>{tri}</triangles></mesh></object></resources></model>")
+            z.writestr(
+                f"3D/Objects/o{oid}.model",
+                f'<model {NS}><resources><object id="1"><mesh><triangles>{tri}</triangles></mesh></object></resources></model>',
+            )
         z.writestr("Metadata/model_settings.config", "".join(cfg))
-        z.writestr("Metadata/project_settings.config", json.dumps({"filament_colour": ["#FF0000", "#00FF00", "#0000FF", "#FFFFFF"]}))
+        z.writestr(
+            "Metadata/project_settings.config",
+            json.dumps({"filament_colour": ["#FF0000", "#00FF00", "#0000FF", "#FFFFFF"]}),
+        )
         if ranges:
             z.writestr("Metadata/layer_config_ranges.xml", ranges)
     return path
 
 
 def test_filaments_per_plate(tmp_path):
-    path = _project(tmp_path, {
-        "1": ("2", []),
-        "2": ("1", [("normal_part", "3"), ("negative_part", "4")]),
-        "3": ("1", [("modifier_part", "4")]),
-    }, [["1"], ["2"], ["3", "1"]])
+    path = _project(
+        tmp_path,
+        {
+            "1": ("2", []),
+            "2": ("1", [("normal_part", "3"), ("negative_part", "4")]),
+            "3": ("1", [("modifier_part", "4")]),
+        },
+        [["1"], ["2"], ["3", "1"]],
+    )
     a = files3d.analyze(path, "p.3mf")
     assert a["v"] == files3d.ANALYSIS_VERSION
     assert len(a["filaments"]) == 4

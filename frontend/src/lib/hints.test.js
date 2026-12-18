@@ -1,7 +1,16 @@
 // Notes after slicing per account: switched off, hidden ones, sticky ones always visible.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { hintPrefs, isExpert, visibleHints, hiddenCount, withHidden, withoutHidden, mergeLegacy, HIDDEN_MAX } from './hints.js';
+import {
+  hintPrefs,
+  isExpert,
+  visibleHints,
+  hiddenCount,
+  withHidden,
+  withoutHidden,
+  mergeLegacy,
+  HIDDEN_MAX,
+} from './hints.js';
 
 const items = [
   { id: 'nozzle', sticky: true },

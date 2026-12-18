@@ -12,7 +12,16 @@
   import { get, put } from '../../lib/api.js';
   import { t, errorText } from '../../lib/i18n.svelte.js';
   import { toast } from '../../lib/ui.svelte.js';
-  import { grouped, titleKey, textKey, actionKey, actionHref, resultValue, slotName, slotHref } from '../../lib/learn.js';
+  import {
+    grouped,
+    titleKey,
+    textKey,
+    actionKey,
+    actionHref,
+    resultValue,
+    slotName,
+    slotHref,
+  } from '../../lib/learn.js';
 
   let data = $state(null);
   let error = $state(null);
@@ -72,19 +81,27 @@
             <div class="body">
               <span class="name">{t(titleKey(s))}</span>
               {#if s.done && value}
-                <span class="result">{t('learn.result', { value, material: s.result.material, printer: s.result.printer })}</span>
+                <span class="result">
+                  {t('learn.result', { value, material: s.result.material, printer: s.result.printer })}
+                </span>
               {:else if !s.done}
                 <span class="text">{t(textKey(s))}</span>
               {/if}
               {#if !s.done}
                 <div class="actions">
                   {#if !s.skipped && href}
-                    <Button size="sm" kind={s.id === data.next ? 'primary' : 'secondary'} {href}>{t(actionKey(s))}</Button>
+                    <Button size="sm" kind={s.id === data.next ? 'primary' : 'secondary'} {href}>
+                      {t(actionKey(s))}
+                    </Button>
                   {/if}
                   {#if s.skipped}
-                    <Button size="sm" kind="plain" disabled={busy} onclick={() => change({ unskip: s.id })}>{t('learn.unskip')}</Button>
+                    <Button size="sm" kind="plain" disabled={busy} onclick={() => change({ unskip: s.id })}>
+                      {t('learn.unskip')}
+                    </Button>
                   {:else}
-                    <Button size="sm" kind="plain" disabled={busy} onclick={() => change({ skip: s.id })}>{t('learn.skip')}</Button>
+                    <Button size="sm" kind="plain" disabled={busy} onclick={() => change({ skip: s.id })}>
+                      {t('learn.skip')}
+                    </Button>
                   {/if}
                 </div>
               {/if}
@@ -99,13 +116,21 @@
         {#each data.slots as sl (`${sl.printer_id}-${sl.tool}`)}
           {@const where = t('learn.slot_where', { printer: sl.printer, slot: slotName(sl.label, ext) })}
           {#if sl.done.length}
-            <Row title={where} subtitle={`${sl.material} · ${t('learn.slot_done', { tests: kindNames(sl.done) })}`} href={slotHref(sl)}>
+            <Row
+              title={where}
+              subtitle={`${sl.material} · ${t('learn.slot_done', { tests: kindNames(sl.done) })}`}
+              href={slotHref(sl)}
+            >
               {#snippet trailing()}
                 <span class="dot" style:background={sl.color || 'var(--text-3)'}></span>
               {/snippet}
             </Row>
           {:else}
-            <Row title={t('learn.slot_open', { material: sl.material, slot: slotName(sl.label, ext) })} subtitle={sl.printer} href={slotHref(sl)}>
+            <Row
+              title={t('learn.slot_open', { material: sl.material, slot: slotName(sl.label, ext) })}
+              subtitle={sl.printer}
+              href={slotHref(sl)}
+            >
               {#snippet trailing()}
                 <span class="dot" style:background={sl.color || 'var(--text-3)'}></span>
               {/snippet}
@@ -118,7 +143,12 @@
     <List footer={t('learn.show_card_text')}>
       <Row title={t('learn.show_card')}>
         {#snippet trailing()}
-          <Switch checked={!data.hidden} disabled={busy} label={t('learn.show_card')} onchange={(v) => change({ hidden: !v })} />
+          <Switch
+            checked={!data.hidden}
+            disabled={busy}
+            label={t('learn.show_card')}
+            onchange={(v) => change({ hidden: !v })}
+          />
         {/snippet}
       </Row>
     </List>

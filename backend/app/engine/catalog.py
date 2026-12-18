@@ -3,6 +3,7 @@
 Basic settings (quality, supports, adhesion, strength, build plate) are translated into Orca values
 here. Advanced (M4) later sets single values directly.
 """
+
 from __future__ import annotations
 
 import re
@@ -14,7 +15,7 @@ from .profiles import Library, ProfileError, first_value
 PLATES = {
     "textured": "Textured PEI Plate",
     "smooth": "High Temp Plate",
-    "shimmer": "Textured PEI Plate",   # effect plate, temperatures like textured
+    "shimmer": "Textured PEI Plate",  # effect plate, temperatures like textured
     "supertack": "Supertack Plate",
     "cool": "Cool Plate",
     "engineering": "Engineering Plate",
@@ -73,16 +74,23 @@ MODELS: dict[str, dict] = {
 
 # Model code per Orca printer model (`model_id` in Orca's BBL machine models). Goes into the print file
 # (slice_info.config): without it a Bambu printer warns that the file was sliced for another printer.
-BAMBU_MODEL_IDS = {"Bambu Lab X1 Carbon": "BL-P001", "Bambu Lab X1": "BL-P002", "Bambu Lab X1E": "C13",
-                   "Bambu Lab P1P": "C11", "Bambu Lab P1S": "C12", "Bambu Lab A1 mini": "N1", "Bambu Lab A1": "N2S"}
+BAMBU_MODEL_IDS = {
+    "Bambu Lab X1 Carbon": "BL-P001",
+    "Bambu Lab X1": "BL-P002",
+    "Bambu Lab X1E": "C13",
+    "Bambu Lab P1P": "C11",
+    "Bambu Lab P1S": "C12",
+    "Bambu Lab A1 mini": "N1",
+    "Bambu Lab A1": "N2S",
+}
 
 # Bambu meldet Modellcodes per SSDP/MQTT
 BAMBU_MODEL_CODES = {
-    "C11": "bambu_p1s",   # P1P (often a P1P with the P1S upgrade)
-    "C12": "bambu_p1s",   # P1S
+    "C11": "bambu_p1s",  # P1P (often a P1P with the P1S upgrade)
+    "C12": "bambu_p1s",  # P1S
     "BL-P001": "bambu_x1c",
     "BL-P002": "bambu_x1c",  # X1
-    "C13": "bambu_x1c",   # X1E
+    "C13": "bambu_x1c",  # X1E
     "N1": "orca:Bambu Lab A1 mini 0.4 nozzle",
     "N2S": "orca:Bambu Lab A1 0.4 nozzle",
 }
@@ -142,6 +150,7 @@ def model(model_id: str) -> dict:
         return machines.user_model(model_id)
     if isinstance(model_id, str) and model_id.startswith(machines.ORCA):
         from .slicer import library  # slicer imports catalog
+
         return machines.orca_model(library(), model_id)
     raise KeyError(model_id)
 
@@ -170,11 +179,13 @@ def system_processes(lib: Library, m: dict) -> list[dict]:
         except ProfileError:
             continue
         out.append({"name": name, "layer_height": lh})
+
     def key(x):
         try:
             return (float(x["layer_height"]), x["name"].lower())
         except (TypeError, ValueError):
             return (99.0, x["name"].lower())
+
     return sorted(out, key=key)
 
 
@@ -191,6 +202,7 @@ def fits(flat: dict, m: dict) -> bool:
     """Is a flat process/filament profile meant for this model?"""
     cp = flat.get("compatible_printers") or []
     from .slicer import library  # slicer imports catalog
+
     if any(p in cp for p in library().printers_for(m["machine"])):
         return True
     if m.get("generic") and not cp:
@@ -217,19 +229,58 @@ def same_printer(model_id: str, creator: str | None) -> bool:
 # of a 3MF come from another printer, Plateful only takes these; speeds, accelerations,
 # temperatures, fans and retraction come from the own printer's profile.
 DESIGN_KEYS = (
-    "layer_height", "initial_layer_print_height", "wall_loops", "top_shell_layers", "bottom_shell_layers",
-    "top_shell_thickness", "bottom_shell_thickness", "sparse_infill_density", "sparse_infill_pattern",
-    "top_surface_pattern", "bottom_surface_pattern", "internal_solid_infill_pattern", "infill_direction",
-    "enable_support", "support_type", "support_style", "support_on_build_plate_only", "support_threshold_angle",
-    "support_critical_regions_only", "support_top_z_distance", "support_bottom_z_distance",
-    "support_interface_top_layers", "support_interface_bottom_layers", "support_object_xy_distance",
-    "support_interface_pattern", "support_base_pattern", "support_base_pattern_spacing", "enforce_support_layers",
-    "tree_support_branch_angle", "tree_support_branch_diameter", "tree_support_wall_count",
-    "brim_type", "brim_width", "brim_object_gap", "raft_layers", "skirt_loops", "skirt_distance",
-    "seam_position", "ironing_type", "wall_generator", "wall_sequence", "only_one_wall_top",
-    "fuzzy_skin", "fuzzy_skin_thickness", "fuzzy_skin_point_distance", "elefant_foot_compensation",
-    "xy_hole_compensation", "xy_contour_compensation", "spiral_mode", "detect_thin_wall",
-    "enable_prime_tower", "prime_tower_width",
+    "layer_height",
+    "initial_layer_print_height",
+    "wall_loops",
+    "top_shell_layers",
+    "bottom_shell_layers",
+    "top_shell_thickness",
+    "bottom_shell_thickness",
+    "sparse_infill_density",
+    "sparse_infill_pattern",
+    "top_surface_pattern",
+    "bottom_surface_pattern",
+    "internal_solid_infill_pattern",
+    "infill_direction",
+    "enable_support",
+    "support_type",
+    "support_style",
+    "support_on_build_plate_only",
+    "support_threshold_angle",
+    "support_critical_regions_only",
+    "support_top_z_distance",
+    "support_bottom_z_distance",
+    "support_interface_top_layers",
+    "support_interface_bottom_layers",
+    "support_object_xy_distance",
+    "support_interface_pattern",
+    "support_base_pattern",
+    "support_base_pattern_spacing",
+    "enforce_support_layers",
+    "tree_support_branch_angle",
+    "tree_support_branch_diameter",
+    "tree_support_wall_count",
+    "brim_type",
+    "brim_width",
+    "brim_object_gap",
+    "raft_layers",
+    "skirt_loops",
+    "skirt_distance",
+    "seam_position",
+    "ironing_type",
+    "wall_generator",
+    "wall_sequence",
+    "only_one_wall_top",
+    "fuzzy_skin",
+    "fuzzy_skin_thickness",
+    "fuzzy_skin_point_distance",
+    "elefant_foot_compensation",
+    "xy_hole_compensation",
+    "xy_contour_compensation",
+    "spiral_mode",
+    "detect_thin_wall",
+    "enable_prime_tower",
+    "prime_tower_width",
 )
 
 
@@ -269,31 +320,84 @@ def basic_overrides(basic: dict, plate: str) -> dict:
 # --- Advanced: the most common Orca values -----------------------------------------------
 # key = Orca key; scope process (process profile) or filament (every filament profile).
 # bed_temperature is a name of its own: it sets the bed temperature of the chosen build plate.
-_INFILL = ["grid", "gyroid", "cubic", "crosshatch", "honeycomb", "3dhoneycomb", "lightning", "triangles",
-           "adaptivecubic", "line", "rectilinear", "concentric"]
-_TOP = ["monotonicline", "monotonic", "rectilinear", "concentric", "alignedrectilinear", "hilbertcurve",
-        "archimedeanchords", "octagramspiral"]
+_INFILL = [
+    "grid",
+    "gyroid",
+    "cubic",
+    "crosshatch",
+    "honeycomb",
+    "3dhoneycomb",
+    "lightning",
+    "triangles",
+    "adaptivecubic",
+    "line",
+    "rectilinear",
+    "concentric",
+]
+_TOP = [
+    "monotonicline",
+    "monotonic",
+    "rectilinear",
+    "concentric",
+    "alignedrectilinear",
+    "hilbertcurve",
+    "archimedeanchords",
+    "octagramspiral",
+]
 ADVANCED: list[dict] = [
     # Quality
     {"key": "layer_height", "group": "quality", "type": "float", "min": 0.04, "max": 0.4, "step": 0.02, "unit": "mm"},
-    {"key": "initial_layer_print_height", "group": "quality", "type": "float", "min": 0.1, "max": 0.4, "step": 0.02,
-     "unit": "mm"},
+    {
+        "key": "initial_layer_print_height",
+        "group": "quality",
+        "type": "float",
+        "min": 0.1,
+        "max": 0.4,
+        "step": 0.02,
+        "unit": "mm",
+    },
     {"key": "seam_position", "group": "quality", "type": "enum", "options": ["aligned", "nearest", "back", "random"]},
     {"key": "ironing_type", "group": "quality", "type": "enum", "options": ["no ironing", "top", "topmost", "solid"]},
     {"key": "wall_generator", "group": "quality", "type": "enum", "options": ["classic", "arachne"]},
-    {"key": "fuzzy_skin", "group": "quality", "type": "enum", "options": ["none", "external", "all", "allwalls"],
-     "default": "none"},
-    {"key": "elefant_foot_compensation", "group": "quality", "type": "float", "min": 0, "max": 1, "step": 0.05,
-     "unit": "mm"},
+    {
+        "key": "fuzzy_skin",
+        "group": "quality",
+        "type": "enum",
+        "options": ["none", "external", "all", "allwalls"],
+        "default": "none",
+    },
+    {
+        "key": "elefant_foot_compensation",
+        "group": "quality",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "step": 0.05,
+        "unit": "mm",
+    },
     # holes bigger (+) or smaller (−) per side; the fit calibration (K2) gives a model its value on request
-    {"key": "xy_hole_compensation", "group": "quality", "type": "float", "min": -0.5, "max": 1, "step": 0.05,
-     "unit": "mm"},
+    {
+        "key": "xy_hole_compensation",
+        "group": "quality",
+        "type": "float",
+        "min": -0.5,
+        "max": 1,
+        "step": 0.05,
+        "unit": "mm",
+    },
     # Festigkeit
     {"key": "wall_loops", "group": "strength", "type": "int", "min": 1, "max": 20},
     {"key": "top_shell_layers", "group": "strength", "type": "int", "min": 0, "max": 30},
     {"key": "bottom_shell_layers", "group": "strength", "type": "int", "min": 0, "max": 30},
-    {"key": "sparse_infill_density", "group": "strength", "type": "percent", "min": 0, "max": 100, "step": 5,
-     "unit": "%"},
+    {
+        "key": "sparse_infill_density",
+        "group": "strength",
+        "type": "percent",
+        "min": 0,
+        "max": 100,
+        "step": 5,
+        "unit": "%",
+    },
     {"key": "sparse_infill_pattern", "group": "strength", "type": "enum", "options": _INFILL},
     {"key": "top_surface_pattern", "group": "strength", "type": "enum", "options": _TOP},
     {"key": "only_one_wall_top", "group": "strength", "type": "bool"},
@@ -301,33 +405,88 @@ ADVANCED: list[dict] = [
     # Geschwindigkeit
     {"key": "outer_wall_speed", "group": "speed", "type": "int", "min": 10, "max": 1000, "step": 10, "unit": "mm/s"},
     {"key": "inner_wall_speed", "group": "speed", "type": "int", "min": 10, "max": 1000, "step": 10, "unit": "mm/s"},
-    {"key": "sparse_infill_speed", "group": "speed", "type": "int", "min": 10, "max": 1000, "step": 10,
-     "unit": "mm/s"},
-    {"key": "top_surface_speed", "group": "speed", "type": "int", "min": 10, "max": 1000, "step": 10,
-     "unit": "mm/s"},
+    {"key": "sparse_infill_speed", "group": "speed", "type": "int", "min": 10, "max": 1000, "step": 10, "unit": "mm/s"},
+    {"key": "top_surface_speed", "group": "speed", "type": "int", "min": 10, "max": 1000, "step": 10, "unit": "mm/s"},
     {"key": "initial_layer_speed", "group": "speed", "type": "int", "min": 5, "max": 500, "step": 5, "unit": "mm/s"},
     # Supports and adhesion
-    {"key": "support_type", "group": "support", "type": "enum",
-     "options": ["tree(auto)", "normal(auto)", "tree(manual)", "normal(manual)"]},
-    {"key": "support_threshold_angle", "group": "support", "type": "int", "min": 0, "max": 90, "step": 5,
-     "unit": "°"},
-    {"key": "support_top_z_distance", "group": "support", "type": "float", "min": 0, "max": 1, "step": 0.02,
-     "unit": "mm"},
+    {
+        "key": "support_type",
+        "group": "support",
+        "type": "enum",
+        "options": ["tree(auto)", "normal(auto)", "tree(manual)", "normal(manual)"],
+    },
+    {"key": "support_threshold_angle", "group": "support", "type": "int", "min": 0, "max": 90, "step": 5, "unit": "°"},
+    {
+        "key": "support_top_z_distance",
+        "group": "support",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "step": 0.02,
+        "unit": "mm",
+    },
     {"key": "brim_width", "group": "support", "type": "float", "min": 0, "max": 20, "step": 1, "unit": "mm"},
     {"key": "skirt_loops", "group": "support", "type": "int", "min": 0, "max": 10},
     # Filament
-    {"key": "nozzle_temperature", "group": "filament", "type": "int", "min": 150, "max": 320, "step": 5,
-     "unit": "°C", "scope": "filament"},
-    {"key": "nozzle_temperature_initial_layer", "group": "filament", "type": "int", "min": 150, "max": 320,
-     "step": 5, "unit": "°C", "scope": "filament"},
-    {"key": "bed_temperature", "group": "filament", "type": "int", "min": 0, "max": 120, "step": 5, "unit": "°C",
-     "scope": "filament"},
-    {"key": "fan_max_speed", "group": "filament", "type": "int", "min": 0, "max": 100, "step": 5, "unit": "%",
-     "scope": "filament"},
-    {"key": "filament_flow_ratio", "group": "filament", "type": "float", "min": 0.5, "max": 1.5, "step": 0.01,
-     "scope": "filament"},
-    {"key": "filament_retraction_length", "group": "filament", "type": "float", "min": 0, "max": 10, "step": 0.1,
-     "unit": "mm", "scope": "filament"},
+    {
+        "key": "nozzle_temperature",
+        "group": "filament",
+        "type": "int",
+        "min": 150,
+        "max": 320,
+        "step": 5,
+        "unit": "°C",
+        "scope": "filament",
+    },
+    {
+        "key": "nozzle_temperature_initial_layer",
+        "group": "filament",
+        "type": "int",
+        "min": 150,
+        "max": 320,
+        "step": 5,
+        "unit": "°C",
+        "scope": "filament",
+    },
+    {
+        "key": "bed_temperature",
+        "group": "filament",
+        "type": "int",
+        "min": 0,
+        "max": 120,
+        "step": 5,
+        "unit": "°C",
+        "scope": "filament",
+    },
+    {
+        "key": "fan_max_speed",
+        "group": "filament",
+        "type": "int",
+        "min": 0,
+        "max": 100,
+        "step": 5,
+        "unit": "%",
+        "scope": "filament",
+    },
+    {
+        "key": "filament_flow_ratio",
+        "group": "filament",
+        "type": "float",
+        "min": 0.5,
+        "max": 1.5,
+        "step": 0.01,
+        "scope": "filament",
+    },
+    {
+        "key": "filament_retraction_length",
+        "group": "filament",
+        "type": "float",
+        "min": 0,
+        "max": 10,
+        "step": 0.1,
+        "unit": "mm",
+        "scope": "filament",
+    },
     # Sonstiges
     {"key": "enable_prime_tower", "group": "other", "type": "bool"},
     {"key": "enable_arc_fitting", "group": "other", "type": "bool"},
@@ -389,8 +548,9 @@ def _set(d: dict, key: str, value: str) -> None:
     d[key] = [value] * len(old) if isinstance(old, list) and old else value
 
 
-def apply_advanced(advanced: dict, plate_type: str, process: dict | None = None,
-                   filaments: list[dict] | None = None) -> None:
+def apply_advanced(
+    advanced: dict, plate_type: str, process: dict | None = None, filaments: list[dict] | None = None
+) -> None:
     """Write advanced values into process or filament profiles (or a 3MF's project values)."""
     bed_keys = PLATE_TEMP_KEYS.get(PLATES.get(plate_type, PLATES["textured"]), ())
     for k, v in advanced.items():
@@ -460,8 +620,14 @@ def _filaments_named(lib: Library, names: list[str]) -> list[dict]:
                 d = lib.flat("filament", name)
             except Exception:  # noqa: BLE001
                 continue
-            out.append({"name": name, "type": _norm_type(first_value(d.get("filament_type"))),
-                        "vendor": str(first_value(d.get("filament_vendor")) or ""), "id": str(d.get("filament_id") or "")})
+            out.append(
+                {
+                    "name": name,
+                    "type": _norm_type(first_value(d.get("filament_type"))),
+                    "vendor": str(first_value(d.get("filament_vendor")) or ""),
+                    "id": str(d.get("filament_id") or ""),
+                }
+            )
         _filament_cache[key] = out
     return _filament_cache[key]
 
@@ -470,19 +636,24 @@ def _filaments_for(lib: Library, machine: str, machine_flat: dict | None = None)
     key = (id(lib), machine)
     if key not in _filament_cache:
         out = []
-        names = (machines.compatible(lib, "filament", machine, machine_flat) if machine_flat is not None
-                 else lib.compatible("filament", machine))
+        names = (
+            machines.compatible(lib, "filament", machine, machine_flat)
+            if machine_flat is not None
+            else lib.compatible("filament", machine)
+        )
         for name in names:
             try:
                 d = lib.flat("filament", name)
             except Exception:  # noqa: BLE001 – skip broken profiles
                 continue
-            out.append({
-                "name": name,
-                "type": _norm_type(first_value(d.get("filament_type"))),
-                "vendor": str(first_value(d.get("filament_vendor")) or ""),
-                "id": str(d.get("filament_id") or ""),
-            })
+            out.append(
+                {
+                    "name": name,
+                    "type": _norm_type(first_value(d.get("filament_type"))),
+                    "vendor": str(first_value(d.get("filament_vendor")) or ""),
+                    "id": str(d.get("filament_id") or ""),
+                }
+            )
         _filament_cache[key] = out
     return _filament_cache[key]
 
@@ -499,8 +670,14 @@ def _words(s: str) -> set[str]:
     return {w for w in re.split(r"[^a-z0-9+]+", s.lower()) if w}
 
 
-def pick_filament(lib: Library, model_id: str, material: str | None, sub_type: str | None = None,
-                  vendor: str | None = None, bambu_id: str | None = None) -> str:
+def pick_filament(
+    lib: Library,
+    model_id: str,
+    material: str | None,
+    sub_type: str | None = None,
+    vendor: str | None = None,
+    bambu_id: str | None = None,
+) -> str:
     """Matching filament profile for a loaded material (type like "PLA", subtype like "Silk")."""
     m = model(model_id)
     candidates = _filaments_for(lib, m["machine"], m.get("machine_flat") if m.get("generic") else None)
@@ -523,15 +700,47 @@ def pick_filament(lib: Library, model_id: str, material: str | None, sub_type: s
         s = 0
         if sub and sub <= words:
             s += 4
-        elif not sub and not (words - {"generic", "bambu", "snapmaker", "lab", "basic", material.lower(), "bbl", "x1c",
-                                        "p1s", "u1", "0", "4", "nozzle"}):
+        elif not sub and not (
+            words
+            - {
+                "generic",
+                "bambu",
+                "snapmaker",
+                "lab",
+                "basic",
+                material.lower(),
+                "bbl",
+                "x1c",
+                "p1s",
+                "u1",
+                "0",
+                "4",
+                "nozzle",
+            }
+        ):
             s += 2  # plain profile when no subtype is asked for
         if vend and (vend in c["vendor"].lower() or vend.split()[0] in words):
             s += 3
         if "generic" in words:
             s += 1
-        if words & {"support", "esd", "translucent", "glow", "metal", "marble", "sparkle", "galaxy", "wood", "aero",
-                     "gradient", "starlight"} - sub:
+        if (
+            words
+            & {
+                "support",
+                "esd",
+                "translucent",
+                "glow",
+                "metal",
+                "marble",
+                "sparkle",
+                "galaxy",
+                "wood",
+                "aero",
+                "gradient",
+                "starlight",
+            }
+            - sub
+        ):
             s -= 5  # special filaments only when asked for
         if "basic" in words and not sub:
             s += 1

@@ -16,7 +16,10 @@
   let pushOn = $state(false);
   let busy = $state(false);
 
-  if (support === 'ok') pushStatus().then((s) => (pushOn = s.subscribed)).catch(() => {});
+  if (support === 'ok')
+    pushStatus()
+      .then((s) => (pushOn = s.subscribed))
+      .catch(() => {});
 
   async function turnOn() {
     busy = true;
@@ -35,7 +38,14 @@
 <h2 class="ob-title">{t('onboarding.done_title')}</h2>
 <p class="ob-text">{t('onboarding.done_text')}</p>
 
-<List header={t('onboarding.push_title')} footer={support === 'android' ? t('onboarding.push_android') : support === 'ok' && push ? t('onboarding.push_text') : t('onboarding.push_unsupported')}>
+<List
+  header={t('onboarding.push_title')}
+  footer={support === 'android'
+    ? t('onboarding.push_android')
+    : support === 'ok' && push
+      ? t('onboarding.push_text')
+      : t('onboarding.push_unsupported')}
+>
   {#if support === 'ok' && push}
     {#if pushOn}
       <Row icon="bell" tint="#ff3b30" title={t('onboarding.push_enabled')} />

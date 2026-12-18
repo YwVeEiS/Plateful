@@ -46,7 +46,8 @@ export default {
     value_invalid: 'Dieser Wert liegt außerhalb des erlaubten Bereichs.',
     not_owner: 'Dieses Profil gehört jemand anderem.',
     device_timeout: 'Das Gerät hat nicht rechtzeitig gesliced.',
-    device_unreachable: 'Die App slict gerade nicht auf diesem Gerät. Starte Plateful neu oder stell unter „Mehr“ auf „Auf dem Server“.',
+    device_unreachable:
+      'Die App slict gerade nicht auf diesem Gerät. Starte Plateful neu oder stell unter „Mehr“ auf „Auf dem Server“.',
     device_off: 'Slicen auf diesem Gerät ist aus.',
     device_failed: 'Das Slicen auf diesem Gerät ist fehlgeschlagen.',
     device_key_invalid: 'Die App hat den Auftrag abgelehnt. Starte Plateful neu.',
@@ -84,7 +85,8 @@ export default {
     pack_entry: 'Diese Datei ist nicht im Paket.',
     pack_gone: 'Das Paket ist abgelaufen. Öffne den Link bitte nochmal.',
     makerworld_login: 'Für MakerWorld braucht Plateful dein Bambu-Konto. Verbinde es unter Mehr → Konten.',
-    makerworld_token_rejected: 'Bambu hat den Token nicht angenommen. Kopiere nur den Wert von „token“, ohne Anführungszeichen.',
+    makerworld_token_rejected:
+      'Bambu hat den Token nicht angenommen. Kopiere nur den Wert von „token“, ohne Anführungszeichen.',
     makerworld_token: 'Der MakerWorld-Token passt nicht (mehr). Hinterlege unter Mehr → Konten einen neuen.',
     file_not_found: 'Diese Datei gibt es nicht mehr.',
     file_in_use: 'Mit diesem Modell läuft gerade ein Auftrag. Lösche es, wenn er fertig ist.',
@@ -116,7 +118,8 @@ export default {
     too_big: 'Das Modell passt nicht auf die Druckplatte.',
     nothing_to_slice: 'Im Modell ist nichts zum Drucken.',
     slice_failed: 'Das Vorbereiten hat nicht geklappt.',
-    tower_conflict: 'Der Reinigungsturm steht einem Teil im Weg. Teile auf der Platte verschieben oder ohne die Einstellungen der Datei drucken.',
+    tower_conflict:
+      'Der Reinigungsturm steht einem Teil im Weg. Teile auf der Platte verschieben oder ohne die Einstellungen der Datei drucken.',
     slice_timeout: 'Das Vorbereiten hat zu lange gedauert.',
     engine_missing: 'Der Slicer fehlt auf dem Server.',
     slice_not_found: 'Diese Vorbereitung gibt es nicht mehr.',
@@ -221,7 +224,8 @@ export default {
     reported: 'Der Drucker meldet eine {d}-mm-Düse.',
     auto_reported: 'Auto nimmt, was der Drucker meldet ({type}).',
     auto_profile: 'Auto nimmt das Druckerprofil ({type}).',
-    type_hint: 'Filament mit Kohle- oder Glasfaser braucht eine gehärtete Düse. High-Flow-Düsen lassen sich noch nicht einstellen.',
+    type_hint:
+      'Filament mit Kohle- oder Glasfaser braucht eine gehärtete Düse. High-Flow-Düsen lassen sich noch nicht einstellen.',
     mismatch: 'Der Drucker meldet eine {reported}-mm-Düse, das Profil ist für {profile} mm.',
     switch: 'Auf {model} umstellen',
   },
@@ -263,7 +267,8 @@ export default {
     bambu: {
       '0500803C': 'Die Düse am Drucker passt nicht zur Druckdatei. Am Drucker bestätigen oder neu slicen.',
       '05008036': 'Die Druckdatei ist für ein anderes Druckermodell. Am Drucker bestätigen oder neu slicen.',
-      '03008009': 'Das Druckbett heizt nicht richtig. Drucker aus- und wieder einschalten, sonst das Heizbettkabel prüfen.',
+      '03008009':
+        'Das Druckbett heizt nicht richtig. Drucker aus- und wieder einschalten, sonst das Heizbettkabel prüfen.',
     },
     offline_title: 'Nicht erreichbar ({n})',
     model_hint: 'Ändern, wenn du eine andere Düsengröße einsetzt.',
@@ -405,12 +410,14 @@ export default {
     this_device: 'Auf diesem Gerät',
     hint: 'Plateful meldet sich, wenn ein Druck fertig ist oder ein Problem hat, auch wenn die App zu ist.',
     android_on: 'über die App',
-    android_hint: 'Die App holt die Meldungen selbst vom Server: Druck fertig, Fehler, angehalten. Während ein Drucker läuft, prüft sie alle 10 Sekunden und zeigt den Fortschritt an, auch wenn sie geschlossen ist; sonst etwa alle 15 Minuten.',
+    android_hint:
+      'Die App holt die Meldungen selbst vom Server: Druck fertig, Fehler, angehalten. Während ein Drucker läuft, prüft sie alle 10 Sekunden und zeigt den Fortschritt an, auch wenn sie geschlossen ist; sonst etwa alle 15 Minuten.',
     android_settings: 'Benachrichtigungen in Android einstellen',
     not_here: 'nicht möglich',
     unsupported: 'Dieser Browser bzw. diese App kann keine Push-Mitteilungen. Nimm Safari, Chrome oder Firefox.',
     insecure: 'Push geht nur über HTTPS. Öffne Plateful über https.',
-    ios_home: 'Auf dem iPhone: In Safari „Teilen → Zum Home-Bildschirm“, dann Plateful von dort öffnen und hier einschalten.',
+    ios_home:
+      'Auf dem iPhone: In Safari „Teilen → Zum Home-Bildschirm“, dann Plateful von dort öffnen und hier einschalten.',
     denied: 'Mitteilungen sind für diese Seite blockiert. Erlaube sie in den Browser- bzw. Systemeinstellungen.',
     kinds: 'Melden bei',
     kind_finished: 'Druck fertig',
@@ -421,7 +428,8 @@ export default {
   },
   tokens: {
     title: 'Zugangsschlüssel',
-    intro: 'Damit greifen andere Programme mit deinem Konto auf Plateful zu, z. B. eine Hausautomation oder ein KI-Assistent (MCP).',
+    intro:
+      'Damit greifen andere Programme mit deinem Konto auf Plateful zu, z. B. eine Hausautomation oder ein KI-Assistent (MCP).',
     name: 'Wofür?',
     name_hint: 'z. B. „Hausautomation“',
     create: 'Schlüssel erstellen',
@@ -433,11 +441,13 @@ export default {
   },
   add: {
     prusa_password: 'PrusaLink-Passwort',
-    prusa_password_hint: 'Am Drucker unter Einstellungen → Netzwerk → PrusaLink (Benutzer „maker“). Ältere PrusaLink-Versionen zeigen einen API-Schlüssel, dann den eintragen.',
+    prusa_password_hint:
+      'Am Drucker unter Einstellungen → Netzwerk → PrusaLink (Benutzer „maker“). Ältere PrusaLink-Versionen zeigen einen API-Schlüssel, dann den eintragen.',
     model_hint: 'Das Druckerprofil, mit dem Plateful slicet, samt Düsengröße.',
     model_search: 'Drucker suchen',
     model_search_ph: 'z. B. Voron 2.4 350, Ender-3, A1 mini, 0.6',
-    model_search_hint: 'Marke oder Modell eintippen. Jeder Drucker, den der Slicer kennt, steht zur Wahl, je Düsengröße ein Eintrag.',
+    model_search_hint:
+      'Marke oder Modell eintippen. Jeder Drucker, den der Slicer kennt, steht zur Wahl, je Düsengröße ein Eintrag.',
     model_none: 'Kein Drucker gefunden.',
     model_more: '{n} weitere, Suche genauer fassen',
     nozzle: '{n}-mm-Düse',
@@ -608,16 +618,35 @@ export default {
       wall_generator: { classic: 'Klassisch', arachne: 'Arachne' },
       fuzzy_skin: { none: 'Aus', external: 'Außen', all: 'Außen und Löcher', allwalls: 'Alle Wände' },
       sparse_infill_pattern: {
-        grid: 'Gitter', gyroid: 'Gyroid', cubic: 'Kubisch', crosshatch: 'Kreuzschraffur', honeycomb: 'Waben',
-        '3dhoneycomb': '3D-Waben', lightning: 'Blitz', triangles: 'Dreiecke', adaptivecubic: 'Kubisch adaptiv',
-        line: 'Linien', rectilinear: 'Zickzack', concentric: 'Konzentrisch',
+        grid: 'Gitter',
+        gyroid: 'Gyroid',
+        cubic: 'Kubisch',
+        crosshatch: 'Kreuzschraffur',
+        honeycomb: 'Waben',
+        '3dhoneycomb': '3D-Waben',
+        lightning: 'Blitz',
+        triangles: 'Dreiecke',
+        adaptivecubic: 'Kubisch adaptiv',
+        line: 'Linien',
+        rectilinear: 'Zickzack',
+        concentric: 'Konzentrisch',
       },
       top_surface_pattern: {
-        monotonicline: 'Monoton (Linien)', monotonic: 'Monoton', rectilinear: 'Zickzack', concentric: 'Konzentrisch',
-        alignedrectilinear: 'Zickzack ausgerichtet', hilbertcurve: 'Hilbert-Kurve', archimedeanchords: 'Archimedisch',
+        monotonicline: 'Monoton (Linien)',
+        monotonic: 'Monoton',
+        rectilinear: 'Zickzack',
+        concentric: 'Konzentrisch',
+        alignedrectilinear: 'Zickzack ausgerichtet',
+        hilbertcurve: 'Hilbert-Kurve',
+        archimedeanchords: 'Archimedisch',
         octagramspiral: 'Spirale',
       },
-      support_type: { 'tree(auto)': 'Baum', 'normal(auto)': 'Normal', 'tree(manual)': 'Baum (nur gemalt)', 'normal(manual)': 'Normal (nur gemalt)' },
+      support_type: {
+        'tree(auto)': 'Baum',
+        'normal(auto)': 'Normal',
+        'tree(manual)': 'Baum (nur gemalt)',
+        'normal(manual)': 'Normal (nur gemalt)',
+      },
       print_sequence: { 'by layer': 'Schicht für Schicht', 'by object': 'Objekt für Objekt' },
     },
   },
@@ -666,7 +695,8 @@ export default {
     other_file: 'Andere Datei',
     creator_title: 'Einstellungen aus der Datei?',
     creator_text: 'Die Datei bringt Einstellungen mit ({name}).',
-    creator_foreign: 'Die Datei ist für {printer} eingestellt. „Aus der Datei“ übernimmt für diesen Drucker nur Schichthöhe, Wände, Füllung, Stützen und Brim; Tempo und Temperaturen kommen vom eigenen Profil.',
+    creator_foreign:
+      'Die Datei ist für {printer} eingestellt. „Aus der Datei“ übernimmt für diesen Drucker nur Schichthöhe, Wände, Füllung, Stützen und Brim; Tempo und Temperaturen kommen vom eigenen Profil.',
     creator_yes: 'Aus der Datei',
     creator_no: 'Meine Einstellungen',
     plate: 'Platte im Projekt',
@@ -707,7 +737,8 @@ export default {
     sliced_device: 'Auf diesem Gerät gesliced',
     slice: 'Slicen',
     slice_again: 'Neu slicen',
-    nozzle_too_soft: 'Ein Filament mit Fasern schleift diese Düse ab. Setze eine gehärtete Düse ein oder stelle den Düsentyp in den Druckereinstellungen um.',
+    nozzle_too_soft:
+      'Ein Filament mit Fasern schleift diese Düse ab. Setze eine gehärtete Düse ein oder stelle den Düsentyp in den Druckereinstellungen um.',
     slice_stale: 'Einstellungen geändert. Zum Drucken neu slicen.',
     slicing: 'Wird vorbereitet …',
     slice_queued: 'Wartet auf den Slicer …',
@@ -736,7 +767,8 @@ export default {
     spool_short: 'Laut Spoolman fehlen ca. {missing} in Slot {slot}.',
     spool_short_any: 'Laut Spoolman fehlen ca. {missing} auf einer Spule.',
     short_title: 'Filament knapp',
-    short_text: 'Der Druck lässt sich trotzdem starten. Ist eine Spule leer, pausiert der Drucker, und du kannst nachlegen.',
+    short_text:
+      'Der Druck lässt sich trotzdem starten. Ist eine Spule leer, pausiert der Drucker, und du kannst nachlegen.',
     short_go: 'Trotzdem drucken',
     short_queue: 'Trotzdem einreihen',
   },
@@ -769,7 +801,8 @@ export default {
     loading: 'Lädt …',
     open_site: 'Auf {site} öffnen',
     connect_makerworld: 'MakerWorld-Konto verbinden',
-    makerworld_login: 'MakerWorld gibt Dateien nur mit Anmeldung heraus. Lade die 3MF im Browser herunter und lege sie hier ab, oder verbinde dein Bambu-Konto, dann lädt Plateful sie selbst.',
+    makerworld_login:
+      'MakerWorld gibt Dateien nur mit Anmeldung heraus. Lade die 3MF im Browser herunter und lege sie hier ab, oder verbinde dein Bambu-Konto, dann lädt Plateful sie selbst.',
     thingiverse_blocked: 'Thingiverse lässt Dateien nur im Browser laden. So kommt das Modell trotzdem zu Plateful:',
   },
   accounts: {
@@ -783,10 +816,13 @@ export default {
     mw_token: 'Token deines Bambu-Kontos',
     mw_replace: 'Neuen Token hinterlegen',
     mw_login: 'Bei MakerWorld anmelden',
-    mw_login_google: '„Mit Google anmelden“ geht in der App nicht (Google sperrt Anmeldungen in eingebetteten Fenstern). Nimm E-Mail und Passwort, den Code per E-Mail oder Apple.',
+    mw_login_google:
+      '„Mit Google anmelden“ geht in der App nicht (Google sperrt Anmeldungen in eingebetteten Fenstern). Nimm E-Mail und Passwort, den Code per E-Mail oder Apple.',
     mw_login_done: 'MakerWorld verbunden',
-    mw_how: 'Auf makerworld.com anmelden, Entwicklertools öffnen (Mac: ⌥⌘I), unter Web-Speicher bzw. Application → Cookies → makerworld.com den Wert von „token“ kopieren.',
-    mw_footer: 'Der Token gibt Zugriff auf dein ganzes Bambu-Konto. Plateful prüft ihn einmal bei Bambu, speichert ihn nur auf deinem Server (auch in den Sicherungen) und zeigt ihn nie wieder an. Er läuft nach einigen Monaten ab, dann einfach einen neuen hinterlegen.',
+    mw_how:
+      'Auf makerworld.com anmelden, Entwicklertools öffnen (Mac: ⌥⌘I), unter Web-Speicher bzw. Application → Cookies → makerworld.com den Wert von „token“ kopieren.',
+    mw_footer:
+      'Der Token gibt Zugriff auf dein ganzes Bambu-Konto. Plateful prüft ihn einmal bei Bambu, speichert ihn nur auf deinem Server (auch in den Sicherungen) und zeigt ihn nie wieder an. Er läuft nach einigen Monaten ab, dann einfach einen neuen hinterlegen.',
     check_save: 'Prüfen und sichern',
     disconnect: 'Verbindung trennen',
   },
@@ -818,17 +854,20 @@ export default {
   },
   profiles: {
     title: 'Profile',
-    intro: 'Eigene Filament-, Prozess- und Druckerprofile. Sie bauen auf einem Systemprofil auf und speichern nur, was du änderst. Alle Konten können sie beim Drucken wählen.',
+    intro:
+      'Eigene Filament-, Prozess- und Druckerprofile. Sie bauen auf einem Systemprofil auf und speichern nur, was du änderst. Alle Konten können sie beim Drucken wählen.',
     filament: 'Filament',
     process: 'Prozess',
     machine: 'Drucker',
     machines: 'Druckerprofile',
-    machine_hint: 'Importierte Druckerprofile stehen als Modell zur Wahl, wenn du einen Drucker hinzufügst oder sein Modell änderst. Verbindungsdaten und API-Schlüssel aus der Datei übernimmt Plateful nicht.',
+    machine_hint:
+      'Importierte Druckerprofile stehen als Modell zur Wahl, wenn du einen Drucker hinzufügst oder sein Modell änderst. Verbindungsdaten und API-Schlüssel aus der Datei übernimmt Plateful nicht.',
     filaments: 'Filamentprofile',
     processes: 'Prozessprofile',
     empty: 'Noch keine eigenen Profile.',
     import: 'Datei importieren',
-    import_hint: 'JSON aus Orca oder Bambu Studio, auch Pakete (.orca_filament, .bbsflmt, .zip). Druckerprofile werden zu Modellen, die du einem Drucker geben kannst.',
+    import_hint:
+      'JSON aus Orca oder Bambu Studio, auch Pakete (.orca_filament, .bbsflmt, .zip). Druckerprofile werden zu Modellen, die du einem Drucker geben kannst.',
     importing: 'Wird importiert …',
     import_title: 'Import',
     imported: '{n} neu',
@@ -850,7 +889,8 @@ export default {
     readonly: 'Nur ansehen: Das Profil gehört {name}.',
     preview_for: 'Werte für',
     base_used: 'Grundlage: {name}',
-    fallback: '„{name}“ gibt es für diesen Drucker nicht. Plateful nimmt das passende Profil des Druckers und legt deine Werte darüber.',
+    fallback:
+      '„{name}“ gibt es für diesen Drucker nicht. Plateful nimmt das passende Profil des Druckers und legt deine Werte darüber.',
     other: '{n} weitere Werte aus der Datei',
     other_hint: 'Werte, die Plateful hier nicht als Feld zeigt. Sie gelten beim Slicen, soweit der Drucker sie kennt.',
     delete: 'Profil löschen',
@@ -895,8 +935,10 @@ export default {
     mode_title: 'Slicen',
     mode_server: 'Auf dem Server',
     mode_device: 'Auf diesem Gerät',
-    mode_server_hint: 'Der Server ({host}) slict. Mit „Auf diesem Gerät“ slict die App selbst mit Snapmaker Orca; Bibliothek, Drucker und Aufträge bleiben auf dem Server.',
-    mode_device_hint: 'Die App slict auf diesem Gerät und gibt das Ergebnis an den Server. Bibliothek, Drucker und Aufträge bleiben auf dem Server.',
+    mode_server_hint:
+      'Der Server ({host}) slict. Mit „Auf diesem Gerät“ slict die App selbst mit Snapmaker Orca; Bibliothek, Drucker und Aufträge bleiben auf dem Server.',
+    mode_device_hint:
+      'Die App slict auf diesem Gerät und gibt das Ergebnis an den Server. Bibliothek, Drucker und Aufträge bleiben auf dem Server.',
     section_print: 'Drucken',
     section_material: 'Material',
     section_learn: 'Lernen & Kalibrieren',
@@ -989,10 +1031,12 @@ export default {
     color: 'Farbe',
     color_own: 'Eigene Farbe',
     auto_text: 'Passend zu {material} und zum Drucker',
-    profile_hint: 'Gilt beim Slicen für alles, was in diesem Slot gedruckt wird. In der Druckvorbereitung kannst du es je Farbe ändern.',
+    profile_hint:
+      'Gilt beim Slicen für alles, was in diesem Slot gedruckt wird. In der Druckvorbereitung kannst du es je Farbe ändern.',
     to_printer: 'Auch am Drucker speichern',
     to_printer_text: 'Bambu und U1 zeigen es dann selbst an',
-    footer: 'Erkennt der Drucker später eine andere Spule (Chip, anderes Material oder andere Farbe) oder ist der Slot leer, gilt wieder seine Angabe.',
+    footer:
+      'Erkennt der Drucker später eine andere Spule (Chip, anderes Material oder andere Farbe) oder ist der Slot leer, gilt wieder seine Angabe.',
     reset: 'Zurücksetzen auf die Angabe des Druckers',
     save: 'Speichern',
     saved: 'Gespeichert',
@@ -1005,13 +1049,16 @@ export default {
     add: 'Spule hinzufügen',
     added: 'Spule hinzugefügt',
     off_title: 'Spoolman ist nicht verbunden',
-    off_text: 'Plateful verwaltet Spulen über Spoolman. Trag in den Plateful-Einstellungen die Adresse ein, dann erscheinen hier alle Spulen mit Restmenge und Preis.',
+    off_text:
+      'Plateful verwaltet Spulen über Spoolman. Trag in den Plateful-Einstellungen die Adresse ein, dann erscheinen hier alle Spulen mit Restmenge und Preis.',
     connect: 'Spoolman verbinden',
     empty_title: 'Noch keine Spulen',
-    empty_text: 'Spulen mit Chip (Bambu, U1-Karte) legt Plateful selbst an, sobald sie im Drucker stecken. Andere fügst du hier hinzu.',
+    empty_text:
+      'Spulen mit Chip (Bambu, U1-Karte) legt Plateful selbst an, sobald sie im Drucker stecken. Andere fügst du hier hinzu.',
     summary: '{n} Spulen · {rest} übrig',
     check_header: 'Wie viel ist noch drauf?',
-    check_footer: 'Diese Spulen hat Plateful selbst angelegt, kennt aber die Restmenge nicht. Antippen und einmal eintragen, danach rechnet Spoolman mit.',
+    check_footer:
+      'Diese Spulen hat Plateful selbst angelegt, kennt aber die Restmenge nicht. Antippen und einmal eintragen, danach rechnet Spoolman mit.',
     in_printer: 'Im Drucker',
     stock: 'Vorrat',
     show_old: 'Leere und archivierte zeigen ({n})',
@@ -1040,7 +1087,8 @@ export default {
     assign: 'Spule',
     assign_title: 'Welche Spule steckt in {tool}?',
     assign_none: 'Keine Spule zuordnen',
-    assign_footer: 'Spulen mit Chip erkennt Plateful selbst. Für andere hier die passende Spule wählen; die Zuordnung gilt, bis eine andere Spule im Fach steckt.',
+    assign_footer:
+      'Spulen mit Chip erkennt Plateful selbst. Für andere hier die passende Spule wählen; die Zuordnung gilt, bis eine andere Spule im Fach steckt.',
     assign_other: 'Andere Spulen',
     assign_match: 'Passend ({material})',
   },
@@ -1110,7 +1158,8 @@ export default {
     keep_both: 'Beide Teile',
     keep_lower: 'Nur unten',
     keep_upper: 'Nur oben',
-    project_hint: 'Das Ergebnis ist eine neue Datei nur mit den Netzen: Malerei und Einstellungen aus dem Projekt gehen dabei verloren.',
+    project_hint:
+      'Das Ergebnis ist eine neue Datei nur mit den Netzen: Malerei und Einstellungen aus dem Projekt gehen dabei verloren.',
     go: 'Schneiden',
     working: 'Schneidet …',
     done: 'Geschnitten, als neue Datei in der Bibliothek',
@@ -1121,7 +1170,8 @@ export default {
   },
   mix: {
     title: 'Mischfarben',
-    intro: 'Zwei Filamente wechseln sich Schicht für Schicht ab, von außen wirkt das wie eine neue Farbe. Mischfarben kannst du dem ganzen Modell, Teilen oder Höhenbereichen geben.',
+    intro:
+      'Zwei Filamente wechseln sich Schicht für Schicht ab, von außen wirkt das wie eine neue Farbe. Mischfarben kannst du dem ganzen Modell, Teilen oder Höhenbereichen geben.',
     hint: 'Das Verhältnis gilt für die Schichten: 70 : 30 heißt 7 von 10 Schichten in Farbe A. Am besten wirkt es mit dünnen Schichten und ähnlichen Filamenten.',
     name: 'Mischfarbe {n}',
     ratio: 'Verhältnis',
@@ -1182,8 +1232,10 @@ export default {
     low: 'Gelassen',
     normal: 'Normal',
     high: 'Streng',
-    not_configured: 'Dafür braucht Plateful eine Obico-ML-API. Ein Admin trägt sie unter Mehr → Plateful-Einstellungen ein.',
-    off_hint: 'Plateful schaut während des Drucks regelmäßig ins Kamerabild und meldet sich, wenn es nach Spaghetti aussieht.',
+    not_configured:
+      'Dafür braucht Plateful eine Obico-ML-API. Ein Admin trägt sie unter Mehr → Plateful-Einstellungen ein.',
+    off_hint:
+      'Plateful schaut während des Drucks regelmäßig ins Kamerabild und meldet sich, wenn es nach Spaghetti aussieht.',
     waiting: 'Wartet auf den nächsten Druck. Die ersten drei Minuten zählen nicht.',
     level_learning: 'Schaut gerade hin …',
     level_ok: 'Alles sieht gut aus.',
@@ -1192,7 +1244,8 @@ export default {
     err_no_camera: 'Kein Kamerabild.',
     err_ml_unreachable: 'Die ML-API antwortet nicht.',
     settings_header: 'Fehlererkennung',
-    settings_footer: 'Obico-ML-API (gebaut aus obico-server ml_api/Containerfile.cpu, Port 3333). Die API holt die Kamerabilder bei Plateful ab, deshalb muss sie Plateful unter der angegebenen Adresse erreichen.',
+    settings_footer:
+      'Obico-ML-API (gebaut aus obico-server ml_api/Containerfile.cpu, Port 3333). Die API holt die Kamerabilder bei Plateful ab, deshalb muss sie Plateful unter der angegebenen Adresse erreichen.',
     url: 'Adresse der ML-API',
     token: 'Token (ML_API_TOKEN, falls gesetzt)',
     token_set: 'gesetzt, leer lassen zum Behalten',

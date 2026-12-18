@@ -22,7 +22,9 @@ export function actionKey(step) {
 
 /** The steps per group, in the order of GROUPS (empty groups left out). */
 export function grouped(steps) {
-  return GROUPS.map((g) => ({ id: g, steps: (steps ?? []).filter((s) => s.group === g) })).filter((g) => g.steps.length);
+  return GROUPS.map((g) => ({ id: g, steps: (steps ?? []).filter((s) => s.group === g) })).filter(
+    (g) => g.steps.length,
+  );
 }
 
 /** The value(s) a calibration step put into the profile, readable: "0.96", "0.6 mm"; empty without result. */

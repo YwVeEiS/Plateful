@@ -35,7 +35,16 @@
 {:else}
   <AuthShell title={t('reset.title')} text={t('reset.text')}>
     <form onsubmit={submit}>
-      <Field label={t('fields.password_new')} hint={t('fields.password_hint')} type="password" bind:value={password} autocomplete="new-password" autofocus required error={error} />
+      <Field
+        label={t('fields.password_new')}
+        hint={t('fields.password_hint')}
+        type="password"
+        bind:value={password}
+        autocomplete="new-password"
+        autofocus
+        required
+        {error}
+      />
       <Button size="lg" full type="submit" {busy}>{t('reset.submit')}</Button>
     </form>
   </AuthShell>

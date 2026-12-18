@@ -3,15 +3,22 @@
 import { test, expect } from '@playwright/test';
 import { answer, cubeStl } from './fixtures/api.js';
 
-const done = (result, params = {}) => ({ id: 77, status: 'done', printer_id: 1, file_id: 1, params: { plate: 1, ...params },
-  result: { seconds: 900, grams_total: 4.2, layers: 120, height: 24, ...result } });
+const done = (result, params = {}) => ({
+  id: 77,
+  status: 'done',
+  printer_id: 1,
+  file_id: 1,
+  params: { plate: 1, ...params },
+  result: { seconds: 900, grams_total: 4.2, layers: 120, height: 24, ...result },
+});
 
 async function mockApi(page, slice) {
   await page.routeWebSocket('**/ws', () => {});
   await page.route('**/api/**', async (route) => {
     const path = new URL(route.request().url()).pathname.replace(/^\/api/, '');
     if (/\.(png|jpe?g)$/.test(path)) return route.fulfill({ status: 404, body: '' });
-    if (/^\/files\/\d+\/model$/.test(path)) return route.fulfill({ body: cubeStl(), contentType: 'application/octet-stream' });
+    if (/^\/files\/\d+\/model$/.test(path))
+      return route.fulfill({ body: cubeStl(), contentType: 'application/octet-stream' });
     if (path === '/slices' || /^\/slices\/\d+$/.test(path)) return route.fulfill({ json: slice });
     if (route.request().method() !== 'GET') return route.fulfill({ json: {} });
     return route.fulfill({ json: answer(path, new Set()) });
@@ -41,8 +48,12 @@ for (const [name, slice, text] of cases) {
     await expect(line).toHaveText(text);
     // one line, nothing cut off, the page no wider than the screen
     const m = await line.evaluate((e) => ({
-      h: e.getBoundingClientRect().height, lh: parseFloat(getComputedStyle(e).lineHeight) || 18,
-      sw: e.scrollWidth, cw: e.clientWidth, doc: document.documentElement.scrollWidth, vw: innerWidth,
+      h: e.getBoundingClientRect().height,
+      lh: parseFloat(getComputedStyle(e).lineHeight) || 18,
+      sw: e.scrollWidth,
+      cw: e.clientWidth,
+      doc: document.documentElement.scrollWidth,
+      vw: innerWidth,
     }));
     expect(m.h).toBeLessThan(m.lh * 1.5);
     expect(m.sw).toBeLessThanOrEqual(m.cw);

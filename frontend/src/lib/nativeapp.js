@@ -11,7 +11,12 @@ const DEVICE = 'plateful-device';
 function init() {
   const params = new URLSearchParams(location.search);
   const origin = params.get('platefulApp');
-  if (origin && /^(tauri:\/\/localhost|https?:\/\/tauri\.localhost|https:\/\/appassets\.androidplatform\.net|plateful:\/\/app)$/.test(origin)) {
+  if (
+    origin &&
+    /^(tauri:\/\/localhost|https?:\/\/tauri\.localhost|https:\/\/appassets\.androidplatform\.net|plateful:\/\/app)$/.test(
+      origin,
+    )
+  ) {
     try {
       localStorage.setItem(KEY, origin);
       // every start from the app says anew whether slicing happens on the device (port and key change)

@@ -30,7 +30,10 @@ test('eigenes Prozessprofil: Qualität bleibt', () => {
   const b = applyPurpose('decor', { quality: 'standard', strength: 'normal' }, false);
   assert.equal(b.quality, 'standard');
   assert.ok(matches('decor', b, false) && !matches('decor', b, true));
-  assert.deepEqual(changes('decor', t, false).map((c) => c.key), ['strength', 'decor']);
+  assert.deepEqual(
+    changes('decor', t, false).map((c) => c.key),
+    ['strength', 'decor'],
+  );
 });
 
 test('Satz: was sich ändert', () => {
@@ -56,7 +59,10 @@ test('nur gültige Grundwerte', () => {
   }
 });
 
-for (const [lang, dict] of [['de', de], ['en', en]]) {
+for (const [lang, dict] of [
+  ['de', de],
+  ['en', en],
+]) {
   test(`${lang}: Texte vollständig`, () => {
     const d = dict.purpose;
     for (const id of Object.keys(PURPOSES)) assert.ok(d.p[id], `${lang}: p.${id}`);

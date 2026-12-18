@@ -4,6 +4,7 @@ In M1 only the skeleton: sign-in via the session cookie, a greeting with the ser
 (the web app reloads if it is older) and a heartbeat. After the backend reloads
 the connection drops, the web app reconnects and sees the new version.
 """
+
 import asyncio
 import json
 import logging
@@ -26,13 +27,13 @@ def visible(msg: dict, user: dict) -> bool:
     return msg.get("type") == "wish" and (msg.get("wish") or {}).get("user_id") == user.get("id")
 
 
-SEND_TIMEOUT = 2   # seconds a client may take for one message before it is dropped
+SEND_TIMEOUT = 2  # seconds a client may take for one message before it is dropped
 
 
 class Hub:
     def __init__(self) -> None:
-        self.clients: dict[WebSocket, dict] = {}   # connection → {"id", "role"} of its account
-        self.listeners: list = []   # async fn(msg) before each broadcast (e.g. wishes follow their job)
+        self.clients: dict[WebSocket, dict] = {}  # connection → {"id", "role"} of its account
+        self.listeners: list = []  # async fn(msg) before each broadcast (e.g. wishes follow their job)
 
     async def broadcast(self, msg: dict) -> None:
         for fn in list(self.listeners):
@@ -65,7 +66,7 @@ class Hub:
             return
         log.info("live: dropping a slow or closed client")
         task = asyncio.get_running_loop().create_task(_close(ws))
-        _closing.add(task)   # keep a reference until it is done
+        _closing.add(task)  # keep a reference until it is done
         task.add_done_callback(_closing.discard)
 
 
@@ -101,7 +102,7 @@ async def live(ws: WebSocket):
                 msg = await asyncio.wait_for(ws.receive_text(), timeout=HEARTBEAT)
                 if msg == "ping":
                     await ws.send_text("pong")
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 await ws.send_json({"type": "heartbeat"})
     except WebSocketDisconnect:
         pass

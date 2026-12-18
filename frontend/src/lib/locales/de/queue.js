@@ -26,7 +26,8 @@ export default {
     next_free_sub: 'Wartet, bis ein passender Drucker frei ist',
     preview_on: 'Vorschau auf {name}',
     wants: 'Gewünschte Farben',
-    wants_hint: 'Der Auftrag geht an einen Drucker, der dieses Material in der Farbe geladen hat. Tippe auf eine Farbe, um sie zu ändern.',
+    wants_hint:
+      'Der Auftrag geht an einen Drucker, der dieses Material in der Farbe geladen hat. Tippe auf eine Farbe, um sie zu ändern.',
     color_n: 'Farbe {n}',
     color: 'Farbe',
     pick: 'Farbe wählen',
@@ -54,7 +55,8 @@ export default {
     title: 'Warteschlange',
     subtitle: 'Für den nächsten freien Drucker',
     empty_title: 'Keine Aufträge',
-    empty_text: 'Auf der Druckseite beim Drucker „Nächster freier Drucker“ wählen und einreihen. Der Auftrag geht dann an den ersten passenden Drucker, der frei wird.',
+    empty_text:
+      'Auf der Druckseite beim Drucker „Nächster freier Drucker“ wählen und einreihen. Der Auftrag geht dann an den ersten passenden Drucker, der frei wird.',
     group_open: 'Wartet',
     group_ended: 'Erledigt',
     status: {

@@ -84,14 +84,15 @@ export function t(key, vars) {
     if (!messages[FALLBACK]) load(FALLBACK).catch(() => {});
   }
   s ??= key;
-  if (vars) s = s.replace(/\{(\w+)\}/g, (m, k) => (vars[k] ?? m));
+  if (vars) s = s.replace(/\{(\w+)\}/g, (m, k) => vars[k] ?? m);
   return s;
 }
 
 /** Turn an error from api.js into a readable sentence. */
 export function errorText(e) {
   const code = e?.code || 'unknown';
-  const known = lookup(messages[i18n.lang]?.errors, code) !== undefined || lookup(messages[FALLBACK]?.errors, code) !== undefined;
+  const known =
+    lookup(messages[i18n.lang]?.errors, code) !== undefined || lookup(messages[FALLBACK]?.errors, code) !== undefined;
   return known ? t(`errors.${code}`, e?.data || {}) : t('errors.unknown', { code });
 }
 

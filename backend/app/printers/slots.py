@@ -8,19 +8,52 @@ Stored in the printer settings: `settings["slots"]["<index>"] = {type, color, su
 - Anything else means another spool and drops the entry: a chip was recognised, another type or colour, or the slot
   was reported empty.
 """
+
 from __future__ import annotations
 
-MATERIALS = ("PLA", "PETG", "ABS", "ASA", "TPU", "PC", "PA", "PLA-CF", "PETG-CF", "PET-CF", "PA-CF", "PVA", "HIPS",
-             "PP")
+MATERIALS = (
+    "PLA",
+    "PETG",
+    "ABS",
+    "ASA",
+    "TPU",
+    "PC",
+    "PA",
+    "PLA-CF",
+    "PETG-CF",
+    "PET-CF",
+    "PA-CF",
+    "PVA",
+    "HIPS",
+    "PP",
+)
 
 # nozzle temperature range and bed temperature, when the profile doesn't say
-TEMPS = {"PLA": (190, 230, 60), "PETG": (220, 260, 70), "PET": (250, 280, 70), "ABS": (240, 270, 100),
-         "ASA": (240, 270, 100), "TPU": (200, 240, 45), "PC": (260, 290, 110), "PA": (260, 290, 90),
-         "PVA": (190, 220, 60), "HIPS": (220, 250, 100), "PP": (220, 250, 80)}
+TEMPS = {
+    "PLA": (190, 230, 60),
+    "PETG": (220, 260, 70),
+    "PET": (250, 280, 70),
+    "ABS": (240, 270, 100),
+    "ASA": (240, 270, 100),
+    "TPU": (200, 240, 45),
+    "PC": (260, 290, 110),
+    "PA": (260, 290, 90),
+    "PVA": (190, 220, 60),
+    "HIPS": (220, 250, 100),
+    "PP": (220, 250, 80),
+}
 
 # Bambu's ids for the generic filaments (tray_info_idx), when the profile has none
-BAMBU_GENERIC = {"PLA": "GFL99", "PETG": "GFG99", "ABS": "GFB99", "ASA": "GFB98", "TPU": "GFU99", "PC": "GFC99",
-                 "PA": "GFN99", "PVA": "GFS99"}
+BAMBU_GENERIC = {
+    "PLA": "GFL99",
+    "PETG": "GFG99",
+    "ABS": "GFB99",
+    "ASA": "GFB98",
+    "TPU": "GFU99",
+    "PC": "GFC99",
+    "PA": "GFN99",
+    "PVA": "GFS99",
+}
 
 
 def base_material(material: str) -> str:
@@ -51,8 +84,11 @@ def fingerprint(t: dict) -> str:
 
 def _adopted(entry: dict, t: dict) -> bool:
     """Does the printer now report the entry itself (it was written to the printer)?"""
-    return (not t.get("empty") and (t.get("type") or "").upper() == (entry.get("type") or "").upper()
-            and (t.get("color") or "").upper()[:7] == (entry.get("color") or "").upper()[:7])
+    return (
+        not t.get("empty")
+        and (t.get("type") or "").upper() == (entry.get("type") or "").upper()
+        and (t.get("color") or "").upper()[:7] == (entry.get("color") or "").upper()[:7]
+    )
 
 
 def _current(profile: dict | None) -> dict | None:
@@ -61,6 +97,7 @@ def _current(profile: dict | None) -> dict | None:
         return profile
     from ..engine import slicer  # late: slicer pulls in a lot
     from ..engine.profiles import ProfileError
+
     try:
         name = slicer.library().current("filament", profile["name"])
     except (OSError, ProfileError):
@@ -69,8 +106,14 @@ def _current(profile: dict | None) -> dict | None:
 
 
 def apply(t: dict, entry: dict) -> dict:
-    out = {**t, "type": entry["type"], "color": entry["color"], "empty": False, "manual": True,
-           "profile": _current(entry.get("profile"))}
+    out = {
+        **t,
+        "type": entry["type"],
+        "color": entry["color"],
+        "empty": False,
+        "manual": True,
+        "profile": _current(entry.get("profile")),
+    }
     for k in ("sub_type", "vendor"):
         if entry.get(k):
             out[k] = entry[k]
@@ -113,17 +156,36 @@ def bambu_payload(index: int, entry: dict, info: dict, seq: str) -> dict:
     else:
         ams_id, tray_id = index // 4, index % 4
     idx = info.get("bambu_id") or BAMBU_GENERIC.get(base_material(entry["type"]), "GFL99")
-    return {"print": {"sequence_id": seq, "command": "ams_filament_setting", "ams_id": ams_id, "tray_id": tray_id,
-                      "tray_info_idx": idx, "tray_type": entry["type"],
-                      "tray_color": entry["color"].lstrip("#").upper()[:6] + "FF",
-                      "nozzle_temp_min": lo, "nozzle_temp_max": hi, "setting_id": ""}}
+    return {
+        "print": {
+            "sequence_id": seq,
+            "command": "ams_filament_setting",
+            "ams_id": ams_id,
+            "tray_id": tray_id,
+            "tray_info_idx": idx,
+            "tray_type": entry["type"],
+            "tray_color": entry["color"].lstrip("#").upper()[:6] + "FF",
+            "nozzle_temp_min": lo,
+            "nozzle_temp_max": hi,
+            "setting_id": "",
+        }
+    }
 
 
 def u1_body(index: int, entry: dict, info: dict) -> dict:
     """Body for `POST /printer/filament_detect/set` (U1 with the extended firmware), the same as setting it on
     the printer's screen."""
     lo, hi, bed = temps(entry["type"], info.get("temp_min"), info.get("temp_max"))
-    return {"channel": index, "info": {
-        "VENDOR": (entry.get("vendor") or "Generic")[:32], "MAIN_TYPE": entry["type"].upper(),
-        "SUB_TYPE": (entry.get("sub_type") or "Basic")[:32], "RGB_1": int(entry["color"].lstrip("#")[:6], 16),
-        "ALPHA": 255, "HOTEND_MIN_TEMP": lo, "HOTEND_MAX_TEMP": hi, "BED_TEMP": bed}}
+    return {
+        "channel": index,
+        "info": {
+            "VENDOR": (entry.get("vendor") or "Generic")[:32],
+            "MAIN_TYPE": entry["type"].upper(),
+            "SUB_TYPE": (entry.get("sub_type") or "Basic")[:32],
+            "RGB_1": int(entry["color"].lstrip("#")[:6], 16),
+            "ALPHA": 255,
+            "HOTEND_MIN_TEMP": lo,
+            "HOTEND_MAX_TEMP": hi,
+            "BED_TEMP": bed,
+        },
+    }

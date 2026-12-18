@@ -83,8 +83,7 @@ export function applyLook(preview) {
   root.setAttribute('data-accent', accent);
   setLanguage(s.language && s.language !== 'auto' ? s.language : session.app?.default_language || 'auto');
   // colour the status bar/browser chrome to match
-  const dark =
-    theme === 'dark' || (theme === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  const dark = theme === 'dark' || (theme === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
   for (const m of document.querySelectorAll('meta[name="theme-color"]')) m.content = dark ? '#000000' : '#f5f5f7';
 }
 

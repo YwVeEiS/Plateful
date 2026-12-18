@@ -1,4 +1,5 @@
 """Pre-print check (B3): what the backend hands to lib/precheck.js, Orca's own warnings and the AMS humidity."""
+
 from app.engine.slicer import orca_warnings
 from app.printers.bambu import BambuAdapter, _humidity
 
@@ -17,8 +18,9 @@ INFO = """<?xml version="1.0" encoding="UTF-8"?>
 
 
 def test_orca_warnings_of_the_plate():
-    assert orca_warnings(INFO, 1) == [{"code": "orca", "msg": "bed_temperature_too_high_than_filament",
-                                       "error_code": "1000C001", "level": 1}]
+    assert orca_warnings(INFO, 1) == [
+        {"code": "orca", "msg": "bed_temperature_too_high_than_filament", "error_code": "1000C001", "level": 1}
+    ]
     assert [w["msg"] for w in orca_warnings(INFO, 2)] == ["not_support_traditional_timelapse"]
     assert orca_warnings(INFO, 3) == []
 
@@ -31,7 +33,7 @@ def test_orca_warnings_from_the_log_once():
 
 
 def test_orca_warnings_nothing():
-    assert orca_warnings("<config><plate><metadata key=\"index\" value=\"1\"/></plate></config>", 1) == []
+    assert orca_warnings('<config><plate><metadata key="index" value="1"/></plate></config>', 1) == []
     assert orca_warnings("", 1, "") == []
 
 
@@ -44,10 +46,23 @@ def test_humidity_level_and_percent():
 
 def test_ams_tools_carry_humidity():
     a = BambuAdapter({"id": 1, "model": "bambu_p1s", "host": "127.0.0.1"}, lambda *x: None)
-    st = a._normalize({"gcode_state": "IDLE", "ams": {"ams": [
-        {"id": "0", "humidity": "1", "humidity_raw": "61", "tray": [{"id": "0", "tray_type": "PETG", "tray_color": "FFFFFFFF"}]},
-        {"id": "1", "humidity": "4", "tray": [{"id": "0", "tray_type": "PLA"}]},
-    ]}, "vt_tray": {"tray_type": "TPU"}})
+    st = a._normalize(
+        {
+            "gcode_state": "IDLE",
+            "ams": {
+                "ams": [
+                    {
+                        "id": "0",
+                        "humidity": "1",
+                        "humidity_raw": "61",
+                        "tray": [{"id": "0", "tray_type": "PETG", "tray_color": "FFFFFFFF"}],
+                    },
+                    {"id": "1", "humidity": "4", "tray": [{"id": "0", "tray_type": "PLA"}]},
+                ]
+            },
+            "vt_tray": {"tray_type": "TPU"},
+        }
+    )
     by = {t["label"]: t for t in st["tools"]}
     assert (by["A1"]["humidity_level"], by["A1"]["humidity"]) == (1, 61)
     assert (by["B1"]["humidity_level"], by["B1"]["humidity"]) == (4, None)

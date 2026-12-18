@@ -23,7 +23,8 @@
   let busy = $state(false);
   let result = $state(null);
 
-  const fmt = (v) => new Intl.NumberFormat(i18n.lang === 'de' ? 'de-DE' : 'en-GB', { maximumFractionDigits: 3 }).format(v);
+  const fmt = (v) =>
+    new Intl.NumberFormat(i18n.lang === 'de' ? 'de-DE' : 'en-GB', { maximumFractionDigits: 3 }).format(v);
 
   // fresh start each time it opens; problems picked before are preselected
   let loadedFor = null;
@@ -54,7 +55,8 @@
   const anyMaterial = $derived(mains.some((s) => s.scope === 'material' && chosen[s.id]));
   // a tip that points to a test print: flow, or retraction for strings (K1)
   const calibKind = $derived(
-    ['flow', 'retract'].find((k) => groups.some((g) => g.tips.some((x) => x.text_key === `tip_calibrate_${k}`))) ?? null,
+    ['flow', 'retract'].find((k) => groups.some((g) => g.tips.some((x) => x.text_key === `tip_calibrate_${k}`))) ??
+      null,
   );
   const calibrate = $derived(
     feedback?.context && calibKind
@@ -83,7 +85,11 @@
     try {
       const r = await post(`/jobs/${job.id}/feedback`, { rating: 'bad', problems: problemsBody(picked, answers) });
       feedback = r.feedback;
-      chosen = Object.fromEntries(grouped(feedback).filter((g) => g.main).map((g) => [g.main.id, true]));
+      chosen = Object.fromEntries(
+        grouped(feedback)
+          .filter((g) => g.main)
+          .map((g) => [g.main.id, true]),
+      );
       toProfile = false;
       step = 'suggest';
       onrated?.(feedback);
@@ -98,7 +104,11 @@
     busy = true;
     try {
       const ids = mains.filter((s) => chosen[s.id]).map((s) => s.id);
-      result = await post(`/jobs/${job.id}/feedback/apply`, { suggestions: ids, to_profile: toProfile && anyMaterial, suffix: t('trouble.suffix') });
+      result = await post(`/jobs/${job.id}/feedback/apply`, {
+        suggestions: ids,
+        to_profile: toProfile && anyMaterial,
+        suffix: t('trouble.suffix'),
+      });
       step = 'done';
     } catch (e) {
       toast(errorText(e), { kind: 'error' });
@@ -107,7 +117,9 @@
     }
   }
 
-  const title = $derived(step === 'pick' ? t('trouble.pick') : step === 'question' ? t('trouble.question_title') : t('trouble.suggest'));
+  const title = $derived(
+    step === 'pick' ? t('trouble.pick') : step === 'question' ? t('trouble.question_title') : t('trouble.suggest'),
+  );
 </script>
 
 <Sheet bind:open {title}>
@@ -115,7 +127,13 @@
     <p class="hint">{t('trouble.pick_hint')}</p>
     <div class="grid" role="group" aria-label={t('trouble.pick')}>
       {#each PROBLEMS as p (p.id)}
-        <button type="button" class="card" class:on={picked.includes(p.id)} aria-pressed={picked.includes(p.id)} onclick={() => toggle(p.id)}>
+        <button
+          type="button"
+          class="card"
+          class:on={picked.includes(p.id)}
+          aria-pressed={picked.includes(p.id)}
+          onclick={() => toggle(p.id)}
+        >
           <img src={image(p.id)} alt="" width="160" height="120" />
           <span class="name">{t(`trouble.p.${p.id}`)}</span>
           <small>{t(`trouble.p_hint.${p.id}`)}</small>
@@ -131,7 +149,15 @@
           <p class="q">{t(`trouble.question.${q.id}`)}</p>
           <div class="answers">
             {#each q.question as d (d)}
-              <button type="button" class="answer" class:on={answers[q.id] === d} aria-pressed={answers[q.id] === d} onclick={() => (answers = { ...answers, [q.id]: d })}>{t(`trouble.detail.${d}`)}</button>
+              <button
+                type="button"
+                class="answer"
+                class:on={answers[q.id] === d}
+                aria-pressed={answers[q.id] === d}
+                onclick={() => (answers = { ...answers, [q.id]: d })}
+              >
+                {t(`trouble.detail.${d}`)}
+              </button>
             {/each}
           </div>
         </div>
@@ -143,7 +169,9 @@
       <section class="sug">
         <header>
           <img src={image(g.problem)} alt="" width="64" height="48" />
-          <span class="pname">{t(`trouble.p.${g.problem}`)}{#if g.detail}{' · '}{t(`trouble.detail.${g.detail}`)}{/if}</span>
+          <span class="pname">
+            {t(`trouble.p.${g.problem}`)}{#if g.detail}{' · '}{t(`trouble.detail.${g.detail}`)}{/if}
+          </span>
         </header>
         {#if g.main}
           <label class="change">
@@ -169,13 +197,19 @@
     {#if calibrate}
       <div class="calib">
         <span>{t('trouble.calibrate_hint')}</span>
-        <Button kind="secondary" size="sm" href={calibrate} onclick={() => (open = false)}><Icon name="scale" size={15} stroke={2.2} />{t(calibKind === 'retract' ? 'trouble.calibrate_retract' : 'trouble.calibrate')}</Button>
+        <Button kind="secondary" size="sm" href={calibrate} onclick={() => (open = false)}>
+          <Icon name="scale" size={15} stroke={2.2} />{t(
+            calibKind === 'retract' ? 'trouble.calibrate_retract' : 'trouble.calibrate',
+          )}
+        </Button>
       </div>
     {/if}
     {#if bedPage}
       <div class="calib">
         <span>{t('trouble.bed_maintenance')}</span>
-        <Button kind="secondary" size="sm" href={bedPage} onclick={() => (open = false)}><Icon name="sparkles" size={15} stroke={2.2} />{t('trouble.bed_maintenance_open')}</Button>
+        <Button kind="secondary" size="sm" href={bedPage} onclick={() => (open = false)}>
+          <Icon name="sparkles" size={15} stroke={2.2} />{t('trouble.bed_maintenance_open')}
+        </Button>
       </div>
     {/if}
     {#if mains.length}
@@ -184,9 +218,20 @@
         <div class="profile">
           <span>
             <span>{t('trouble.to_profile')}</span>
-            <small>{feedback.profile_offer ? t('trouble.to_profile_hint', { slot: feedback.profile_offer.slot, profile: feedback.profile_offer.profile }) : t('trouble.to_profile_off')}</small>
+            <small>
+              {feedback.profile_offer
+                ? t('trouble.to_profile_hint', {
+                    slot: feedback.profile_offer.slot,
+                    profile: feedback.profile_offer.profile,
+                  })
+                : t('trouble.to_profile_off')}
+            </small>
           </span>
-          <Switch bind:checked={toProfile} label={t('trouble.to_profile')} disabled={!feedback.profile_offer || !anyMaterial} />
+          <Switch
+            bind:checked={toProfile}
+            label={t('trouble.to_profile')}
+            disabled={!feedback.profile_offer || !anyMaterial}
+          />
         </div>
       {/if}
     {/if}
@@ -210,7 +255,9 @@
     {:else if step === 'suggest'}
       <Button kind="gray" onclick={() => (step = 'pick')}>{t('trouble.again')}</Button>
       {#if mains.length}
-        <Button size="lg" full {busy} disabled={!mains.some((s) => chosen[s.id])} onclick={apply}>{t('trouble.take')}</Button>
+        <Button size="lg" full {busy} disabled={!mains.some((s) => chosen[s.id])} onclick={apply}>
+          {t('trouble.take')}
+        </Button>
       {:else}
         <Button size="lg" full onclick={() => (open = false)}>{t('common.done')}</Button>
       {/if}

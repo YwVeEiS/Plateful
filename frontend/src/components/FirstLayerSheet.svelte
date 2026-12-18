@@ -124,7 +124,10 @@
         </button>
       {/if}
       <div class="txt">
-        <strong><Icon name="layers" size={16} stroke={2.2} /> {info.shot.image_url ? t('firstlayer.ready') : t('firstlayer.ready_no_camera')}</strong>
+        <strong>
+          <Icon name="layers" size={16} stroke={2.2} />
+          {info.shot.image_url ? t('firstlayer.ready') : t('firstlayer.ready_no_camera')}
+        </strong>
         <Button kind="secondary" size="sm" onclick={show}>{t('firstlayer.open')}</Button>
       </div>
     </section>

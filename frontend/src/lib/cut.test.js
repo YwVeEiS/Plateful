@@ -37,7 +37,7 @@ test('Tube with hole: the cap has a hole', () => {
   const full = volume(pos);
   const r = cutMesh(THREE, pos, 12);
   assert.equal(r.rings, 2);
-  assert.ok(Math.abs(volume(r.lower) + volume(r.upper) - full) < 0.05 * Math.abs(full) / 100 + 0.05);
+  assert.ok(Math.abs(volume(r.lower) + volume(r.upper) - full) < (0.05 * Math.abs(full)) / 100 + 0.05);
   assert.ok(Math.abs(volume(r.lower) - (full * 12) / 30) < 1);
 });
 
@@ -45,7 +45,13 @@ test('Flip, arrange and write 3MF', () => {
   const g = new THREE.BoxGeometry(10, 10, 10);
   g.translate(50, 50, 5);
   const r = cutMesh(THREE, flat(g), 4);
-  const parts = layout([{ name: 'Unten', pos: r.lower }, { name: 'Oben', pos: flipX(r.upper) }], 256);
+  const parts = layout(
+    [
+      { name: 'Unten', pos: r.lower },
+      { name: 'Oben', pos: flipX(r.upper) },
+    ],
+    256,
+  );
   assert.ok(volume(parts[1].pos) > 0, 'flipped, the mesh stays outward-positive');
   assert.ok(parts[0].m[9] < parts[1].m[9]);
   const zip = unzipSync(write3mf(parts));

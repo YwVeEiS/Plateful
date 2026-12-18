@@ -6,6 +6,7 @@ if the base profile doesn't belong to this printer (e.g. Bambu's "Generic PLA" o
 Plateful takes the printer's matching profile (same material or nearest layer height) and puts the
 own values on top; printer-specific G-code is dropped then.
 """
+
 from __future__ import annotations
 
 import io
@@ -13,7 +14,7 @@ import json
 import re
 import sqlite3
 import zipfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import PurePosixPath
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
@@ -26,7 +27,7 @@ from .engine.profiles import ProfileError, first_value
 
 router = APIRouter(prefix="/api/profiles", tags=["profiles"])
 
-KINDS = ("filament", "process")          # editable in the profile editor
+KINDS = ("filament", "process")  # editable in the profile editor
 ALL_KINDS = ("filament", "process", "machine")
 MAX_UPLOAD = 20 * 1024 * 1024
 MAX_KEYS = 800
@@ -34,16 +35,42 @@ MAX_VALUE = 50_000
 
 # the slicers' bookkeeping entries: don't store them as values
 META_KEYS = {
-    "name", "inherits", "from", "instantiation", "setting_id", "version", "type", "description",
-    "compatible_printers", "compatible_printers_condition", "compatible_prints", "compatible_prints_condition",
-    "filament_settings_id", "print_settings_id", "printer_settings_id", "base_id", "user_id", "updated_time",
-    "is_custom_defined", "renamed_from", "filament_id",
+    "name",
+    "inherits",
+    "from",
+    "instantiation",
+    "setting_id",
+    "version",
+    "type",
+    "description",
+    "compatible_printers",
+    "compatible_printers_condition",
+    "compatible_prints",
+    "compatible_prints_condition",
+    "filament_settings_id",
+    "print_settings_id",
+    "printer_settings_id",
+    "base_id",
+    "user_id",
+    "updated_time",
+    "is_custom_defined",
+    "renamed_from",
+    "filament_id",
 }
 # never take over: post_process runs commands on the machine that slices
 BLOCKED_KEYS = {"post_process"}
 # printer profiles: never keep connection details or credentials of the slicer's printer host
-MACHINE_BLOCKED = {"print_host", "print_host_webui", "printhost_apikey", "printhost_cafile", "printhost_user",
-                   "printhost_password", "printhost_port", "printhost_authorization_type", "host_type"}
+MACHINE_BLOCKED = {
+    "print_host",
+    "print_host_webui",
+    "printhost_apikey",
+    "printhost_cafile",
+    "printhost_user",
+    "printhost_password",
+    "printhost_port",
+    "printhost_authorization_type",
+    "host_type",
+}
 # a printer profile may carry a lot of G-code
 MACHINE_MAX_VALUE = 200_000
 _KEY = re.compile(r"[a-z0-9_]{1,80}")
@@ -51,38 +78,136 @@ _KEY = re.compile(r"[a-z0-9_]{1,80}")
 # Fields in the profile editor. Process: the advanced fields without filament; filament: its own list.
 # "also": more Orca keys that get the same value (first layer).
 FILAMENT_FIELDS: list[dict] = [
-    {"key": "nozzle_temperature", "group": "temperature", "type": "int", "min": 150, "max": 350, "step": 5,
-     "unit": "°C"},
-    {"key": "nozzle_temperature_initial_layer", "group": "temperature", "type": "int", "min": 150, "max": 350,
-     "step": 5, "unit": "°C"},
-    {"key": "textured_plate_temp", "group": "temperature", "type": "int", "min": 0, "max": 130, "step": 5,
-     "unit": "°C", "also": ["textured_plate_temp_initial_layer"]},
-    {"key": "hot_plate_temp", "group": "temperature", "type": "int", "min": 0, "max": 130, "step": 5,
-     "unit": "°C", "also": ["hot_plate_temp_initial_layer"]},
-    {"key": "cool_plate_temp", "group": "temperature", "type": "int", "min": 0, "max": 130, "step": 5,
-     "unit": "°C", "also": ["cool_plate_temp_initial_layer"]},
-    {"key": "eng_plate_temp", "group": "temperature", "type": "int", "min": 0, "max": 130, "step": 5,
-     "unit": "°C", "also": ["eng_plate_temp_initial_layer"]},
-    {"key": "supertack_plate_temp", "group": "temperature", "type": "int", "min": 0, "max": 130, "step": 5,
-     "unit": "°C", "also": ["supertack_plate_temp_initial_layer"]},
+    {
+        "key": "nozzle_temperature",
+        "group": "temperature",
+        "type": "int",
+        "min": 150,
+        "max": 350,
+        "step": 5,
+        "unit": "°C",
+    },
+    {
+        "key": "nozzle_temperature_initial_layer",
+        "group": "temperature",
+        "type": "int",
+        "min": 150,
+        "max": 350,
+        "step": 5,
+        "unit": "°C",
+    },
+    {
+        "key": "textured_plate_temp",
+        "group": "temperature",
+        "type": "int",
+        "min": 0,
+        "max": 130,
+        "step": 5,
+        "unit": "°C",
+        "also": ["textured_plate_temp_initial_layer"],
+    },
+    {
+        "key": "hot_plate_temp",
+        "group": "temperature",
+        "type": "int",
+        "min": 0,
+        "max": 130,
+        "step": 5,
+        "unit": "°C",
+        "also": ["hot_plate_temp_initial_layer"],
+    },
+    {
+        "key": "cool_plate_temp",
+        "group": "temperature",
+        "type": "int",
+        "min": 0,
+        "max": 130,
+        "step": 5,
+        "unit": "°C",
+        "also": ["cool_plate_temp_initial_layer"],
+    },
+    {
+        "key": "eng_plate_temp",
+        "group": "temperature",
+        "type": "int",
+        "min": 0,
+        "max": 130,
+        "step": 5,
+        "unit": "°C",
+        "also": ["eng_plate_temp_initial_layer"],
+    },
+    {
+        "key": "supertack_plate_temp",
+        "group": "temperature",
+        "type": "int",
+        "min": 0,
+        "max": 130,
+        "step": 5,
+        "unit": "°C",
+        "also": ["supertack_plate_temp_initial_layer"],
+    },
     {"key": "fan_min_speed", "group": "cooling", "type": "int", "min": 0, "max": 100, "step": 5, "unit": "%"},
     {"key": "fan_max_speed", "group": "cooling", "type": "int", "min": 0, "max": 100, "step": 5, "unit": "%"},
     {"key": "filament_flow_ratio", "group": "flow", "type": "float", "min": 0.5, "max": 1.5, "step": 0.01},
-    {"key": "filament_max_volumetric_speed", "group": "flow", "type": "float", "min": 0.5, "max": 80, "step": 0.5,
-     "unit": "mm³/s"},
+    {
+        "key": "filament_max_volumetric_speed",
+        "group": "flow",
+        "type": "float",
+        "min": 0.5,
+        "max": 80,
+        "step": 0.5,
+        "unit": "mm³/s",
+    },
     {"key": "enable_pressure_advance", "group": "flow", "type": "bool"},
     {"key": "pressure_advance", "group": "flow", "type": "float", "min": 0, "max": 2, "step": 0.001},
-    {"key": "filament_retraction_length", "group": "flow", "type": "float", "min": 0, "max": 10, "step": 0.1,
-     "unit": "mm"},
-    {"key": "filament_retraction_speed", "group": "flow", "type": "int", "min": 5, "max": 100, "step": 1, "unit": "mm/s"},
-    {"key": "filament_shrink", "group": "material", "type": "float", "min": 90, "max": 110, "step": 0.1,
-     "unit": "%", "pct": True},
-    {"key": "filament_shrinkage_compensation_z", "group": "material", "type": "float", "min": 90, "max": 110,
-     "step": 0.1, "unit": "%", "pct": True},
-    {"key": "filament_density", "group": "material", "type": "float", "min": 0.5, "max": 3, "step": 0.01,
-     "unit": "g/cm³"},
-    {"key": "filament_cost", "group": "material", "type": "float", "min": 0, "max": 1000, "step": 0.5,
-     "unit": "€/kg"},
+    {
+        "key": "filament_retraction_length",
+        "group": "flow",
+        "type": "float",
+        "min": 0,
+        "max": 10,
+        "step": 0.1,
+        "unit": "mm",
+    },
+    {
+        "key": "filament_retraction_speed",
+        "group": "flow",
+        "type": "int",
+        "min": 5,
+        "max": 100,
+        "step": 1,
+        "unit": "mm/s",
+    },
+    {
+        "key": "filament_shrink",
+        "group": "material",
+        "type": "float",
+        "min": 90,
+        "max": 110,
+        "step": 0.1,
+        "unit": "%",
+        "pct": True,
+    },
+    {
+        "key": "filament_shrinkage_compensation_z",
+        "group": "material",
+        "type": "float",
+        "min": 90,
+        "max": 110,
+        "step": 0.1,
+        "unit": "%",
+        "pct": True,
+    },
+    {
+        "key": "filament_density",
+        "group": "material",
+        "type": "float",
+        "min": 0.5,
+        "max": 3,
+        "step": 0.01,
+        "unit": "g/cm³",
+    },
+    {"key": "filament_cost", "group": "material", "type": "float", "min": 0, "max": 1000, "step": 0.5, "unit": "€/kg"},
 ]
 PROCESS_FIELDS: list[dict] = [f for f in catalog.ADVANCED if f.get("scope") != "filament"]
 FIELDS = {"filament": FILAMENT_FIELDS, "process": PROCESS_FIELDS}
@@ -94,10 +219,11 @@ class UserProfileError(Exception):
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    return datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
 
 
 # --- Check and read values -----------------------------------------------------------
+
 
 def clean_data(data: dict, kind: str = "") -> dict:
     """Only Orca keys with text or text-list values, without bookkeeping entries."""
@@ -114,8 +240,9 @@ def clean_data(data: dict, kind: str = "") -> dict:
         if isinstance(v, (int, float)):
             v = str(v)
         if isinstance(v, list):
-            v = ["1" if x is True else "0" if x is False else str(x) for x in v
-                 if isinstance(x, (str, int, float, bool))][:64]
+            v = [
+                "1" if x is True else "0" if x is False else str(x) for x in v if isinstance(x, (str, int, float, bool))
+            ][:64]
             if sum(len(x) for x in v) > limit:
                 continue
         elif not isinstance(v, str) or len(v) > limit:
@@ -159,7 +286,11 @@ def parse_upload(filename: str, content: bytes) -> list[dict]:
                 total = 0
                 for info in z.infolist():
                     n = info.filename
-                    if info.is_dir() or not n.lower().endswith(".json") or n.rsplit("/", 1)[-1] == "bundle_structure.json":
+                    if (
+                        info.is_dir()
+                        or not n.lower().endswith(".json")
+                        or n.rsplit("/", 1)[-1] == "bundle_structure.json"
+                    ):
                         continue
                     total += info.file_size
                     if total > 50 * MAX_UPLOAD or len(items) >= 200:
@@ -196,6 +327,7 @@ def parse_upload(filename: str, content: bytes) -> list[dict]:
 
 # --- Resolve for a printer ----------------------------------------------------------
 
+
 def _variants(name: str) -> list[str]:
     """Orca user profiles call U1 profiles "0.20 Standard @…", the system profiles "0.20mm Standard @…"."""
     if not name:
@@ -209,8 +341,12 @@ def _chain(conn, kind: str, prof: dict) -> tuple[str, dict]:
     for _ in range(5):
         if not inherits or inherits in seen:
             break
-        parent = row(conn.execute("SELECT name, inherits, data FROM user_profiles WHERE kind = ? AND name = ? "
-                                  "ORDER BY id LIMIT 1", (kind, inherits)))
+        parent = row(
+            conn.execute(
+                "SELECT name, inherits, data FROM user_profiles WHERE kind = ? AND name = ? ORDER BY id LIMIT 1",
+                (kind, inherits),
+            )
+        )
         if not parent:
             break
         seen.add(parent["name"])
@@ -326,16 +462,24 @@ def resolve(conn, pid: int, kind: str, model_id: str) -> tuple[dict, dict]:
 
 # --- API -------------------------------------------------------------------------------
 
+
 def _can_edit(user: dict, r: dict) -> bool:
     return user["role"] == "admin" or r["user_id"] == user["id"]
 
 
 def _public(r: dict, user: dict) -> dict:
     data = r["data"] if isinstance(r["data"], dict) else json.loads(r["data"] or "{}")
-    return {"id": r["id"], "kind": r["kind"], "name": r["name"], "inherits": r["inherits"],
-            "owner": r.get("owner") or "", "editable": _can_edit(user, r), "values": len(data),
-            "material": str(first_value(data.get("filament_type")) or ""),
-            "updated_at": r["updated_at"]}
+    return {
+        "id": r["id"],
+        "kind": r["kind"],
+        "name": r["name"],
+        "inherits": r["inherits"],
+        "owner": r.get("owner") or "",
+        "editable": _can_edit(user, r),
+        "values": len(data),
+        "material": str(first_value(data.get("filament_type")) or ""),
+        "updated_at": r["updated_at"],
+    }
 
 
 def _models(conn) -> list[str]:
@@ -375,9 +519,13 @@ def _write_values(kind: str, data: dict, values: dict) -> dict:
 
 @router.get("")
 def list_profiles(user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
-    rs = rows(conn.execute("SELECT p.*, COALESCE(NULLIF(u.display_name, ''), u.username, '') AS owner "
-                           "FROM user_profiles p LEFT JOIN users u ON u.id = p.user_id "
-                           "ORDER BY p.kind, p.name COLLATE NOCASE"))
+    rs = rows(
+        conn.execute(
+            "SELECT p.*, COALESCE(NULLIF(u.display_name, ''), u.username, '') AS owner "
+            "FROM user_profiles p LEFT JOIN users u ON u.id = p.user_id "
+            "ORDER BY p.kind, p.name COLLATE NOCASE"
+        )
+    )
     return {"profiles": [_public(r, user) for r in rs]}
 
 
@@ -401,18 +549,33 @@ def list_bases(kind: str, user: dict = Depends(current_user), conn: sqlite3.Conn
 
 
 @router.get("/{pid}")
-def get_one(pid: int, model: str | None = None, user: dict = Depends(current_user),
-            conn: sqlite3.Connection = Depends(get_db)):
-    r = row(conn.execute("SELECT p.*, COALESCE(NULLIF(u.display_name, ''), u.username, '') AS owner "
-                         "FROM user_profiles p LEFT JOIN users u ON u.id = p.user_id WHERE p.id = ?", (pid,)))
+def get_one(
+    pid: int, model: str | None = None, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)
+):
+    r = row(
+        conn.execute(
+            "SELECT p.*, COALESCE(NULLIF(u.display_name, ''), u.username, '') AS owner "
+            "FROM user_profiles p LEFT JOIN users u ON u.id = p.user_id WHERE p.id = ?",
+            (pid,),
+        )
+    )
     if not r:
         raise HTTPException(404, {"code": "profile_unknown"})
     r["data"] = json.loads(r["data"] or "{}")
     kind = r["kind"]
     models = _models(conn)
     if kind == "machine":
-        return {**_public(r, user), "fields": [], "defaults": {}, "set": {}, "other": sorted(r["data"]),
-                "model": None, "models": [], "base": _machine_base(r["inherits"])[0], "fallback": False}
+        return {
+            **_public(r, user),
+            "fields": [],
+            "defaults": {},
+            "set": {},
+            "other": sorted(r["data"]),
+            "model": None,
+            "models": [],
+            "base": _machine_base(r["inherits"])[0],
+            "fallback": False,
+        }
     model_id = model if model and model in models else models[0]
     inherits, data = _chain(conn, kind, r)
     try:
@@ -425,10 +588,17 @@ def get_one(pid: int, model: str | None = None, user: dict = Depends(current_use
         if v is not None:
             defaults[f["key"]] = v
     known = {k for f in FIELDS[kind] for k in (f["key"], *f.get("also", []))}
-    return {**_public(r, user), "fields": FIELDS[kind], "defaults": defaults, "set": _values(kind, r["data"]),
-            "other": sorted(k for k in r["data"] if k not in known),
-            "model": model_id, "models": [{"id": mid, "label": catalog.model(mid)["label"]} for mid in models],
-            "base": base.get("name", ""), "fallback": fallback}
+    return {
+        **_public(r, user),
+        "fields": FIELDS[kind],
+        "defaults": defaults,
+        "set": _values(kind, r["data"]),
+        "other": sorted(k for k in r["data"] if k not in known),
+        "model": model_id,
+        "models": [{"id": mid, "label": catalog.model(mid)["label"]} for mid in models],
+        "base": base.get("name", ""),
+        "fallback": fallback,
+    }
 
 
 class ProfileIn(BaseModel):
@@ -440,12 +610,16 @@ class ProfileIn(BaseModel):
 
 class ProfilePatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
-    values: dict = Field(default_factory=dict)   # field → value, None = back to the base profile
+    values: dict = Field(default_factory=dict)  # field → value, None = back to the base profile
 
 
 def _name_taken(conn, kind: str, name: str, user_id: int, not_id: int = 0) -> bool:
-    return bool(conn.execute("SELECT 1 FROM user_profiles WHERE kind = ? AND name = ? AND user_id = ? AND id != ?",
-                             (kind, name, user_id, not_id)).fetchone())
+    return bool(
+        conn.execute(
+            "SELECT 1 FROM user_profiles WHERE kind = ? AND name = ? AND user_id = ? AND id != ?",
+            (kind, name, user_id, not_id),
+        ).fetchone()
+    )
 
 
 @router.post("")
@@ -461,14 +635,17 @@ def create_profile(body: ProfileIn, user: dict = Depends(current_user), conn: sq
     with transaction(conn):
         if _name_taken(conn, body.kind, name, user["id"]):
             raise HTTPException(409, {"code": "name_taken"})
-        cur = conn.execute("INSERT INTO user_profiles(user_id, kind, name, inherits, data) VALUES (?,?,?,?,?)",
-                           (user["id"], body.kind, name, body.inherits, json.dumps(data)))
+        cur = conn.execute(
+            "INSERT INTO user_profiles(user_id, kind, name, inherits, data) VALUES (?,?,?,?,?)",
+            (user["id"], body.kind, name, body.inherits, json.dumps(data)),
+        )
     return {"id": cur.lastrowid}
 
 
 @router.put("/{pid}")
-def update_profile(pid: int, body: ProfilePatch, user: dict = Depends(current_user),
-                   conn: sqlite3.Connection = Depends(get_db)):
+def update_profile(
+    pid: int, body: ProfilePatch, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)
+):
     r = row(conn.execute("SELECT * FROM user_profiles WHERE id = ?", (pid,)))
     if not r:
         raise HTTPException(404, {"code": "profile_unknown"})
@@ -481,8 +658,10 @@ def update_profile(pid: int, body: ProfilePatch, user: dict = Depends(current_us
     with transaction(conn):
         if name != r["name"] and _name_taken(conn, r["kind"], name, r["user_id"] or user["id"], pid):
             raise HTTPException(409, {"code": "name_taken"})
-        conn.execute("UPDATE user_profiles SET name = ?, data = ?, updated_at = ? WHERE id = ?",
-                     (name, json.dumps(data), _now(), pid))
+        conn.execute(
+            "UPDATE user_profiles SET name = ?, data = ?, updated_at = ? WHERE id = ?",
+            (name, json.dumps(data), _now(), pid),
+        )
     return {"ok": True}
 
 
@@ -493,16 +672,19 @@ def delete_profile(pid: int, user: dict = Depends(current_user), conn: sqlite3.C
         raise HTTPException(404, {"code": "profile_unknown"})
     if not _can_edit(user, r):
         raise HTTPException(403, {"code": "not_owner"})
-    if r["kind"] == "machine" and conn.execute("SELECT 1 FROM printers WHERE model = ?",
-                                               (machines.USER + str(pid),)).fetchone():
+    if (
+        r["kind"] == "machine"
+        and conn.execute("SELECT 1 FROM printers WHERE model = ?", (machines.USER + str(pid),)).fetchone()
+    ):
         raise HTTPException(409, {"code": "profile_in_use"})
     conn.execute("DELETE FROM user_profiles WHERE id = ?", (pid,))
     return {"ok": True}
 
 
 @router.post("/import")
-async def import_profiles(file: UploadFile = File(...), user: dict = Depends(current_user),
-                          conn: sqlite3.Connection = Depends(get_db)):
+async def import_profiles(
+    file: UploadFile = File(...), user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)
+):
     content = await file.read(MAX_UPLOAD + 1)
     if len(content) > MAX_UPLOAD:
         raise HTTPException(413, {"code": "import_too_large"})
@@ -516,15 +698,23 @@ async def import_profiles(file: UploadFile = File(...), user: dict = Depends(cur
             if it.get("skip"):
                 skipped.append({"name": it["name"], "reason": it["reason"]})
                 continue
-            old = row(conn.execute("SELECT id FROM user_profiles WHERE kind = ? AND name = ? AND user_id = ?",
-                                   (it["kind"], it["name"], user["id"])))
+            old = row(
+                conn.execute(
+                    "SELECT id FROM user_profiles WHERE kind = ? AND name = ? AND user_id = ?",
+                    (it["kind"], it["name"], user["id"]),
+                )
+            )
             if old:
-                conn.execute("UPDATE user_profiles SET inherits = ?, data = ?, updated_at = ? WHERE id = ?",
-                             (it["inherits"], json.dumps(it["data"]), _now(), old["id"]))
+                conn.execute(
+                    "UPDATE user_profiles SET inherits = ?, data = ?, updated_at = ? WHERE id = ?",
+                    (it["inherits"], json.dumps(it["data"]), _now(), old["id"]),
+                )
                 updated.append({"id": old["id"], "kind": it["kind"], "name": it["name"]})
             else:
-                cur = conn.execute("INSERT INTO user_profiles(user_id, kind, name, inherits, data) VALUES (?,?,?,?,?)",
-                                   (user["id"], it["kind"], it["name"], it["inherits"], json.dumps(it["data"])))
+                cur = conn.execute(
+                    "INSERT INTO user_profiles(user_id, kind, name, inherits, data) VALUES (?,?,?,?,?)",
+                    (user["id"], it["kind"], it["name"], it["inherits"], json.dumps(it["data"])),
+                )
                 imported.append({"id": cur.lastrowid, "kind": it["kind"], "name": it["name"]})
     return {"imported": imported, "updated": updated, "skipped": skipped}
 

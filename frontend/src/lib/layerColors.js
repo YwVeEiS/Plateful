@@ -2,7 +2,8 @@
 // filaments: per filament (= tool T0, T1 … in the G-code) { color, type, slot } of the slot it was mapped to.
 // The G-code itself only knows the colours of the file (Orca's default for an STL), not what is loaded.
 
-export const hex = (c) => (typeof c === 'string' && /^#?[0-9a-f]{6}/i.test(c) ? '#' + c.replace('#', '').slice(0, 6) : null);
+export const hex = (c) =>
+  typeof c === 'string' && /^#?[0-9a-f]{6}/i.test(c) ? '#' + c.replace('#', '').slice(0, 6) : null;
 
 const FALLBACK = '#c9ccd1';
 

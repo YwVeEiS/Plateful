@@ -2,8 +2,20 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  precheck, checkBed, checkAms, checkEnclosure, checkDamp, checkOpenSpool, checkSupports, checkStand, checkOrca,
-  checkNozzle, checkShort, checkLanes, tooDamp, EXTERNAL,
+  precheck,
+  checkBed,
+  checkAms,
+  checkEnclosure,
+  checkDamp,
+  checkOpenSpool,
+  checkSupports,
+  checkStand,
+  checkOrca,
+  checkNozzle,
+  checkShort,
+  checkLanes,
+  tooDamp,
+  EXTERNAL,
 } from './precheck.js';
 import { materialKey, bedFit, betterBed, enclosed, MATERIALS } from './materials.js';
 
@@ -75,7 +87,11 @@ test('bed: fine or unknown material → nothing', () => {
 });
 
 test('bed: two materials in one note, no fix when the printer has no better plate', () => {
-  const r = checkBed({ printer: { ...u1, plates: ['smooth'] }, plate: 'smooth', filaments: [fil('PETG'), fil('TPU', null, 1)] });
+  const r = checkBed({
+    printer: { ...u1, plates: ['smooth'] },
+    plate: 'smooth',
+    filaments: [fil('PETG'), fil('TPU', null, 1)],
+  });
   assert.equal(r.length, 1);
   assert.equal(r[0].vars.mat, 'PETG, TPU');
   assert.equal(r[0].fix, null);
@@ -104,7 +120,9 @@ test('ams: several colours or no external spool → note without fix', () => {
 });
 
 test('enclosure: ABS/ASA on an open printer only', () => {
-  assert.deepEqual(ids(checkEnclosure({ printer: u1, filaments: [fil('ASA'), fil('ABS', null, 1)] })), ['enclosure:ASA+ABS']);
+  assert.deepEqual(ids(checkEnclosure({ printer: u1, filaments: [fil('ASA'), fil('ABS', null, 1)] })), [
+    'enclosure:ASA+ABS',
+  ]);
   assert.deepEqual(checkEnclosure({ printer: bambu, filaments: [fil('ASA')] }), []);
   assert.deepEqual(checkEnclosure({ printer: u1, filaments: [fil('PLA'), fil('PETG', null, 1)] }), []);
   assert.deepEqual(checkEnclosure({ printer: null, filaments: [fil('ASA')] }), []);
@@ -123,15 +141,24 @@ test('damp: Bambu level 1 is the dampest, 5 the driest', () => {
 });
 
 test('damp: PETG in a damp AMS → dry it', () => {
-  const r = checkDamp({ filaments: [fil('PETG', slot(0, 'A1', { humidity_level: 1 })), fil('PLA', slot(1, 'A2', { humidity_level: 1 }), 1)] });
+  const r = checkDamp({
+    filaments: [fil('PETG', slot(0, 'A1', { humidity_level: 1 })), fil('PLA', slot(1, 'A2', { humidity_level: 1 }), 1)],
+  });
   assert.deepEqual(ids(r), ['damp:PETG']);
   assert.deepEqual(r[0].vars, { mat: 'PETG', slot: 'A1', temp: 65, hours: 8 });
 });
 
 test('open spool: Spoolman first use long ago, hygroscopic only', () => {
   const now = Date.parse('2026-12-15T12:00:00');
-  const spools = [{ id: 1, first_used: '2026-10-01 10:00:00' }, { id: 2, first_used: '2026-12-01 10:00:00' }];
-  const ctx = (type, id, extra = {}) => ({ now, spools, filaments: [fil(type, slot(0, '1', { spool_id: id, ...extra }))] });
+  const spools = [
+    { id: 1, first_used: '2026-10-01 10:00:00' },
+    { id: 2, first_used: '2026-12-01 10:00:00' },
+  ];
+  const ctx = (type, id, extra = {}) => ({
+    now,
+    spools,
+    filaments: [fil(type, slot(0, '1', { spool_id: id, ...extra }))],
+  });
   const r = checkOpenSpool(ctx('PA', 1));
   assert.deepEqual(ids(r), ['open:PA']);
   assert.equal(r[0].vars.weeks, 10);
@@ -177,21 +204,47 @@ test('orca: known warnings in plain words, the rest as Orca says it', () => {
   assert.equal(closed[2].key, 'orca_other');
   assert.equal(closed[2].vars.msg, 'Something new');
   // open printer: no door to open, the bed note would only confuse
-  assert.deepEqual(ids(checkOrca({ printer: u1, warnings, basic: { supports: 'auto' } })), ['orca:orca_floating', 'orca:Something new']);
+  assert.deepEqual(ids(checkOrca({ printer: u1, warnings, basic: { supports: 'auto' } })), [
+    'orca:orca_floating',
+    'orca:Something new',
+  ]);
 });
 
 test('nozzle and short spool stay, they cannot be hidden', () => {
   assert.equal(checkNozzle({ warnings: [{ code: 'nozzle_too_soft' }] })[0].sticky, true);
   assert.deepEqual(checkNozzle({ warnings: [] }), []);
-  const r = checkShort({ short: [{ spool_id: 3, missing: '12 g', slot: 'A2' }, { spool_id: 4, missing: '5 g', slot: null }] });
-  assert.deepEqual(r.map((x) => [x.id, x.key, x.sticky]), [['short:3', 'short', true], ['short:4', 'short_any', true]]);
+  const r = checkShort({
+    short: [
+      { spool_id: 3, missing: '12 g', slot: 'A2' },
+      { spool_id: 4, missing: '5 g', slot: null },
+    ],
+  });
+  assert.deepEqual(
+    r.map((x) => [x.id, x.key, x.sticky]),
+    [
+      ['short:3', 'short', true],
+      ['short:4', 'short_any', true],
+    ],
+  );
 });
 
 test('precheck: all together, nothing for a plain PLA print', () => {
-  const plain = { printer: bambu, plate: 'textured', tools: [slot(0, 'A1')], filaments: [fil('PLA', slot(0, 'A1', { humidity_level: 4 }))],
-    smart: { supports: 'off', adhesion: 'auto', footprint: 400, height: 20 }, basic: { supports: 'off', adhesion: 'auto' }, warnings: [] };
+  const plain = {
+    printer: bambu,
+    plate: 'textured',
+    tools: [slot(0, 'A1')],
+    filaments: [fil('PLA', slot(0, 'A1', { humidity_level: 4 }))],
+    smart: { supports: 'off', adhesion: 'auto', footprint: 400, height: 20 },
+    basic: { supports: 'off', adhesion: 'auto' },
+    warnings: [],
+  };
   assert.deepEqual(precheck(plain), []);
-  const risky = { ...plain, printer: u1, plate: 'smooth', filaments: [fil('PETG', slot(0, '1')), fil('ASA', slot(1, '2'), 1)] };
+  const risky = {
+    ...plain,
+    printer: u1,
+    plate: 'smooth',
+    filaments: [fil('PETG', slot(0, '1')), fil('ASA', slot(1, '2'), 1)],
+  };
   assert.deepEqual(ids(precheck(risky)), ['bed:PETG:smooth', 'enclosure:ASA']);
 });
 

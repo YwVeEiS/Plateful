@@ -54,7 +54,8 @@ export default {
     title: 'Queue',
     subtitle: 'For the next free printer',
     empty_title: 'No orders',
-    empty_text: 'On the print page choose “Next free printer” as the printer and queue it. The order then goes to the first printer that fits and becomes free.',
+    empty_text:
+      'On the print page choose “Next free printer” as the printer and queue it. The order then goes to the first printer that fits and becomes free.',
     group_open: 'Waiting',
     group_ended: 'Done',
     status: {

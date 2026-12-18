@@ -25,7 +25,9 @@
   let picking = $state(false);
   let picked = $state(null); // entry from the picker (label, protocol) until the catalog knows the model
 
-  const formProtocol = $derived(form ? (picked?.id === form.model ? picked.protocol : store.catalog?.models?.[form.model]?.protocol) : null);
+  const formProtocol = $derived(
+    form ? (picked?.id === form.model ? picked.protocol : store.catalog?.models?.[form.model]?.protocol) : null,
+  );
   const isBambu = $derived(formProtocol === 'bambu');
   const isPrusa = $derived(formProtocol === 'prusalink');
   const isAnycubic = $derived(formProtocol === 'anycubic');
@@ -117,16 +119,35 @@
         <Row title={t('add.none_found')} />
       {/if}
       {#each found as f (f.host + (f.serial || ''))}
-        <Row icon="printer" title={f.name || modelLabel(f.model)} subtitle={subtitle(f)} disabled={f.known} onclick={() => pick(f)} chevron />
+        <Row
+          icon="printer"
+          title={f.name || modelLabel(f.model)}
+          subtitle={subtitle(f)}
+          disabled={f.known}
+          onclick={() => pick(f)}
+          chevron
+        />
       {/each}
     </List>
     <div class="row-btns">
-      <Button kind="secondary" busy={searching} onclick={search}><Icon name="refresh" size={17} stroke={2} />{t('add.search_again')}</Button>
+      <Button kind="secondary" busy={searching} onclick={search}>
+        <Icon name="refresh" size={17} stroke={2} />{t('add.search_again')}
+      </Button>
       <Button kind="plain" onclick={manual}>{t('add.manual')}</Button>
     </div>
   {:else if picking}
-    <ModelPicker value={form.model} protocol={form.protocol} onpick={(id, m) => { form.model = id; picked = m; picking = false; }} />
-    <Button kind="plain" full onclick={() => (form.model ? (picking = false) : (form = null))}>{t('common.back')}</Button>
+    <ModelPicker
+      value={form.model}
+      protocol={form.protocol}
+      onpick={(id, m) => {
+        form.model = id;
+        picked = m;
+        picking = false;
+      }}
+    />
+    <Button kind="plain" full onclick={() => (form.model ? (picking = false) : (form = null))}>
+      {t('common.back')}
+    </Button>
   {:else}
     <form onsubmit={save}>
       <List header={t('add.model')} footer={t('add.model_hint')}>
@@ -136,10 +157,22 @@
       <Field label={t('printers.host')} hint={t('add.host_hint')} bind:value={form.host} required inputmode="decimal" />
       {#if isBambu}
         <Field label={t('add.serial')} hint={t('add.serial_hint')} bind:value={form.serial} required />
-        <Field label={t('printers.access_code')} hint={t('add.access_code_hint')} bind:value={form.access_code} type="password" required />
+        <Field
+          label={t('printers.access_code')}
+          hint={t('add.access_code_hint')}
+          bind:value={form.access_code}
+          type="password"
+          required
+        />
         <p class="note">{t('add.lan_note')}</p>
       {:else if isPrusa}
-        <Field label={t('add.prusa_password')} hint={t('add.prusa_password_hint')} bind:value={form.access_code} type="password" required />
+        <Field
+          label={t('add.prusa_password')}
+          hint={t('add.prusa_password_hint')}
+          bind:value={form.access_code}
+          type="password"
+          required
+        />
       {:else if isAnycubic}
         <List footer={t('anycubic.rinkhals_hint')}>
           <Row title={t('anycubic.rinkhals')}>

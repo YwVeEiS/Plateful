@@ -99,14 +99,19 @@
             <span class="text">
               <span class="when">{formatDate(it.finished_at || it.started_at, { time: true })}</span>
               <span class="sub">{it.printer || '–'}</span>
-              <span class="status {it.status}" class:bad={it.rating === 'bad'}>{t(`library.history_status.${it.status}`)}{#if it.status === 'done' && it.rating === 'bad'} · {t('trouble.history_bad')}{/if}</span>
+              <span class="status {it.status}" class:bad={it.rating === 'bad'}>
+                {t(`library.history_status.${it.status}`)}{#if it.status === 'done' && it.rating === 'bad'}
+                  · {t('trouble.history_bad')}{/if}
+              </span>
             </span>
           </div>
           {#if settings(it.settings)}<p class="line">{settings(it.settings)}</p>{/if}
           {#if it.filaments?.length}
             <p class="line fils">
               {#each it.filaments as f, i (i)}
-                <span class="fil"><span class="dot" style:background={f.color || 'var(--fill-2)'}></span>{f.material || '?'}</span>
+                <span class="fil">
+                  <span class="dot" style:background={f.color || 'var(--fill-2)'}></span>{f.material || '?'}
+                </span>
               {/each}
             </p>
           {/if}

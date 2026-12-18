@@ -75,12 +75,30 @@
             {#if !isExpert(session.user?.settings) && hasExplain(f.key, t)}
               {@const [head, last] = splitLast(label(f))}
               <!-- the ⓘ stays with the last word when the label wraps -->
-              <span class="text">{head}<span class="nowrap">{last}<button class="help" type="button" onclick={() => explain(f)} aria-label={t('explain.open', { name: label(f) })} data-help={f.key}><Icon name="info" size={16} stroke={2} /></button></span></span>
+              <span class="text">
+                {head}<span class="nowrap">
+                  {last}<button
+                    class="help"
+                    type="button"
+                    onclick={() => explain(f)}
+                    aria-label={t('explain.open', { name: label(f) })}
+                    data-help={f.key}
+                  >
+                    <Icon name="info" size={16} stroke={2} />
+                  </button>
+                </span>
+              </span>
             {:else}
               <span class="text">{label(f)}</span>
             {/if}
             {#if mod && !disabled}
-              <button class="reset" type="button" onclick={() => set(f, null)} aria-label={t('adv.reset')} title={t('adv.reset_to', { v: defaults[f.key] ?? '–' })}>
+              <button
+                class="reset"
+                type="button"
+                onclick={() => set(f, null)}
+                aria-label={t('adv.reset')}
+                title={t('adv.reset_to', { v: defaults[f.key] ?? '–' })}
+              >
                 <Icon name="undo" size={14} stroke={2.2} />
               </button>
             {/if}
@@ -88,10 +106,18 @@
           {#if f.type === 'bool'}
             <Switch checked={!!current(f)} {disabled} onchange={(v) => set(f, v)} label={label(f)} />
           {:else if f.type === 'enum'}
-            <select class="select" value={current(f) ?? ''} {disabled} onchange={(e) => set(f, e.currentTarget.value)} aria-label={label(f)}>
+            <select
+              class="select"
+              value={current(f) ?? ''}
+              {disabled}
+              onchange={(e) => set(f, e.currentTarget.value)}
+              aria-label={label(f)}
+            >
               {#if current(f) == null}<option value="">–</option>{/if}
               {#each f.options as o (o)}<option value={o}>{optLabel(f, o)}</option>{/each}
-              {#if current(f) != null && !f.options.includes(current(f))}<option value={current(f)}>{current(f)}</option>{/if}
+              {#if current(f) != null && !f.options.includes(current(f))}<option value={current(f)}>
+                  {current(f)}
+                </option>{/if}
             </select>
           {:else}
             <span class="num">

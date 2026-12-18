@@ -24,8 +24,11 @@ def test_setup_flow(client):
     s = client.get("/api/auth/state").json()
     assert s["setup_needed"] is False
     assert s["user"]["username"] == "admin"
-    assert {k: s["app"][k] for k in ("instance_name", "default_language", "accent")} == \
-        {"instance_name": "Werkstatt", "default_language": "de", "accent": "green"}
+    assert {k: s["app"][k] for k in ("instance_name", "default_language", "accent")} == {
+        "instance_name": "Werkstatt",
+        "default_language": "de",
+        "accent": "green",
+    }
     # second time doesn't work
     r = client.post("/api/auth/setup", json={"username": "x", "password": "geheim123"})
     assert r.status_code == 409
@@ -65,7 +68,9 @@ def test_invite_register_roles(client, admin):
 
 
 def test_settings(client, admin):
-    r = client.put("/api/me/settings", json={"settings": {"theme": "dark", "accent": "pink", "language": "xx", "foo": 1}})
+    r = client.put(
+        "/api/me/settings", json={"settings": {"theme": "dark", "accent": "pink", "language": "xx", "foo": 1}}
+    )
     s = r.json()["settings"]
     assert s["theme"] == "dark" and s["accent"] == "pink" and s["language"] == "auto"
     assert "foo" not in s
@@ -76,8 +81,15 @@ def test_settings_precheck(client, admin):
     assert s["precheck"] is True and s["precheck_hidden"] == []
     assert s["expert"] is False
     long_id = "x" * 500
-    r = client.put("/api/me/settings", json={"settings": {
-        "precheck": False, "precheck_hidden": ["bed:petg:smooth", 3, "", long_id, "bed:petg:smooth", "supports"]}})
+    r = client.put(
+        "/api/me/settings",
+        json={
+            "settings": {
+                "precheck": False,
+                "precheck_hidden": ["bed:petg:smooth", 3, "", long_id, "bed:petg:smooth", "supports"],
+            }
+        },
+    )
     s = r.json()["settings"]
     assert s["precheck"] is False and s["precheck_hidden"] == ["bed:petg:smooth", "supports"]
     # kept on the account, other settings stay
@@ -85,7 +97,9 @@ def test_settings_precheck(client, admin):
     s = client.get("/api/me").json()["user"]["settings"]
     assert s["precheck"] is False and s["precheck_hidden"] == ["bed:petg:smooth", "supports"] and s["theme"] == "dark"
     # wrong type is ignored, the list is capped
-    r = client.put("/api/me/settings", json={"settings": {"precheck": "no", "precheck_hidden": [f"n{i}" for i in range(300)]}})
+    r = client.put(
+        "/api/me/settings", json={"settings": {"precheck": "no", "precheck_hidden": [f"n{i}" for i in range(300)]}}
+    )
     s = r.json()["settings"]
     assert s["precheck"] is False and len(s["precheck_hidden"]) == 200 and s["precheck_hidden"][-1] == "n299"
 
@@ -99,7 +113,9 @@ def test_admin_app_settings(client, admin):
 def test_password_reset(client, admin):
     code = client.post("/api/admin/invites", json={}).json()["code"]
     other = TestClient(client.app, headers={"X-Plateful": "1"})
-    uid = other.post("/api/auth/register", json={"username": "anna", "password": "geheim123", "code": code}).json()["user"]["id"]
+    uid = other.post("/api/auth/register", json={"username": "anna", "password": "geheim123", "code": code}).json()[
+        "user"
+    ]["id"]
     token = client.post(f"/api/admin/users/{uid}/reset").json()["token"]
     assert other.post("/api/auth/reset", json={"token": token, "password": "neuesPasswort"}).status_code == 200
     assert other.post("/api/auth/login", json={"username": "anna", "password": "neuesPasswort"}).status_code == 200

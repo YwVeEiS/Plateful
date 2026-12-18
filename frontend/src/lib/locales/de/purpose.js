@@ -20,19 +20,22 @@ export default {
       quality: {
         what: 'Wie fein gedruckt wird. Dahinter steckt vor allem die Schichtdicke: Fein heißt dünne Schichten.',
         when: 'Fein für Figuren und Sichtteile, Schnell für Halter und Tests, sonst Normal.',
-        effect: 'Feiner: glattere Rundungen, aber deutlich länger. Schneller: man sieht die Schichten mehr, dafür ist der Druck früher fertig.',
+        effect:
+          'Feiner: glattere Rundungen, aber deutlich länger. Schneller: man sieht die Schichten mehr, dafür ist der Druck früher fertig.',
         example: 'Eine Figur in Fein, ein Kabelhalter in Schnell.',
       },
       strength: {
         what: 'Wie viele Wände das Teil bekommt und wie dicht es innen gefüllt ist.',
         when: 'Stabil für Teile, die etwas tragen oder halten. Leicht für Deko und Tests.',
-        effect: 'Stabiler: hält mehr aus, braucht aber mehr Filament und Zeit. Leichter: spart Material, bricht schneller.',
+        effect:
+          'Stabiler: hält mehr aus, braucht aber mehr Filament und Zeit. Leichter: spart Material, bricht schneller.',
         example: 'Ein Regalhalter in Stabil, eine Vase in Leicht.',
       },
       supports: {
         what: 'Stützen tragen Teile, die frei in der Luft hängen. Nach dem Druck brichst du sie ab.',
         when: 'Wenn das Modell Überhänge hat, die steiler als etwa 45° sind, oder Brücken ohne Halt.',
-        effect: '„Automatisch“ stützt nur von der Platte aus, „Überall“ auch auf dem Modell selbst. Mit Stützen wird die Unterseite rauer und es dauert länger.',
+        effect:
+          '„Automatisch“ stützt nur von der Platte aus, „Überall“ auch auf dem Modell selbst. Mit Stützen wird die Unterseite rauer und es dauert länger.',
         example: 'Ein ausgestreckter Arm einer Figur braucht Stützen, ein Würfel nicht.',
       },
       adhesion: {
@@ -44,7 +47,8 @@ export default {
       bed: {
         what: 'Welche Druckplatte gerade im Drucker liegt. Danach richtet sich die Betttemperatur.',
         when: 'Immer, wenn du die Platte wechselst. Sie muss zur Platte im Drucker passen.',
-        effect: 'Die Unterseite bekommt die Oberfläche der Platte: texturiert matt und griffig, glatt glänzend, Schimmer mit Glitzer.',
+        effect:
+          'Die Unterseite bekommt die Oberfläche der Platte: texturiert matt und griffig, glatt glänzend, Schimmer mit Glitzer.',
         example: 'Ein Schild mit glänzender Rückseite: glatte Platte.',
       },
     },

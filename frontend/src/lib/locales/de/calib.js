@@ -9,7 +9,8 @@ export default {
   },
   calib: {
     title: 'Kalibrieren',
-    intro: 'Ein neues Filament druckt sauberer, wenn ein paar Werte passen. Testdruck starten, das schönste Feld antippen, fertig. Der Wert landet in einem eigenen Filamentprofil für diesen Slot.',
+    intro:
+      'Ein neues Filament druckt sauberer, wenn ein paar Werte passen. Testdruck starten, das schönste Feld antippen, fertig. Der Wert landet in einem eigenen Filamentprofil für diesen Slot.',
     printer: 'Drucker',
     slot: 'Slot',
     slot_empty: 'leer',
@@ -18,12 +19,14 @@ export default {
     profile: 'Filamentprofil',
     own: 'eigenes Profil',
     tests: 'Tests',
-    tests_footer: 'Am besten in dieser Reihenfolge: Temperatur, Flow, Pressure Advance, danach Rückzug und Max. Volumenstrom, zum Schluss Passung und Schrumpfung.',
+    tests_footer:
+      'Am besten in dieser Reihenfolge: Temperatur, Flow, Pressure Advance, danach Rückzug und Max. Volumenstrom, zum Schluss Passung und Schrumpfung.',
     estimate: 'ca. {min} min · {g} g',
     done_once: 'schon kalibriert',
     unavailable: 'Das Testmodell fehlt in der Slicer-Installation.',
     experimental: 'experimentell',
-    experimental_text: 'Für diesen Drucker ist der Test experimentell: Der Befehl wird geschrieben, aber nicht geprüft.',
+    experimental_text:
+      'Für diesen Drucker ist der Test experimentell: Der Befehl wird geschrieben, aber nicht geprüft.',
     more: 'Mehr',
     adjust: 'Anpassen',
     start: 'Starten',
@@ -43,7 +46,8 @@ export default {
       flow: 'Kleine Felder mit etwas mehr oder weniger Material. Das glatteste Feld zeigt, wie viel Filament wirklich gebraucht wird.',
       pa: 'Ein Turm mit scharfen Ecken. Wo die Ecken am saubersten sind, passt der Wert für gleichmäßige Kanten.',
     },
-    x1_pa: 'Dein X1C kann PA selbst messen: Mit „Flow Dynamics vom Drucker messen lassen“ beim Druckstart tastet er mit dem Lidar eine kurze Linie ab und nimmt den gemessenen Wert, das kostet jedes Mal einige Minuten. Dieser Test ist die Alternative: einmal messen, der Wert landet im Profil, danach ist der Schalter beim Druckstart von selbst aus.',
+    x1_pa:
+      'Dein X1C kann PA selbst messen: Mit „Flow Dynamics vom Drucker messen lassen“ beim Druckstart tastet er mit dem Lidar eine kurze Linie ab und nimmt den gemessenen Wert, das kostet jedes Mal einige Minuten. Dieser Test ist die Alternative: einmal messen, der Wert landet im Profil, danach ist der Schalter beim Druckstart von selbst aus.',
     // run
     prepare: 'Testdruck wird vorbereitet …',
     preview: 'Vorschau',

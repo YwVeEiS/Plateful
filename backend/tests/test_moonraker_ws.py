@@ -2,6 +2,7 @@
 
 A fake Moonraker: a real WebSocket server on localhost (JSON-RPC like Moonraker) and the HTTP API
 through httpx.MockTransport."""
+
 import asyncio
 import copy
 import json
@@ -13,8 +14,20 @@ import websockets
 from app.printers import moonraker
 from app.printers.moonraker import MoonrakerAdapter
 
-OBJECTS = ["print_stats", "virtual_sdcard", "display_status", "heater_bed", "webhooks", "toolhead", "gcode_move",
-           "extruder", "extruder1", "fan", "exclude_object", "gcode_macro PAUSE"]
+OBJECTS = [
+    "print_stats",
+    "virtual_sdcard",
+    "display_status",
+    "heater_bed",
+    "webhooks",
+    "toolhead",
+    "gcode_move",
+    "extruder",
+    "extruder1",
+    "fan",
+    "exclude_object",
+    "gcode_macro PAUSE",
+]
 
 
 def _status():
@@ -50,8 +63,10 @@ class FakeMoonraker:
             return httpx.Response(200, json={"result": {"objects": OBJECTS}})
         if p == "/printer/objects/query":
             if "configfile" in str(req.url.query):
-                return httpx.Response(200, json={"result": {"status": {"configfile": {"settings": {
-                    "extruder": {"nozzle_diameter": 0.4}}}}}})
+                return httpx.Response(
+                    200,
+                    json={"result": {"status": {"configfile": {"settings": {"extruder": {"nozzle_diameter": 0.4}}}}}},
+                )
             self.queries += 1
             return httpx.Response(200, json={"result": {"eventtime": 1.0, "status": copy.deepcopy(self.status)}})
         if p == "/server/webcams/list":
@@ -73,8 +88,9 @@ class FakeMoonraker:
                     objs = msg["params"]["objects"]
                     self.subscribes.append(objs)
                     snap = {o: copy.deepcopy(v) for o, v in self.status.items() if o in objs}
-                    await ws.send(json.dumps({"jsonrpc": "2.0", "id": msg["id"],
-                                              "result": {"eventtime": 1.0, "status": snap}}))
+                    await ws.send(
+                        json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": {"eventtime": 1.0, "status": snap}})
+                    )
         except websockets.ConnectionClosed:
             pass
         finally:
@@ -167,9 +183,18 @@ def test_update_arrives_at_once_and_keeps_the_other_fields(monkeypatch):
         try:
             assert await _until(lambda: a.link == "ws")
             t0 = time.monotonic()
-            await fake.push({"print_stats": {"state": "printing", "filename": "plateful/Cube.gcode",
-                                             "print_duration": 100, "info": {"current_layer": 3, "total_layer": 50}},
-                             "virtual_sdcard": {"progress": 0.1}, "extruder": {"target": 220}})
+            await fake.push(
+                {
+                    "print_stats": {
+                        "state": "printing",
+                        "filename": "plateful/Cube.gcode",
+                        "print_duration": 100,
+                        "info": {"current_layer": 3, "total_layer": 50},
+                    },
+                    "virtual_sdcard": {"progress": 0.1},
+                    "extruder": {"target": 220},
+                }
+            )
             assert await _until(lambda: a.state["status"] == "printing")
             assert time.monotonic() - t0 < 0.5  # polling would take up to 5 s
             st = a.state
@@ -252,6 +277,7 @@ def test_no_moonraker_at_all_goes_offline(monkeypatch):
 
         async def down(_req):
             raise httpx.ConnectError("refused")
+
         fake.http = down
         a, _ = await _adapter(fake, interval=0.05)
         a.state["status"] = "idle"
@@ -294,17 +320,31 @@ def test_refill_decision_still_runs_without_updates(monkeypatch):
 
     async def run():
         fake = FakeMoonraker()
-        fake.status.update({
-            "print_stats": {"state": "paused", "filename": "plateful/B.gcode", "print_duration": 10,
-                            "info": {"current_layer": 5}, "message": "",
-                            "exception": {"id": 523, "index": 1, "code": 0, "message": "e1 runout"}},
-            "print_task_config": {"filament_type": ["PLA", "PLA"], "filament_vendor": ["X", "X"],
-                                  "filament_sub_type": ["", ""], "filament_color_rgba": ["FFFFFFFF"] * 2,
-                                  "extruders_replenished": [0, 1], "auto_replenish_filament": True},
-            "machine_state_manager": {"action_code": 0},
-            "filament_feed left": {"extruder0": {"channel_state": "load_finish", "filament_detected": True},
-                                   "extruder1": {"channel_state": "runout", "filament_detected": False}},
-        })
+        fake.status.update(
+            {
+                "print_stats": {
+                    "state": "paused",
+                    "filename": "plateful/B.gcode",
+                    "print_duration": 10,
+                    "info": {"current_layer": 5},
+                    "message": "",
+                    "exception": {"id": 523, "index": 1, "code": 0, "message": "e1 runout"},
+                },
+                "print_task_config": {
+                    "filament_type": ["PLA", "PLA"],
+                    "filament_vendor": ["X", "X"],
+                    "filament_sub_type": ["", ""],
+                    "filament_color_rgba": ["FFFFFFFF"] * 2,
+                    "extruders_replenished": [0, 1],
+                    "auto_replenish_filament": True,
+                },
+                "machine_state_manager": {"action_code": 0},
+                "filament_feed left": {
+                    "extruder0": {"channel_state": "load_finish", "filament_detected": True},
+                    "extruder1": {"channel_state": "runout", "filament_detected": False},
+                },
+            }
+        )
         OBJECTS.extend(["print_task_config", "machine_state_manager"])
         await fake.start()
         a, _ = await _adapter(fake, interval=0.05)

@@ -65,7 +65,6 @@
     }
     answer({ feedback: 'real', then: 'cancel' }, 'cancel', t('detect.thanks'));
   }
-
 </script>
 
 {#if hit}
@@ -74,24 +73,46 @@
       <DetectFrame src={hit.image_url} boxes={hit.boxes} alt={t('detect.picture')} />
     {/if}
     <div class="txt">
-      <strong><Icon name="shield" size={16} stroke={2.2} /> {hit.action === 'pause' || paused ? t('detect.alert_paused') : t('detect.alert_warn')}</strong>
-      <span>{t('detect.alert_hint', { time: formatDate(hit.created_at, { time: true }), score: hit.score.toLocaleString(i18n.lang, { maximumFractionDigits: 2 }) })}</span>
+      <strong>
+        <Icon name="shield" size={16} stroke={2.2} />
+        {hit.action === 'pause' || paused ? t('detect.alert_paused') : t('detect.alert_warn')}
+      </strong>
+      <span>
+        {t('detect.alert_hint', {
+          time: formatDate(hit.created_at, { time: true }),
+          score: hit.score.toLocaleString(i18n.lang, { maximumFractionDigits: 2 }),
+        })}
+      </span>
     </div>
     <div class="btns">
       <Button kind="secondary" size="sm" busy={busy === 'false'} disabled={!!busy} onclick={falseAlarm}>
         {paused ? t('detect.false_resume') : t('detect.false_alarm')}
       </Button>
       {#if !paused && status === 'printing'}
-        <Button kind="secondary" size="sm" busy={busy === 'pause'} disabled={!!busy}
-                onclick={() => answer({ then: 'pause' }, 'pause', t('detect.thanks'))}>{t('detect.pause_now')}</Button>
+        <Button
+          kind="secondary"
+          size="sm"
+          busy={busy === 'pause'}
+          disabled={!!busy}
+          onclick={() => answer({ then: 'pause' }, 'pause', t('detect.thanks'))}
+        >
+          {t('detect.pause_now')}
+        </Button>
       {/if}
       {#if paused || status === 'printing'}
         <Button kind="danger" size="sm" busy={busy === 'cancel'} disabled={!!busy} onclick={cancel}>
           {sure ? t('detect.cancel_confirm') : t('detect.cancel')}
         </Button>
       {:else}
-        <Button kind="secondary" size="sm" busy={busy === 'real'} disabled={!!busy}
-                onclick={() => answer({ feedback: 'real' }, 'real', t('detect.thanks'))}>{t('detect.real')}</Button>
+        <Button
+          kind="secondary"
+          size="sm"
+          busy={busy === 'real'}
+          disabled={!!busy}
+          onclick={() => answer({ feedback: 'real' }, 'real', t('detect.thanks'))}
+        >
+          {t('detect.real')}
+        </Button>
       {/if}
     </div>
   </section>

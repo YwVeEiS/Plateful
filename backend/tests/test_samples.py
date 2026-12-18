@@ -7,8 +7,20 @@ from app import config, samples
 
 # a cube 10 × 10 × 10 mm from 12 triangles, outward-facing (counter-clockwise)
 V = [(0, 0, 0), (10, 0, 0), (10, 10, 0), (0, 10, 0), (0, 0, 10), (10, 0, 10), (10, 10, 10), (0, 10, 10)]
-F = [(0, 2, 1), (0, 3, 2), (4, 5, 6), (4, 6, 7), (0, 1, 5), (0, 5, 4),
-     (1, 2, 6), (1, 6, 5), (2, 3, 7), (2, 7, 6), (3, 0, 4), (3, 4, 7)]
+F = [
+    (0, 2, 1),
+    (0, 3, 2),
+    (4, 5, 6),
+    (4, 6, 7),
+    (0, 1, 5),
+    (0, 5, 4),
+    (1, 2, 6),
+    (1, 6, 5),
+    (2, 3, 7),
+    (2, 7, 6),
+    (3, 0, 4),
+    (3, 4, 7),
+]
 
 
 def write_stl(path):
@@ -27,7 +39,8 @@ def write_3mf(path):
         f'<resources><object id="1" type="model"><mesh><vertices>{verts}</vertices><triangles>{tris}</triangles>'
         '</mesh></object><object id="2" type="model"><components>'
         '<component objectid="1" transform="2 0 0 0 1 0 0 0 1 0 0 0"/></components></object></resources>'
-        '<build><item objectid="2" transform="1 0 0 0 1 0 0 0 1 100 50 0"/></build></model>')
+        '<build><item objectid="2" transform="1 0 0 0 1 0 0 0 1 100 50 0"/></build></model>'
+    )
     with zipfile.ZipFile(path, "w") as z:
         z.writestr("3D/3dmodel.model", model)
 
@@ -44,6 +57,7 @@ def models(tmp_path, monkeypatch):
 
 def test_default_dir_next_to_profiles():
     from pathlib import Path
+
     assert Path(config.ORCA_MODELS).name == "handy_models"
 
 
@@ -73,15 +87,15 @@ def test_list_only_present(client, admin, models):
     benchy = r.json()["models"][0]
     assert benchy["license"] == "CC0 1.0" and benchy["name"] == "3DBenchy.3mf"
     assert benchy["learn"] is True and benchy["next"] is None
-    assert r.json()["models"][1]["next"] == "/more/calibrate"   # tolerance test → fit calibration (K2)
+    assert r.json()["models"][1]["next"] == "/more/calibrate"  # tolerance test → fit calibration (K2)
 
 
 def test_learn_group():
     learn = [s.id for s in samples.CATALOG if s.learn]
     assert learn == ["benchy", "orca-cube", "voron-cube", "tolerance", "stringhell"]
-    assert all(s.license for s in samples.CATALOG if s.learn)   # only models with a known free licence
+    assert all(s.license for s in samples.CATALOG if s.learn)  # only models with a known free licence
     assert samples.learn_info("3DBenchy.3mf") == {"id": "benchy", "title": "3DBenchy", "next": None}
-    assert samples.learn_info("Stanford_Bunny.3mf") is None   # test model, but not for learning
+    assert samples.learn_info("Stanford_Bunny.3mf") is None  # test model, but not for learning
     assert samples.learn_info("Clip.stl") is None and samples.learn_info(None) is None
 
 
@@ -117,11 +131,15 @@ def test_take_stores_file_once(client, admin, models):
 def test_prepare_drops_bambu_app_without_project_settings(models, tmp_path):
     """Orca 2.4.1 and 2.4.2 crash on Bambu files without project settings (its own test models) unless the line is gone."""
     from app.engine import files3d
+
     src = tmp_path / "bambu.3mf"
     with zipfile.ZipFile(models / "3DBenchy.3mf") as z:
         model = z.read("3D/3dmodel.model").decode()
-    model = model.replace("<resources>", '<metadata name="Application">BambuStudio-2.1.0-alpha</metadata>'
-                          '<metadata name="BambuStudio:3mfVersion">1</metadata><resources>')
+    model = model.replace(
+        "<resources>",
+        '<metadata name="Application">BambuStudio-2.1.0-alpha</metadata>'
+        '<metadata name="BambuStudio:3mfVersion">1</metadata><resources>',
+    )
     with zipfile.ZipFile(src, "w") as z:
         z.writestr("3D/3dmodel.model", model)
     dst = tmp_path / "out.3mf"
@@ -142,12 +160,19 @@ def test_prepare_keeps_default_support_filament(models, tmp_path):
     """Bambu Studio's `*_filament = 0` ("default"): walls and infill need ≥ 1 in Orca, the supports keep 0.
     Support in filament 1 meant a filament change and a purge on every layer (31 h instead of 3.5 h)."""
     import json
+
     from app.engine import files3d
+
     src = tmp_path / "bambu.3mf"
     with zipfile.ZipFile(models / "3DBenchy.3mf") as z:
         model = z.read("3D/3dmodel.model")
-    keys = ("wall_filament", "sparse_infill_filament", "solid_infill_filament", "support_filament",
-            "support_interface_filament")
+    keys = (
+        "wall_filament",
+        "sparse_infill_filament",
+        "solid_infill_filament",
+        "support_filament",
+        "support_interface_filament",
+    )
     with zipfile.ZipFile(src, "w") as z:
         z.writestr("3D/3dmodel.model", model)
         z.writestr(files3d.PROJECT_CFG, json.dumps({k: "0" for k in keys}))
@@ -162,6 +187,7 @@ def test_swap_filament_puts_the_chosen_material_in():
     """Settings from the file, but the file has PETG where the printer holds PLA: the PLA profile replaces it,
     also in Bambu's lists per nozzle variant (filament_self_index); the colour stays."""
     from app.engine import files3d
+
     cfg = {
         "filament_settings_id": ["Bambu PLA Basic", "Bambu PETG HF"],
         "filament_type": ["PLA", "PETG"],
@@ -172,8 +198,14 @@ def test_swap_filament_puts_the_chosen_material_in():
         "hot_plate_temp": ["55", "70"],
         "supertack_plate_temp": ["45", "70"],
     }
-    prof = {"name": "Generic PLA", "filament_type": ["PLA"], "filament_id": "GFL99",
-            "nozzle_temperature": ["215"], "hot_plate_temp": ["60"], "filament_colour": ["#000000"]}
+    prof = {
+        "name": "Generic PLA",
+        "filament_type": ["PLA"],
+        "filament_id": "GFL99",
+        "nozzle_temperature": ["215"],
+        "hot_plate_temp": ["60"],
+        "filament_colour": ["#000000"],
+    }
     files3d.swap_filament(cfg, 1, prof, "Generic PLA")
     assert cfg["filament_settings_id"] == ["Bambu PLA Basic", "Generic PLA"]
     assert cfg["filament_type"] == ["PLA", "PLA"] and cfg["filament_ids"] == ["GFA00", "GFL99"]

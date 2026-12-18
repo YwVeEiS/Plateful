@@ -48,7 +48,9 @@
   const canJog = $derived(canControl && !isAnycubic);
   const cams = $derived(printer?.cameras ?? []);
   const history = $derived(
-    store.jobs.filter((j) => j.printer_id === printerId && ['done', 'failed', 'cancelled'].includes(j.status)).slice(0, 10),
+    store.jobs
+      .filter((j) => j.printer_id === printerId && ['done', 'failed', 'cancelled'].includes(j.status))
+      .slice(0, 10),
   );
 
   // last print, if it ran and ended in the last 7 days: "How did it turn out?" / "Something went wrong?"
@@ -69,7 +71,10 @@
     if (!assignFor) return { match: [], other: [] };
     const free = spoolStore.spools.filter((x) => !x.archived && (x.remaining_weight ?? 1) > 0);
     const m = (assignFor.type || '').toUpperCase();
-    return { match: free.filter((x) => x.material.toUpperCase() === m), other: free.filter((x) => x.material.toUpperCase() !== m) };
+    return {
+      match: free.filter((x) => x.material.toUpperCase() === m),
+      other: free.filter((x) => x.material.toUpperCase() !== m),
+    };
   });
 
   async function assign(spoolId) {
@@ -97,8 +102,12 @@
   let expert = $state(false);
   let repeatJob = $state(null); // job for "Print again"
   let repeatOpen = $state(false);
-  $effect(() => { if (repeatJob) repeatOpen = true; });
-  $effect(() => { if (!repeatOpen) repeatJob = null; });
+  $effect(() => {
+    if (repeatJob) repeatOpen = true;
+  });
+  $effect(() => {
+    if (!repeatOpen) repeatJob = null;
+  });
   let tempSheet = $state(null); // {heater, index, label, target}
   let tempValue = $state('');
   let confirm = $state(null); // {title, text, run}
@@ -106,7 +115,12 @@
   let macros = $state(null);
   let macroFilter = $state('');
   const shownMacros = $derived(
-    (macros ?? []).filter((m) => !macroFilter || m.name.toLowerCase().includes(macroFilter.toLowerCase()) || m.description.toLowerCase().includes(macroFilter.toLowerCase())),
+    (macros ?? []).filter(
+      (m) =>
+        !macroFilter ||
+        m.name.toLowerCase().includes(macroFilter.toLowerCase()) ||
+        m.description.toLowerCase().includes(macroFilter.toLowerCase()),
+    ),
   );
   let lines = $state([]);
   let gcode = $state('');
@@ -216,14 +230,18 @@
     await c.run();
   }
 
-  const speedOpts = $derived((isAnycubic ? [1, 2, 3] : [1, 2, 3, 4]).map((v) => ({ value: v, label: t(`detail.speed_${v}`) })));
+  const speedOpts = $derived(
+    (isAnycubic ? [1, 2, 3] : [1, 2, 3, 4]).map((v) => ({ value: v, label: t(`detail.speed_${v}`) })),
+  );
   const toolsForFilament = $derived((s.tools ?? []).filter((x) => x.index !== 254 || !x.empty));
 </script>
 
 <Page title={printer?.name ?? t('printers.title')} backTo="/" backLabel={t('printers.title')} wide>
   {#snippet actions()}
     {#if session.user?.is_admin && printer}
-      <Button kind="plain" size="sm" onclick={() => (editing = printer)} aria-label={t('printers.settings')}><Icon name="gear" size={20} /></Button>
+      <Button kind="plain" size="sm" onclick={() => (editing = printer)} aria-label={t('printers.settings')}>
+        <Icon name="gear" size={20} />
+      </Button>
     {/if}
   {/snippet}
 
@@ -242,11 +260,17 @@
         {/if}
         {#if cams.length && online}
           {#key cam}
-            {#if cam}<Camera printerId={printerId} {cam} live />{/if}
+            {#if cam}<Camera {printerId} {cam} live />{/if}
           {/key}
           {#if cams.length > 1}
             <div class="cam-switch">
-              <Segmented options={cams.map((c, i) => ({ value: c.id, label: c.name || (c.id === 'main' ? t('detail.cam_main') : t('detail.cam_n', { n: i + 1 })) }))} bind:value={cam} />
+              <Segmented
+                options={cams.map((c, i) => ({
+                  value: c.id,
+                  label: c.name || (c.id === 'main' ? t('detail.cam_main') : t('detail.cam_n', { n: i + 1 })),
+                }))}
+                bind:value={cam}
+              />
             </div>
           {/if}
         {/if}
@@ -265,22 +289,74 @@
             <div class="pad axes">
               <div class="jog">
                 <span></span>
-                <button type="button" onclick={() => control('move', { axis: 'y', dist: step }, 'move')} aria-label="Y+"><Icon name="arrow_up" size={18} stroke={2.2} /><small>Y</small></button>
+                <button
+                  type="button"
+                  onclick={() => control('move', { axis: 'y', dist: step }, 'move')}
+                  aria-label="Y+"
+                >
+                  <Icon name="arrow_up" size={18} stroke={2.2} /><small>Y</small>
+                </button>
                 <span></span>
-                <button type="button" onclick={() => control('move', { axis: 'x', dist: -step }, 'move')} aria-label="X-"><Icon name="arrow_left" size={18} stroke={2.2} /><small>X</small></button>
-                <button type="button" class="home" disabled={pending === 'home'} onclick={() => control('home')} aria-label={t('detail.home')}><Icon name="home" size={20} stroke={2} /></button>
-                <button type="button" onclick={() => control('move', { axis: 'x', dist: step }, 'move')} aria-label="X+"><Icon name="arrow_right" size={18} stroke={2.2} /><small>X</small></button>
+                <button
+                  type="button"
+                  onclick={() => control('move', { axis: 'x', dist: -step }, 'move')}
+                  aria-label="X-"
+                >
+                  <Icon name="arrow_left" size={18} stroke={2.2} /><small>X</small>
+                </button>
+                <button
+                  type="button"
+                  class="home"
+                  disabled={pending === 'home'}
+                  onclick={() => control('home')}
+                  aria-label={t('detail.home')}
+                >
+                  <Icon name="home" size={20} stroke={2} />
+                </button>
+                <button
+                  type="button"
+                  onclick={() => control('move', { axis: 'x', dist: step }, 'move')}
+                  aria-label="X+"
+                >
+                  <Icon name="arrow_right" size={18} stroke={2.2} /><small>X</small>
+                </button>
                 <span></span>
-                <button type="button" onclick={() => control('move', { axis: 'y', dist: -step }, 'move')} aria-label="Y-"><Icon name="arrow_down" size={18} stroke={2.2} /><small>Y</small></button>
+                <button
+                  type="button"
+                  onclick={() => control('move', { axis: 'y', dist: -step }, 'move')}
+                  aria-label="Y-"
+                >
+                  <Icon name="arrow_down" size={18} stroke={2.2} /><small>Y</small>
+                </button>
                 <span></span>
               </div>
               <div class="zcol">
-                <button type="button" onclick={() => control('move', { axis: 'z', dist: step / 10 }, 'move')} aria-label="Z+"><Icon name="arrow_up" size={18} stroke={2.2} /><small>Z</small></button>
-                <button type="button" onclick={() => control('move', { axis: 'z', dist: -step / 10 }, 'move')} aria-label="Z-"><Icon name="arrow_down" size={18} stroke={2.2} /><small>Z</small></button>
+                <button
+                  type="button"
+                  onclick={() => control('move', { axis: 'z', dist: step / 10 }, 'move')}
+                  aria-label="Z+"
+                >
+                  <Icon name="arrow_up" size={18} stroke={2.2} /><small>Z</small>
+                </button>
+                <button
+                  type="button"
+                  onclick={() => control('move', { axis: 'z', dist: -step / 10 }, 'move')}
+                  aria-label="Z-"
+                >
+                  <Icon name="arrow_down" size={18} stroke={2.2} /><small>Z</small>
+                </button>
               </div>
             </div>
             <div class="pad">
-              <Segmented options={[{ value: 1, label: '1 mm' }, { value: 10, label: '10 mm' }, { value: 50, label: '50 mm' }]} bind:value={step} label={t('detail.step')} />
+              <Segmented
+                options={[
+                  { value: 1, label: '1 mm' },
+                  { value: 10, label: '10 mm' },
+                  { value: 50, label: '50 mm' },
+                ]}
+                bind:value={step}
+                label={t('detail.step')}
+              />
               <p class="hint">{t('detail.z_hint')}</p>
             </div>
           </List>
@@ -291,24 +367,49 @@
             {#if s.light != null}
               <Row icon="bulb" tint="#ffcc00" title={t('detail.light')}>
                 {#snippet trailing()}
-                  <Switch checked={s.light} label={t('detail.light')} disabled={pending === 'light'} onchange={(v) => control('light', { on: v })} />
+                  <Switch
+                    checked={s.light}
+                    label={t('detail.light')}
+                    disabled={pending === 'light'}
+                    onchange={(v) => control('light', { on: v })}
+                  />
                 {/snippet}
               </Row>
             {/if}
             {#each s.temps?.nozzle ?? [] as n, i}
-              <Row icon="thermo" tint="#ff6b35" title={s.temps.nozzle.length > 1 ? `${t('printers.nozzle')} ${i + 1}` : t('printers.nozzle')}
-                   value={`${n.cur}°${n.target ? ` → ${n.target}°` : ''}`} onclick={canControl ? () => openTemp('nozzle', i, t('printers.nozzle') + (s.temps.nozzle.length > 1 ? ` ${i + 1}` : ''), n) : undefined} chevron={canControl} />
+              <Row
+                icon="thermo"
+                tint="#ff6b35"
+                title={s.temps.nozzle.length > 1 ? `${t('printers.nozzle')} ${i + 1}` : t('printers.nozzle')}
+                value={`${n.cur}°${n.target ? ` → ${n.target}°` : ''}`}
+                onclick={canControl
+                  ? () =>
+                      openTemp('nozzle', i, t('printers.nozzle') + (s.temps.nozzle.length > 1 ? ` ${i + 1}` : ''), n)
+                  : undefined}
+                chevron={canControl}
+              />
             {/each}
             {#if s.temps?.bed}
-              <Row icon="thermo" tint="#ff9500" title={t('printers.bed')} value={`${s.temps.bed.cur}°${s.temps.bed.target ? ` → ${s.temps.bed.target}°` : ''}`}
-                   onclick={canControl ? () => openTemp('bed', 0, t('printers.bed'), s.temps.bed) : undefined} chevron={canControl} />
+              <Row
+                icon="thermo"
+                tint="#ff9500"
+                title={t('printers.bed')}
+                value={`${s.temps.bed.cur}°${s.temps.bed.target ? ` → ${s.temps.bed.target}°` : ''}`}
+                onclick={canControl ? () => openTemp('bed', 0, t('printers.bed'), s.temps.bed) : undefined}
+                chevron={canControl}
+              />
             {/if}
           </List>
 
           {#if busy && s.speed}
             <List header={t('detail.speed')}>
               <div class="pad">
-                <Segmented options={speedOpts} value={s.speed} label={t('detail.speed')} onchange={(v) => control('speed', { level: v })} />
+                <Segmented
+                  options={speedOpts}
+                  value={s.speed}
+                  label={t('detail.speed')}
+                  onchange={(v) => control('speed', { level: v })}
+                />
               </div>
             </List>
           {/if}
@@ -318,8 +419,16 @@
               {#each fanNames as f (f)}
                 <div class="fan">
                   <span class="fan-name"><Icon name="fan" size={18} />{fanLabel(f)}</span>
-                  <input type="range" min="0" max="100" step="5" value={Math.round((s.fans[f] ?? 0) * 100)}
-                         onchange={(e) => control('fan', { name: f, speed: Number(e.currentTarget.value) / 100 }, `fan-${f}`)} aria-label={fanLabel(f)} />
+                  <input
+                    type="range"
+                    min="0"
+                    max="100"
+                    step="5"
+                    value={Math.round((s.fans[f] ?? 0) * 100)}
+                    onchange={(e) =>
+                      control('fan', { name: f, speed: Number(e.currentTarget.value) / 100 }, `fan-${f}`)}
+                    aria-label={fanLabel(f)}
+                  />
                   <span class="fan-val">{Math.round((s.fans[f] ?? 0) * 100)} %</span>
                 </div>
               {/each}
@@ -327,14 +436,37 @@
           {/if}
 
           {#if !busy && toolsForFilament.length}
-            <List header={t('detail.filament')} footer={isBambu ? t('detail.filament_hint_bambu') : t('detail.filament_hint')}>
+            <List
+              header={t('detail.filament')}
+              footer={isBambu ? t('detail.filament_hint_bambu') : t('detail.filament_hint')}
+            >
               {#each toolsForFilament as tl (tl.index)}
                 <Row>
                   <span class="tool-row">
-                    <span class="sw" style:background={tl.empty ? 'transparent' : tl.color || 'var(--fill)'} style:color={onColor(tl.color)}>{tl.label === 'ext' ? 'E' : tl.label}</span>
+                    <span
+                      class="sw"
+                      style:background={tl.empty ? 'transparent' : tl.color || 'var(--fill)'}
+                      style:color={onColor(tl.color)}
+                    >
+                      {tl.label === 'ext' ? 'E' : tl.label}
+                    </span>
                     <span class="tool-text">
-                      <span>{tl.empty ? t('printers.empty_tool') : `${tl.type || '?'}${tl.sub_type ? ` ${tl.sub_type}` : ''}`}</span>
-                      <small>{[tl.label === 'ext' ? t('printers.external') : tl.vendor || '', tl.manual ? t('slots.manual') : '', tl.profile?.name || '', tl.loaded === true ? t('detail.loaded') : tl.loaded === false ? t('printers.not_loaded') : '', spoolLeft(tl)].filter(Boolean).join(' · ')}</small>
+                      <span>
+                        {tl.empty
+                          ? t('printers.empty_tool')
+                          : `${tl.type || '?'}${tl.sub_type ? ` ${tl.sub_type}` : ''}`}
+                      </span>
+                      <small>
+                        {[
+                          tl.label === 'ext' ? t('printers.external') : tl.vendor || '',
+                          tl.manual ? t('slots.manual') : '',
+                          tl.profile?.name || '',
+                          tl.loaded === true ? t('detail.loaded') : tl.loaded === false ? t('printers.not_loaded') : '',
+                          spoolLeft(tl),
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </small>
                     </span>
                   </span>
                   {#snippet trailing()}
@@ -342,10 +474,24 @@
                       <Button kind="gray" size="sm" onclick={() => (assignFor = tl)}>{t('spools.assign')}</Button>
                     {/if}
                     {#if !tl.empty && !isAnycubic}
-                      <Button kind="secondary" size="sm" busy={pending === `fil-load-${tl.index}`} onclick={() => filament('load', tl)}>{t('detail.load')}</Button>
+                      <Button
+                        kind="secondary"
+                        size="sm"
+                        busy={pending === `fil-load-${tl.index}`}
+                        onclick={() => filament('load', tl)}
+                      >
+                        {t('detail.load')}
+                      </Button>
                     {/if}
                     {#if !isBambu && !isAnycubic && !tl.empty}
-                      <Button kind="gray" size="sm" busy={pending === `fil-unload-${tl.index}`} onclick={() => filament('unload', tl)}>{t('detail.unload')}</Button>
+                      <Button
+                        kind="gray"
+                        size="sm"
+                        busy={pending === `fil-unload-${tl.index}`}
+                        onclick={() => filament('unload', tl)}
+                      >
+                        {t('detail.unload')}
+                      </Button>
                     {/if}
                   {/snippet}
                 </Row>
@@ -358,7 +504,13 @@
 
           {#if canJog}
             <List>
-              <Row icon="terminal" tint="#8e8e93" title={t('detail.expert')} onclick={() => (expert = !expert)} chevron={!expert} />
+              <Row
+                icon="terminal"
+                tint="#8e8e93"
+                title={t('detail.expert')}
+                onclick={() => (expert = !expert)}
+                chevron={!expert}
+              />
             </List>
           {/if}
 
@@ -367,15 +519,26 @@
               {#if !isBambu}
                 <div class="console" bind:this={consoleEl}>
                   {#each lines as l, i (i)}
-                    <div class:cmd={l.type === 'command'} class:err={/^!!|error/i.test(l.text)}>{l.type === 'command' ? '› ' : ''}{l.text}</div>
+                    <div class:cmd={l.type === 'command'} class:err={/^!!|error/i.test(l.text)}>
+                      {l.type === 'command' ? '› ' : ''}{l.text}
+                    </div>
                   {:else}
                     <div class="muted">…</div>
                   {/each}
                 </div>
               {/if}
               <form class="gcode" onsubmit={sendGcode}>
-                <input bind:value={gcode} placeholder="G28, M104 S200 …" autocapitalize="off" autocomplete="off" spellcheck="false" aria-label={t('detail.console')} />
-                <Button type="submit" size="sm" busy={pending === 'gcode'} disabled={!gcode.trim()}>{t('detail.send')}</Button>
+                <input
+                  bind:value={gcode}
+                  placeholder="G28, M104 S200 …"
+                  autocapitalize="off"
+                  autocomplete="off"
+                  spellcheck="false"
+                  aria-label={t('detail.console')}
+                />
+                <Button type="submit" size="sm" busy={pending === 'gcode'} disabled={!gcode.trim()}>
+                  {t('detail.send')}
+                </Button>
               </form>
             </List>
 
@@ -387,11 +550,21 @@
                   <Row title={t('detail.no_macros')} />
                 {/if}
                 {#if (macros?.length ?? 0) > 8}
-                  <div class="filter"><input bind:value={macroFilter} placeholder={t('detail.macro_filter')} aria-label={t('detail.macro_filter')} autocapitalize="off" spellcheck="false" /></div>
+                  <div class="filter">
+                    <input
+                      bind:value={macroFilter}
+                      placeholder={t('detail.macro_filter')}
+                      aria-label={t('detail.macro_filter')}
+                      autocapitalize="off"
+                      spellcheck="false"
+                    />
+                  </div>
                 {/if}
                 {#each shownMacros as m (m.name)}
                   <Row onclick={() => runMacro(m)} disabled={pending === `macro-${m.name}`}>
-                    <span class="macro"><span class="mname">{m.name}</span>{#if m.description}<small>{m.description}</small>{/if}</span>
+                    <span class="macro">
+                      <span class="mname">{m.name}</span>{#if m.description}<small>{m.description}</small>{/if}
+                    </span>
                   </Row>
                 {/each}
               </List>
@@ -401,7 +574,13 @@
 
         {#if printer.protocol === 'bambu' || printer.protocol === 'moonraker'}
           <List>
-            <Row icon="camera" tint="#ff2d55" title={t('timelapse.title')} onclick={() => (showLapses = true)} chevron />
+            <Row
+              icon="camera"
+              tint="#ff2d55"
+              title={t('timelapse.title')}
+              onclick={() => (showLapses = true)}
+              chevron
+            />
           </List>
         {/if}
 
@@ -416,10 +595,15 @@
         {#if history.length}
           <List header={t('detail.history')}>
             {#each history as j (j.id)}
-              <Row title={j.name} subtitle={`${formatDate(j.finished_at || j.created_at, { time: true })} · ${t(`detail.job_${j.status}`)}`}>
+              <Row
+                title={j.name}
+                subtitle={`${formatDate(j.finished_at || j.created_at, { time: true })} · ${t(`detail.job_${j.status}`)}`}
+              >
                 {#snippet trailing()}
                   {#if j.started_at}
-                    <Button kind="gray" size="sm" onclick={() => (repeatJob = j.id)} aria-label={t('repeat.title')}><Icon name="refresh" size={15} stroke={2.2} /></Button>
+                    <Button kind="gray" size="sm" onclick={() => (repeatJob = j.id)} aria-label={t('repeat.title')}>
+                      <Icon name="refresh" size={15} stroke={2.2} />
+                    </Button>
                   {/if}
                 {/snippet}
               </Row>
@@ -434,21 +618,39 @@
 
 <RepeatPrint bind:open={repeatOpen} jobId={repeatJob} />
 
-<Sheet open={!!assignFor} title={assignFor ? t('spools.assign_title', { tool: assignFor.label === 'ext' ? t('printers.external') : assignFor.label }) : ''} onclose={() => (assignFor = null)}>
+<Sheet
+  open={!!assignFor}
+  title={assignFor
+    ? t('spools.assign_title', { tool: assignFor.label === 'ext' ? t('printers.external') : assignFor.label })
+    : ''}
+  onclose={() => (assignFor = null)}
+>
   {#if assignFor}
     {#if assignChoices.match.length}
       <List header={t('spools.assign_match', { material: assignFor.type || '?' })}>
         {#each assignChoices.match as sp (sp.id)}
-          <Row title={spoolTitle(sp)} subtitle={[sp.material, sp.location].filter(Boolean).join(' · ')} value={grams(sp.remaining_weight)}
-               onclick={() => assign(sp.id)} disabled={assigning} chevron={false} />
+          <Row
+            title={spoolTitle(sp)}
+            subtitle={[sp.material, sp.location].filter(Boolean).join(' · ')}
+            value={grams(sp.remaining_weight)}
+            onclick={() => assign(sp.id)}
+            disabled={assigning}
+            chevron={false}
+          />
         {/each}
       </List>
     {/if}
     {#if assignChoices.other.length}
       <List header={t('spools.assign_other')}>
         {#each assignChoices.other as sp (sp.id)}
-          <Row title={spoolTitle(sp)} subtitle={[sp.material, sp.location].filter(Boolean).join(' · ')} value={grams(sp.remaining_weight)}
-               onclick={() => assign(sp.id)} disabled={assigning} chevron={false} />
+          <Row
+            title={spoolTitle(sp)}
+            subtitle={[sp.material, sp.location].filter(Boolean).join(' · ')}
+            value={grams(sp.remaining_weight)}
+            onclick={() => assign(sp.id)}
+            disabled={assigning}
+            chevron={false}
+          />
         {/each}
       </List>
     {/if}
@@ -461,7 +663,13 @@
 <Sheet open={!!tempSheet} title={tempSheet?.label ?? ''} onclose={() => (tempSheet = null)}>
   <div class="presets">
     {#each presets as p (p.label)}
-      <Button kind="secondary" busy={pending === 'temp' && Number(tempValue) === p.v} onclick={() => ((tempValue = String(p.v)), setTemp(p.v))}>{p.label}{p.v ? ` · ${p.v}°` : ''}</Button>
+      <Button
+        kind="secondary"
+        busy={pending === 'temp' && Number(tempValue) === p.v}
+        onclick={() => ((tempValue = String(p.v)), setTemp(p.v))}
+      >
+        {p.label}{p.v ? ` · ${p.v}°` : ''}
+      </Button>
     {/each}
   </div>
   <form class="temp-form" onsubmit={(e) => (e.preventDefault(), setTemp(tempValue))}>

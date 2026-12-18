@@ -2,8 +2,20 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  STEPS, TOTAL, stepNumber, nextStep, prevStep, resume, knownPrinter, connectKind, validAccessCode, mergeHits,
-  unknownSlots, firstLoadedSlot, defaultPlate, testPrintState,
+  STEPS,
+  TOTAL,
+  stepNumber,
+  nextStep,
+  prevStep,
+  resume,
+  knownPrinter,
+  connectKind,
+  validAccessCode,
+  mergeHits,
+  unknownSlots,
+  firstLoadedSlot,
+  defaultPlate,
+  testPrintState,
 } from './onboarding.js';
 
 test('Schritte der Reihe nach', () => {
@@ -31,7 +43,10 @@ test('Fortsetzen: Schritte ab Prüfen brauchen den Drucker', () => {
 });
 
 test('schon eingerichtet: über Adresse oder Seriennummer', () => {
-  const printers = [{ id: 1, host: '10.0.0.9', serial: null }, { id: 2, host: '10.0.0.20', serial: 'S1' }];
+  const printers = [
+    { id: 1, host: '10.0.0.9', serial: null },
+    { id: 2, host: '10.0.0.20', serial: 'S1' },
+  ];
   assert.equal(knownPrinter({ host: '10.0.0.9' }, printers), 1);
   assert.equal(knownPrinter({ host: '10.0.0.99', serial: 'S1' }, printers), 2);
   assert.equal(knownPrinter({ host: '10.0.0.50', serial: null }, printers), null);
@@ -57,7 +72,10 @@ test('Zugangscode: 8 Zeichen', () => {
 
 test('zwei Suchläufe zusammenführen', () => {
   const a = [{ host: '10.0.0.9', model: null, name: 'U1' }];
-  const b = [{ host: '10.0.0.9', model: 'snapmaker_u1', name: 'X' }, { host: '10.0.0.20', model: 'bambu_p1s' }];
+  const b = [
+    { host: '10.0.0.9', model: 'snapmaker_u1', name: 'X' },
+    { host: '10.0.0.20', model: 'bambu_p1s' },
+  ];
   const m = mergeHits(a, b);
   assert.equal(m.length, 2);
   assert.deepEqual(m[0], { host: '10.0.0.9', model: 'snapmaker_u1', name: 'U1' });
@@ -69,7 +87,10 @@ test('Slots: unbekannte und erster geladener', () => {
     { index: 1, loaded: true, empty: false, type: null },
     { index: 2, loaded: true, empty: false, type: 'PLA' },
   ];
-  assert.deepEqual(unknownSlots(tools).map((t) => t.index), [1]);
+  assert.deepEqual(
+    unknownSlots(tools).map((t) => t.index),
+    [1],
+  );
   assert.equal(firstLoadedSlot(tools), 2);
   assert.equal(firstLoadedSlot([]), null);
   assert.equal(firstLoadedSlot([{ index: 254, type: 'PETG' }]), 254, 'externe Spule zählt auch');

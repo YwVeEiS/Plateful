@@ -13,57 +13,117 @@
 export const MATERIALS = {
   PLA: {
     beds: { textured: 'good', smooth: 'good', shimmer: 'good', supertack: 'good', cool: 'good', engineering: 'ok' },
-    enclosure: null, dry: [50, 8], damp: null, ams: true, nozzle: [190, 230], bed: [55, 65],
+    enclosure: null,
+    dry: [50, 8],
+    damp: null,
+    ams: true,
+    nozzle: [190, 230],
+    bed: [55, 65],
   },
   PETG: {
     beds: { textured: 'good', smooth: 'bad', shimmer: 'good', supertack: 'good', cool: 'bad', engineering: 'ok' },
-    enclosure: null, dry: [65, 8], damp: 'mid', ams: true, nozzle: [230, 260], bed: [70, 85],
+    enclosure: null,
+    dry: [65, 8],
+    damp: 'mid',
+    ams: true,
+    nozzle: [230, 260],
+    bed: [70, 85],
   },
   TPU: {
     beds: { textured: 'good', smooth: 'bad', shimmer: 'good', supertack: 'good', cool: 'ok', engineering: 'ok' },
-    enclosure: null, dry: [55, 8], damp: 'high', ams: false, flexible: true, nozzle: [210, 240], bed: [35, 50],
+    enclosure: null,
+    dry: [55, 8],
+    damp: 'high',
+    ams: false,
+    flexible: true,
+    nozzle: [210, 240],
+    bed: [35, 50],
   },
   ABS: {
     beds: { textured: 'good', smooth: 'ok', shimmer: 'good', cool: 'bad', engineering: 'good' },
-    enclosure: 'needed', dry: [80, 6], damp: null, ams: true, nozzle: [240, 270], bed: [90, 105],
+    enclosure: 'needed',
+    dry: [80, 6],
+    damp: null,
+    ams: true,
+    nozzle: [240, 270],
+    bed: [90, 105],
   },
   ASA: {
     beds: { textured: 'good', smooth: 'ok', shimmer: 'good', cool: 'bad', engineering: 'good' },
-    enclosure: 'needed', dry: [80, 6], damp: null, ams: true, nozzle: [240, 270], bed: [90, 105],
+    enclosure: 'needed',
+    dry: [80, 6],
+    damp: null,
+    ams: true,
+    nozzle: [240, 270],
+    bed: [90, 105],
   },
   PC: {
     beds: { textured: 'good', smooth: 'ok', shimmer: 'good', cool: 'bad', engineering: 'good' },
-    enclosure: 'needed', dry: [80, 8], damp: 'mid', ams: true, nozzle: [260, 290], bed: [100, 115],
+    enclosure: 'needed',
+    dry: [80, 8],
+    damp: 'mid',
+    ams: true,
+    nozzle: [260, 290],
+    bed: [100, 115],
   },
   PA: {
     beds: { textured: 'ok', smooth: 'ok', shimmer: 'ok', cool: 'bad', engineering: 'good' },
-    enclosure: 'needed', dry: [80, 12], damp: 'high', ams: true, nozzle: [260, 290], bed: [80, 100],
+    enclosure: 'needed',
+    dry: [80, 12],
+    damp: 'high',
+    ams: true,
+    nozzle: [260, 290],
+    bed: [80, 100],
   },
   'PET-CF': {
     beds: { textured: 'good', smooth: 'ok', shimmer: 'good', cool: 'bad', engineering: 'good' },
-    enclosure: 'better', dry: [80, 8], damp: 'mid', ams: true, nozzle: [260, 290], bed: [70, 90],
+    enclosure: 'better',
+    dry: [80, 8],
+    damp: 'mid',
+    ams: true,
+    nozzle: [260, 290],
+    bed: [70, 90],
   },
   PVA: {
     beds: { textured: 'good', smooth: 'good', shimmer: 'good', cool: 'good', engineering: 'ok' },
-    enclosure: null, dry: [55, 8], damp: 'high', ams: true, nozzle: [210, 230], bed: [45, 60],
+    enclosure: null,
+    dry: [55, 8],
+    damp: 'high',
+    ams: true,
+    nozzle: [210, 230],
+    bed: [45, 60],
   },
 };
 
 // names printers and profiles use → our key (longest first: "PETG" before "PET", "PCTG" before "PC")
 const ALIASES = [
-  ['PET-CF', 'PET-CF'], ['PETCF', 'PET-CF'], ['PET-GF', 'PET-CF'],
-  ['PCTG', 'PETG'], ['PETG', 'PETG'], ['PET', 'PETG'],
+  ['PET-CF', 'PET-CF'],
+  ['PETCF', 'PET-CF'],
+  ['PET-GF', 'PET-CF'],
+  ['PCTG', 'PETG'],
+  ['PETG', 'PETG'],
+  ['PET', 'PETG'],
   ['PLA', 'PLA'],
-  ['TPU', 'TPU'], ['TPE', 'TPU'], ['PEBA', 'TPU'],
-  ['ABS', 'ABS'], ['ASA', 'ASA'],
+  ['TPU', 'TPU'],
+  ['TPE', 'TPU'],
+  ['PEBA', 'TPU'],
+  ['ABS', 'ABS'],
+  ['ASA', 'ASA'],
   ['PC', 'PC'],
-  ['PAHT', 'PA'], ['PPA', 'PA'], ['PA', 'PA'], ['NYLON', 'PA'],
-  ['PVA', 'PVA'], ['BVOH', 'PVA'],
+  ['PAHT', 'PA'],
+  ['PPA', 'PA'],
+  ['PA', 'PA'],
+  ['NYLON', 'PA'],
+  ['PVA', 'PVA'],
+  ['BVOH', 'PVA'],
 ];
 
 /** Our material key for a filament type such as "PETG HF", "PLA Basic", "PA6-CF", "TPU 95A"; null if unknown. */
 export function materialKey(type) {
-  const m = String(type || '').toUpperCase().trim().replace(/\s+/g, ' ');
+  const m = String(type || '')
+    .toUpperCase()
+    .trim()
+    .replace(/\s+/g, ' ');
   if (!m) return null;
   for (const [prefix, key] of ALIASES) if (m.startsWith(prefix)) return key;
   return null;

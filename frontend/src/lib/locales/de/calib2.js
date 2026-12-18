@@ -15,11 +15,13 @@ export default {
     mvs_time: 'Die angezeigte Zeit ist geschätzt, oben druckt der Test schneller.',
     mvs_warn: 'Bleib in der Nähe. Wird die Wand löchrig, kannst du abbrechen, das Ergebnis steht dann schon fest.',
     pick_retract: 'Welche Stelle ist die unterste ohne Fäden zwischen den Säulen? Antippen.',
-    pick_retract_hint: 'Miss die Höhe mit dem Lineal ab der Druckplatte. Jede Kerbe ist 1 mm. Lieber den kleinsten Wert nehmen, der sauber ist.',
+    pick_retract_hint:
+      'Miss die Höhe mit dem Lineal ab der Druckplatte. Jede Kerbe ist 1 mm. Lieber den kleinsten Wert nehmen, der sauber ist.',
     pick_retract_speed: 'Welche Stelle hat die wenigsten Fäden und keine Lücken an den Nähten? Antippen.',
     pick_retract_speed_hint: 'Miss die Höhe mit dem Lineal ab der Druckplatte. Jede Kerbe ist 1 mm.',
     pick_mvs: 'Ab welcher Höhe wird die Wand matt, rau oder löchrig? Die erste solche Stelle antippen.',
-    pick_mvs_hint: 'Miss die Höhe mit dem Lineal ab der Druckplatte: 1 mm = 1 Stufe. Übernommen werden 15 % weniger, damit Luft bleibt. Bis oben alles glänzend? Dann die oberste Stelle antippen.',
+    pick_mvs_hint:
+      'Miss die Höhe mit dem Lineal ab der Druckplatte: 1 mm = 1 Stufe. Übernommen werden 15 % weniger, damit Luft bleibt. Bis oben alles glänzend? Dann die oberste Stelle antippen.',
     kind: {
       retract: 'Rückzug',
       retract_speed: 'Rückzugsgeschwindigkeit',

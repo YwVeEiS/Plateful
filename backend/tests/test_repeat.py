@@ -1,4 +1,5 @@
 """Print again (/api/jobs/{id}/repeat): same G-code, other slots if the printer can take them."""
+
 import json
 
 import pytest
@@ -7,8 +8,12 @@ from app import config, db, printing
 from app.printers.base import Adapter, empty_state
 from app.printers.manager import manager
 
-TOOLS = [{"index": 0, "type": "PLA", "empty": False}, {"index": 1, "type": "PLA", "empty": False},
-         {"index": 2, "type": "PETG", "empty": False}, {"index": 3, "type": None, "empty": True}]
+TOOLS = [
+    {"index": 0, "type": "PLA", "empty": False},
+    {"index": 1, "type": "PLA", "empty": False},
+    {"index": 2, "type": "PETG", "empty": False},
+    {"index": 3, "type": None, "empty": True},
+]
 
 
 class FakePrinter(Adapter):
@@ -30,21 +35,32 @@ def job(client, admin, monkeypatch):
 
     async def fake_send(job_id, start):
         sent.append(job_id)
+
     monkeypatch.setattr(printing, "_send", fake_send)
     conn = db.connect()
     try:
-        pid = conn.execute("INSERT INTO printers(name, model, protocol, host) "
-                           "VALUES ('P', 'bambu_p1s', 'bambu', 'x')").lastrowid
-        fid = conn.execute("INSERT INTO files(user_id, name, ext, size, sha256) "
-                           "VALUES (1, 'box.3mf', '.3mf', 1, 'x')").lastrowid
-        result = {"output": "print.gcode.3mf", "filament_types": ["PLA", "PLA"], "filament_colours": ["#FF0000", "#00FF00"],
-                  "used_filaments": [1]}
-        sid = conn.execute("INSERT INTO slices(file_id, user_id, printer_id, model, status, result, params) "
-                           "VALUES (?, 1, ?, 'bambu_p1s', 'done', ?, ?)",
-                           (fid, pid, json.dumps(result), json.dumps({"mapping": [0, 0]}))).lastrowid
-        jid = conn.execute("INSERT INTO jobs(slice_id, printer_id, user_id, name, status, mapping, options, position) "
-                           "VALUES (?, ?, 1, 'box', 'done', '[-1, 0]', ?, 1)",
-                           (sid, pid, json.dumps({"bed_level": True, "skip": ["3"]}))).lastrowid
+        pid = conn.execute(
+            "INSERT INTO printers(name, model, protocol, host) VALUES ('P', 'bambu_p1s', 'bambu', 'x')"
+        ).lastrowid
+        fid = conn.execute(
+            "INSERT INTO files(user_id, name, ext, size, sha256) VALUES (1, 'box.3mf', '.3mf', 1, 'x')"
+        ).lastrowid
+        result = {
+            "output": "print.gcode.3mf",
+            "filament_types": ["PLA", "PLA"],
+            "filament_colours": ["#FF0000", "#00FF00"],
+            "used_filaments": [1],
+        }
+        sid = conn.execute(
+            "INSERT INTO slices(file_id, user_id, printer_id, model, status, result, params) "
+            "VALUES (?, 1, ?, 'bambu_p1s', 'done', ?, ?)",
+            (fid, pid, json.dumps(result), json.dumps({"mapping": [0, 0]})),
+        ).lastrowid
+        jid = conn.execute(
+            "INSERT INTO jobs(slice_id, printer_id, user_id, name, status, mapping, options, position) "
+            "VALUES (?, ?, 1, 'box', 'done', '[-1, 0]', ?, 1)",
+            (sid, pid, json.dumps({"bed_level": True, "skip": ["3"]})),
+        ).lastrowid
         conn.commit()
     finally:
         conn.close()

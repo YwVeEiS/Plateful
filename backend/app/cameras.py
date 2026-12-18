@@ -11,6 +11,7 @@ Quellen:
 Without viewers the connection goes to sleep after IDLE_STOP seconds (the Bambu camera barely copes with
 several connections, the U1 camera shouldn't run all the time).
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -59,7 +60,7 @@ class Feed:
         async with self._cond:
             try:
                 await asyncio.wait_for(self._cond.wait_for(lambda: self.seq > after_seq or self.error), timeout)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 raise CameraError("camera_timeout") from None
         if self.seq > after_seq and self.frame:
             return self.frame
@@ -162,8 +163,7 @@ class Feed:
         ctx.verify_mode = ssl.CERT_NONE  # the printer's self-signed certificate
         reader, writer = await asyncio.wait_for(asyncio.open_connection(host, 6000, ssl=ctx), 10)
         try:
-            auth = (struct.pack("<IIII", 0x40, 0x3000, 0, 0) + b"bblp".ljust(32, b"\0")
-                    + code.encode().ljust(32, b"\0"))
+            auth = struct.pack("<IIII", 0x40, 0x3000, 0, 0) + b"bblp".ljust(32, b"\0") + code.encode().ljust(32, b"\0")
             writer.write(auth)
             await writer.drain()
             while not self.idle():
@@ -191,13 +191,12 @@ class Feed:
                         end = buf.find(b"\xff\xd9", start + 2) if start >= 0 else -1
                         if start < 0 or end < 0:
                             break
-                        await self._publish(buf[start:end + 2])
-                        buf = buf[end + 2:]
+                        await self._publish(buf[start : end + 2])
+                        buf = buf[end + 2 :]
                     if len(buf) > MAX_FRAME:
                         buf = b""
                     if self.idle():
                         return
-
 
     async def _run_flv(self) -> None:
         wake, sleep = self.source.get("wake"), self.source.get("sleep")
@@ -221,9 +220,24 @@ class Feed:
             await self._fail("camera_needs_ffmpeg")
             return
         proc = await asyncio.create_subprocess_exec(
-            ffmpeg, "-hide_banner", "-loglevel", "error", *input_args,
-            "-i", self.source["url"], "-an", "-vf", f"fps={RTSP_FPS}", "-q:v", "6", "-f", "mjpeg", "pipe:1",
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+            ffmpeg,
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            *input_args,
+            "-i",
+            self.source["url"],
+            "-an",
+            "-vf",
+            f"fps={RTSP_FPS}",
+            "-q:v",
+            "6",
+            "-f",
+            "mjpeg",
+            "pipe:1",
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
         try:
             buf = b""
             while not self.idle():
@@ -231,8 +245,11 @@ class Feed:
                 if not chunk:
                     err = (await proc.stderr.read()).decode(errors="ignore").strip().splitlines()
                     # credentials are in the URL: keep it out of the log
-                    log.info("Camera %s: ffmpeg ended (%s)", self.key,
-                             (err[-1] if err else "").replace(self.source.get("code") or "\0", "***")[:200])
+                    log.info(
+                        "Camera %s: ffmpeg ended (%s)",
+                        self.key,
+                        (err[-1] if err else "").replace(self.source.get("code") or "\0", "***")[:200],
+                    )
                     await self._fail("camera_unavailable")
                     return
                 buf += chunk
@@ -241,8 +258,8 @@ class Feed:
                     end = buf.find(b"\xff\xd9", start + 2) if start >= 0 else -1
                     if start < 0 or end < 0:
                         break
-                    await self._publish(buf[start:end + 2])
-                    buf = buf[end + 2:]
+                    await self._publish(buf[start : end + 2])
+                    buf = buf[end + 2 :]
                 if len(buf) > MAX_FRAME:
                     buf = b""
         finally:
@@ -290,6 +307,12 @@ relay = Relay()
 def mjpeg_response_iter(feed: Feed) -> AsyncIterator[bytes]:
     async def gen():
         async for frame in feed.stream():
-            yield (b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + str(len(frame)).encode()
-                   + b"\r\n\r\n" + frame + b"\r\n")
+            yield (
+                b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: "
+                + str(len(frame)).encode()
+                + b"\r\n\r\n"
+                + frame
+                + b"\r\n"
+            )
+
     return gen()

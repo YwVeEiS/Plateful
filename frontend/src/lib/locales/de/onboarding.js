@@ -96,7 +96,8 @@ export default {
     push_android: 'Die Android-App meldet sich selbst, wenn ein Druck fertig ist.',
     push_unsupported: 'Dieser Browser kann keine Mitteilungen. Die Apps können es.',
     apps_title: 'Apps',
-    apps_text: 'Plateful gibt es auch als App für Android und Mac. Damit kannst du auch ohne Server slicen und drucken.',
+    apps_text:
+      'Plateful gibt es auch als App für Android und Mac. Damit kannst du auch ohne Server slicen und drucken.',
     detect_title: 'Fehlererkennung',
     detect_text: 'Die Kamera kann einen schiefgehenden Druck erkennen und anhalten.',
     detect_setup: 'Fehlererkennung einrichten',
@@ -105,7 +106,8 @@ export default {
   errors: {
     bambu_auth: 'Der Zugangscode stimmt nicht. Schau am Drucker nach, er ändert sich manchmal.',
     bambu_refused: 'Der Drucker lässt keine Verbindung zu. Sind LAN-Modus und Entwicklermodus an?',
-    bambu_busy: 'Der Drucker hat gerade zu viele Verbindungen. Schließ Bambu Studio und die Bambu-Handy-App und versuch es nochmal.',
+    bambu_busy:
+      'Der Drucker hat gerade zu viele Verbindungen. Schließ Bambu Studio und die Bambu-Handy-App und versuch es nochmal.',
   },
   more: {
     onboarding: 'Einrichtungsassistent',

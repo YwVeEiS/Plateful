@@ -5,7 +5,8 @@ import { zipSync, strToU8 } from 'three/examples/jsm/libs/fflate.module.js';
 import { read3mf, parse3mf } from './threemf.js';
 
 // Bambu/Orca layout: build items in 3D/3dmodel.model, meshes in 3D/Objects/*.model
-const NS = 'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" ' +
+const NS =
+  'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" ' +
   'xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06"';
 const tet = (extra = '') => `<mesh><vertices>
   <vertex x="0" y="0" z="0"/><vertex x="10" y="0" z="0"/>

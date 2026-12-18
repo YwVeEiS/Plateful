@@ -9,7 +9,8 @@ export default {
   },
   calib: {
     title: 'Calibrate',
-    intro: 'A new filament prints cleaner when a few values are right. Start a test print, tap the nicest patch, done. The value goes into a filament profile of its own for this slot.',
+    intro:
+      'A new filament prints cleaner when a few values are right. Start a test print, tap the nicest patch, done. The value goes into a filament profile of its own for this slot.',
     printer: 'Printer',
     slot: 'Slot',
     slot_empty: 'empty',
@@ -18,7 +19,8 @@ export default {
     profile: 'Filament profile',
     own: 'own profile',
     tests: 'Tests',
-    tests_footer: 'Best in this order: temperature, flow, pressure advance, then retraction and max volumetric speed, finally fit and shrinkage.',
+    tests_footer:
+      'Best in this order: temperature, flow, pressure advance, then retraction and max volumetric speed, finally fit and shrinkage.',
     estimate: 'about {min} min · {g} g',
     done_once: 'calibrated before',
     unavailable: 'The test model is missing in the slicer installation.',
@@ -43,7 +45,8 @@ export default {
       flow: 'Small patches with a little more or less material. The smoothest patch shows how much filament is really needed.',
       pa: 'A tower with sharp corners. Where the corners are cleanest, the value gives even edges.',
     },
-    x1_pa: 'Your X1C can measure PA itself: with "Let the printer measure flow dynamics" at the print start it scans a short line with its lidar and uses the measured value, which takes a few minutes each time. This test is the alternative: measure once, the value goes into the profile, and afterwards the switch at the print start is off by itself.',
+    x1_pa:
+      'Your X1C can measure PA itself: with "Let the printer measure flow dynamics" at the print start it scans a short line with its lidar and uses the measured value, which takes a few minutes each time. This test is the alternative: measure once, the value goes into the profile, and afterwards the switch at the print start is off by itself.',
     prepare: 'Preparing the test print …',
     preview: 'Preview',
     summary: '{time} · {grams}',

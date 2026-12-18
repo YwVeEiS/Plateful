@@ -33,7 +33,8 @@ export default {
     tips: 'Tips',
     take: 'Apply',
     to_profile: 'Also save to the filament profile',
-    to_profile_hint: 'From then on the value applies to everything printed with {slot}: an own profile based on “{profile}”.',
+    to_profile_hint:
+      'From then on the value applies to everything printed with {slot}: an own profile based on “{profile}”.',
     suffix: 'adjusted',
     to_profile_off: 'The slot holds another material by now or the printer can’t be reached.',
     model_hint: 'Applies only to the next print of this model. The print page shows it and you can undo it.',
@@ -114,7 +115,8 @@ export default {
     tip_cooling: 'For small parts add a second copy next to it, so each layer has time to cool.',
     tip_watch_first: 'Watch the first layers or turn on failure detection.',
     tip_belts: 'Check the belts: tight, and the pulleys fixed? Then home the printer once.',
-    tip_collision: 'Did the nozzle hit something? Curled corners or supports are the usual cause. Silent mode moves more gently.',
+    tip_collision:
+      'Did the nozzle hit something? Curled corners or supports are the usual cause. Silent mode moves more gently.',
     tip_support_pliers: 'Supports come off best while the part is still warm.',
     hint_title: 'Suggestion from “Something went wrong” active',
     hint_undo: 'Undo',

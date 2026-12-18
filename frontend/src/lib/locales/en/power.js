@@ -9,7 +9,8 @@ export default {
     legend_filament: 'Filament',
     legend_power: 'Electricity',
     printer_line: '{rate} succeeded · avg {avg} per print · {kwh}',
-    power_estimated: 'Electricity is estimated: printer power × print time × {price} per kWh. When price or power change, the statistics recalculate everything.',
+    power_estimated:
+      'Electricity is estimated: printer power × print time × {price} per kWh. When price or power change, the statistics recalculate everything.',
   },
   print: {
     cost_total: '≈ {total} ({filament} filament + {power} electricity)',
@@ -17,7 +18,8 @@ export default {
   instance: {
     power_header: 'Electricity',
     price_per_kwh: 'Electricity price per kWh',
-    power_footer: 'For the estimated electricity cost in the statistics and on the print page. Set the power per printer.',
+    power_footer:
+      'For the estimated electricity cost in the statistics and on the print page. Set the power per printer.',
   },
   printers: {
     power_w: 'Power while printing (W)',

@@ -79,13 +79,17 @@
       {/if}
       <div class="acts">
         {#if job.status === 'done'}
-          <Button kind="secondary" size="sm" {busy} onclick={good}><Icon name="check" size={15} stroke={2.4} />{t('trouble.rate_good')}</Button>
+          <Button kind="secondary" size="sm" {busy} onclick={good}>
+            <Icon name="check" size={15} stroke={2.4} />{t('trouble.rate_good')}
+          </Button>
           <Button kind="gray" size="sm" onclick={() => (open = true)}>{t('trouble.rate_bad')}</Button>
           {#if learn?.next}
             <Button kind="gray" size="sm" href={nextHref(learn, job)}>{t(nextKey(learn.id))}</Button>
           {/if}
         {:else}
-          <Button kind="secondary" size="sm" onclick={() => (open = true)}><Icon name="bulb" size={15} stroke={2.2} />{t('trouble.open')}</Button>
+          <Button kind="secondary" size="sm" onclick={() => (open = true)}>
+            <Icon name="bulb" size={15} stroke={2.2} />{t('trouble.open')}
+          </Button>
           <Button kind="gray" size="sm" onclick={hide}>{t('trouble.dismiss')}</Button>
         {/if}
       </div>

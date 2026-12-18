@@ -32,7 +32,9 @@
   let error = $state('');
 
   const protocol = $derived(
-    (picked?.id === form.model ? picked.protocol : store.catalog?.models?.[form.model]?.protocol) || hit.protocol || null,
+    (picked?.id === form.model ? picked.protocol : store.catalog?.models?.[form.model]?.protocol) ||
+      hit.protocol ||
+      null,
   );
   const label = $derived(form.model ? (picked?.id === form.model ? picked.label : modelLabel(form.model)) : '');
   const kind = $derived(connectKind({ protocol, lan_mode: hit.lan_mode }));
@@ -70,7 +72,15 @@
 
 {#if picking}
   <p class="ob-text">{t('onboarding.choose_model')}</p>
-  <ModelPicker value={form.model} protocol={hit.protocol} onpick={(id, m) => { form.model = id; picked = m; picking = false; }} />
+  <ModelPicker
+    value={form.model}
+    protocol={hit.protocol}
+    onpick={(id, m) => {
+      form.model = id;
+      picked = m;
+      picking = false;
+    }}
+  />
   <div class="ob-actions">
     <Button kind="plain" full onclick={() => (form.model ? (picking = false) : onback())}>{t('common.back')}</Button>
   </div>
@@ -95,8 +105,13 @@
   </div>
 {:else}
   <p class="ob-text">
-    {kind === 'prusa' ? t('onboarding.connect_text_prusa') : needsCode ? t('onboarding.connect_text_bambu')
-      : kind.startsWith('anycubic') ? t('anycubic.connect_text') : t('onboarding.connect_text_none')}
+    {kind === 'prusa'
+      ? t('onboarding.connect_text_prusa')
+      : needsCode
+        ? t('onboarding.connect_text_bambu')
+        : kind.startsWith('anycubic')
+          ? t('anycubic.connect_text')
+          : t('onboarding.connect_text_none')}
   </p>
   <form onsubmit={connect}>
     <List header={t('onboarding.model')}>
@@ -116,14 +131,28 @@
         <Field label={t('add.serial')} hint={t('add.serial_hint')} bind:value={form.serial} required />
       {/if}
     {:else if kind === 'prusa'}
-      <img class="ob-img" src="onboarding/prusa-password.svg" alt={t('onboarding.prusa_img')} width="280" height="180" />
+      <img
+        class="ob-img"
+        src="onboarding/prusa-password.svg"
+        alt={t('onboarding.prusa_img')}
+        width="280"
+        height="180"
+      />
       <p class="ob-note">{t('onboarding.prusa_where')}</p>
       <Field label={t('add.prusa_password')} bind:value={form.code} type="password" required />
     {/if}
     {#if error}<p class="ob-error" role="alert">{error}</p>{/if}
     <div class="ob-actions">
-      <Button type="submit" size="lg" full busy={busy} disabled={!form.model}>{busy ? t('onboarding.connecting') : t('onboarding.connect')}</Button>
-      <Button kind="plain" full onclick={() => (kind === 'bambu_lan' || kind === 'anycubic_lan' ? (lanOk = false) : onback())}>{t('common.back')}</Button>
+      <Button type="submit" size="lg" full {busy} disabled={!form.model}>
+        {busy ? t('onboarding.connecting') : t('onboarding.connect')}
+      </Button>
+      <Button
+        kind="plain"
+        full
+        onclick={() => (kind === 'bambu_lan' || kind === 'anycubic_lan' ? (lanOk = false) : onback())}
+      >
+        {t('common.back')}
+      </Button>
     </div>
   </form>
 {/if}

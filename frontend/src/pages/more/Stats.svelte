@@ -154,13 +154,22 @@
         <span class="k">{t('stats.success')}</span>
       </div>
       <div class="tile"><span class="v">{hours(tot.seconds)}</span><span class="k">{t('stats.time')}</span></div>
-      <div class="tile"><span class="v">{grams(tot.grams) || '0 g'}</span><span class="k">{t('stats.filament')}</span></div>
-      <div class="tile" title={t('stats.cost_split', { filament: money(tot.cost, cur), power: money(tot.energy_cost, cur) })}>
+      <div class="tile">
+        <span class="v">{grams(tot.grams) || '0 g'}</span><span class="k">{t('stats.filament')}</span>
+      </div>
+      <div
+        class="tile"
+        title={t('stats.cost_split', { filament: money(tot.cost, cur), power: money(tot.energy_cost, cur) })}
+      >
         <span class="v">{money(tot.cost_total, cur)}</span><span class="k">{t('stats.cost_total')}</span>
-        <span class="split">{t('stats.cost_split', { filament: money(tot.cost, cur), power: money(tot.energy_cost, cur) })}</span>
+        <span class="split">
+          {t('stats.cost_split', { filament: money(tot.cost, cur), power: money(tot.energy_cost, cur) })}
+        </span>
       </div>
       <div class="tile">
-        <span class="v">{tot.prints ? money(tot.cost_total / tot.prints, cur) : '–'}</span><span class="k">{t('stats.cost_avg')}</span>
+        <span class="v">{tot.prints ? money(tot.cost_total / tot.prints, cur) : '–'}</span><span class="k">
+          {t('stats.cost_avg')}
+        </span>
         <span class="split">{kwh(tot.energy_kwh)}</span>
       </div>
     </div>
@@ -176,7 +185,11 @@
         <div class="months" role="img" aria-label={t('stats.per_month_cost')}>
           {#each stats.months as m (m.month)}
             <div class="mcol" title={`${m.prints} · ${grams(m.grams)} · ${costText(m)}`}>
-              <span class="mval">{(m.cost_total ?? m.cost).toLocaleString(locale, { maximumFractionDigits: (m.cost_total ?? m.cost) < 10 ? 1 : 0 })}</span>
+              <span class="mval">
+                {(m.cost_total ?? m.cost).toLocaleString(locale, {
+                  maximumFractionDigits: (m.cost_total ?? m.cost) < 10 ? 1 : 0,
+                })}
+              </span>
               <span class="mbar">
                 <span class="stack" style:height={`${Math.max(2, ((m.cost_total ?? m.cost) / maxMonth) * 100)}%`}>
                   <span class="pw" style:flex-grow={m.energy_cost || 0}></span>
@@ -214,10 +227,14 @@
     {#if printer === 'all' ? stats.printers.length > 0 : stats.printers.length === 1}
       <List header={t('stats.printers')}>
         {#each stats.printers as p (p.printer_id)}
-          <Row title={p.name ?? '–'}
-               subtitle={`${t('stats.n_prints', { n: p.prints })} · ${t('stats.printer_line', { rate: rate(p.success_rate), avg: p.cost_avg == null ? '–' : money(p.cost_avg, cur), kwh: kwh(p.energy_kwh) })}`}
-               value={money(p.cost_total, cur)}
-               onclick={printer === 'all' && stats.printers.length > 1 ? () => (printer = String(p.printer_id)) : undefined} />
+          <Row
+            title={p.name ?? '–'}
+            subtitle={`${t('stats.n_prints', { n: p.prints })} · ${t('stats.printer_line', { rate: rate(p.success_rate), avg: p.cost_avg == null ? '–' : money(p.cost_avg, cur), kwh: kwh(p.energy_kwh) })}`}
+            value={money(p.cost_total, cur)}
+            onclick={printer === 'all' && stats.printers.length > 1
+              ? () => (printer = String(p.printer_id))
+              : undefined}
+          />
         {/each}
       </List>
     {/if}
@@ -250,7 +267,15 @@
             {:else if it.rating === 'bad'}
               <span class="badge bad">{t('trouble.history_bad')}</span>
             {/if}
-            <button type="button" class="trouble" onclick={(e) => openTrouble(e, it)} aria-label={t('trouble.title')} title={t('trouble.title')}><Icon name="bulb" size={17} stroke={2} /></button>
+            <button
+              type="button"
+              class="trouble"
+              onclick={(e) => openTrouble(e, it)}
+              aria-label={t('trouble.title')}
+              title={t('trouble.title')}
+            >
+              <Icon name="bulb" size={17} stroke={2} />
+            </button>
           </span>
         </Row>
       {:else}
@@ -395,7 +420,9 @@
     height: 14px;
     border-radius: 50%;
     margin-right: -4px;
-    box-shadow: 0 0 0 2px var(--surface), inset 0 0 0 1px color-mix(in srgb, var(--text) 15%, transparent);
+    box-shadow:
+      0 0 0 2px var(--surface),
+      inset 0 0 0 1px color-mix(in srgb, var(--text) 15%, transparent);
   }
   .mname {
     font-weight: 600;

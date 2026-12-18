@@ -10,6 +10,7 @@ Intervals are rough values, each one can be changed per printer (0 = no reminder
 When a print ends and a task is due, one notification per printer (kind "maintenance", never during a print);
 again only after "done".
 """
+
 from __future__ import annotations
 
 import json
@@ -39,7 +40,7 @@ MAX_INTERVAL = {"prints": 1000, "hours": 5000}
 BED_PROBLEMS = ("bed_adhesion", "first_layer", "warping")
 ENDED = ("done", "failed", "cancelled")
 BUSY = ("printing", "preparing", "paused")
-TOOL_OFFSET_MODELS = ("snapmaker_u1",)   # toolchangers: after a hotend swap the tool offset is calibrated anew
+TOOL_OFFSET_MODELS = ("snapmaker_u1",)  # toolchangers: after a hotend swap the tool offset is calibrated anew
 TEXTS = {"bed": "Druckbett reinigen", "nozzle": "Düse und Wischer prüfen", "motion": "Stangen und Riemen prüfen"}
 
 
@@ -65,10 +66,13 @@ def status(conn: sqlite3.Connection, printer_id: int) -> dict:
             used = conn.execute(
                 "SELECT COUNT(*), COALESCE(SUM(MAX(0, julianday(finished_at) - julianday(started_at))), 0) * 24 "
                 f"FROM jobs WHERE printer_id = ? AND status IN {ENDED} AND started_at IS NOT NULL "
-                "AND finished_at IS NOT NULL AND finished_at > ?", (printer_id, since)).fetchone()
+                "AND finished_at IS NOT NULL AND finished_at > ?",
+                (printer_id, since),
+            ).fetchone()
             value = used[0] if unit == "prints" else round(used[1], 1)
-            item.update(interval=interval, default=default, used=value,
-                        due=bool(interval) and value >= interval, reason=None)
+            item.update(
+                interval=interval, default=default, used=value, due=bool(interval) and value >= interval, reason=None
+            )
             if task == "bed" and _bad_bed_print(conn, printer_id, since):
                 item.update(due=True, reason="adhesion")
         else:
@@ -79,9 +83,11 @@ def status(conn: sqlite3.Connection, printer_id: int) -> dict:
 
 def _bad_bed_print(conn: sqlite3.Connection, printer_id: int, since: str) -> bool:
     for (problems,) in conn.execute(
-            "SELECT f.problems FROM print_feedback f JOIN jobs j ON j.id = f.job_id "
-            "WHERE j.printer_id = ? AND f.rating = 'bad' AND f.created_at > ? "
-            "AND f.id = (SELECT MAX(id) FROM print_feedback WHERE job_id = f.job_id)", (printer_id, since)):
+        "SELECT f.problems FROM print_feedback f JOIN jobs j ON j.id = f.job_id "
+        "WHERE j.printer_id = ? AND f.rating = 'bad' AND f.created_at > ? "
+        "AND f.id = (SELECT MAX(id) FROM print_feedback WHERE job_id = f.job_id)",
+        (printer_id, since),
+    ):
         try:
             ids = {p.get("id") if isinstance(p, dict) else p for p in json.loads(problems or "[]")}
         except (ValueError, TypeError):
@@ -103,24 +109,32 @@ def get_maintenance(printer_id: int, user: dict = Depends(current_user), conn: s
 
 
 @router.post("/{printer_id}/maintenance/{task}/done")
-def mark_done(printer_id: int, task: str, user: dict = Depends(current_user),
-              conn: sqlite3.Connection = Depends(get_db)):
+def mark_done(
+    printer_id: int, task: str, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)
+):
     _printer(conn, printer_id)
     with transaction(conn):
         conn.execute(
             "INSERT INTO maintenance(printer_id, task, done_at, done_by) VALUES (?,?,?,?) "
             "ON CONFLICT(printer_id, task) DO UPDATE SET done_at = excluded.done_at, done_by = excluded.done_by, "
-            "notified_at = NULL", (printer_id, _task(task), iso(now_utc()), user["id"]))
+            "notified_at = NULL",
+            (printer_id, _task(task), iso(now_utc()), user["id"]),
+        )
     return status(conn, printer_id)
 
 
 class IntervalIn(BaseModel):
-    interval: float | None = Field(default=None, ge=0)   # None = default, 0 = no reminder
+    interval: float | None = Field(default=None, ge=0)  # None = default, 0 = no reminder
 
 
 @router.put("/{printer_id}/maintenance/{task}")
-def set_interval(printer_id: int, task: str, body: IntervalIn, user: dict = Depends(admin_user),
-                 conn: sqlite3.Connection = Depends(get_db)):
+def set_interval(
+    printer_id: int,
+    task: str,
+    body: IntervalIn,
+    user: dict = Depends(admin_user),
+    conn: sqlite3.Connection = Depends(get_db),
+):
     _printer(conn, printer_id)
     unit = TASKS[_task(task)][0]
     if not unit or (body.interval is not None and body.interval > MAX_INTERVAL[unit]):
@@ -130,19 +144,27 @@ def set_interval(printer_id: int, task: str, body: IntervalIn, user: dict = Depe
         conn.execute(
             "INSERT INTO maintenance(printer_id, task, interval) VALUES (?,?,?) "
             "ON CONFLICT(printer_id, task) DO UPDATE SET interval = excluded.interval, notified_at = NULL",
-            (printer_id, task, value))
+            (printer_id, task, value),
+        )
     return status(conn, printer_id)
 
 
 # --- Reminder when a print ends --------------------------------------------------------
+
 
 def due_unnotified(printer_id: int) -> list[str]:
     """Tasks that are due and not reminded of yet; marks them as reminded."""
     conn = db.connect()
     try:
         st = status(conn, printer_id)
-        sent = {r["task"] for r in rows(conn.execute(
-            "SELECT task FROM maintenance WHERE printer_id = ? AND notified_at IS NOT NULL", (printer_id,)))}
+        sent = {
+            r["task"]
+            for r in rows(
+                conn.execute(
+                    "SELECT task FROM maintenance WHERE printer_id = ? AND notified_at IS NOT NULL", (printer_id,)
+                )
+            )
+        }
         new = [t for t in st["due"] if t not in sent]
         if new:
             with transaction(conn):
@@ -150,7 +172,8 @@ def due_unnotified(printer_id: int) -> list[str]:
                     conn.execute(
                         "INSERT INTO maintenance(printer_id, task, notified_at) VALUES (?,?,?) "
                         "ON CONFLICT(printer_id, task) DO UPDATE SET notified_at = excluded.notified_at",
-                        (printer_id, t, iso(now_utc())))
+                        (printer_id, t, iso(now_utc())),
+                    )
         return new
     except HTTPException:
         return []

@@ -14,6 +14,7 @@ the value before and after, and at most two tips without a setting:
 
 The rating also counts in the statistics: a finished print rated "bad" is not a success (stats.py).
 """
+
 from __future__ import annotations
 
 import json
@@ -54,22 +55,42 @@ WARPING = ("ABS", "ASA", "PC", "PA", "NYLON", "PPS")
 ENCLOSED = ("p1s", "x1", "x1c", "x1e", "core one", "k1", "k2", "h2d", "h2s", "ad5m pro", "qidi")
 # typical values per material when the profile has none: (nozzle, nozzle low, nozzle high, bed, bed max)
 MATERIAL = {
-    "PLA": (215, 190, 240, 60, 70), "PETG": (240, 220, 260, 75, 90), "ABS": (255, 230, 280, 100, 110),
-    "ASA": (260, 235, 280, 100, 110), "TPU": (225, 200, 250, 40, 60), "PC": (270, 250, 300, 110, 120),
-    "PA": (270, 250, 300, 90, 110), "NYLON": (270, 250, 300, 90, 110), "PET-CF": (270, 250, 300, 80, 100),
+    "PLA": (215, 190, 240, 60, 70),
+    "PETG": (240, 220, 260, 75, 90),
+    "ABS": (255, 230, 280, 100, 110),
+    "ASA": (260, 235, 280, 100, 110),
+    "TPU": (225, 200, 250, 40, 60),
+    "PC": (270, 250, 300, 110, 120),
+    "PA": (270, 250, 300, 90, 110),
+    "NYLON": (270, 250, 300, 90, 110),
+    "PET-CF": (270, 250, 300, 80, 100),
 }
-DEFAULTS = {"initial_layer_speed": 50, "elefant_foot_compensation": 0.0, "support_top_z_distance": 0.2,
-            "brim_width": 5, "seam_position": "aligned", "filament_flow_ratio": 0.98, "fan_max_speed": 100}
+DEFAULTS = {
+    "initial_layer_speed": 50,
+    "elefant_foot_compensation": 0.0,
+    "support_top_z_distance": 0.2,
+    "brim_width": 5,
+    "seam_position": "aligned",
+    "filament_flow_ratio": 0.98,
+    "fan_max_speed": 100,
+}
 RETRACT_MAX = {"direct": 2.0, "bowden": 6.0}
 MAX_TIPS = 2
 
 # material keys of the advanced settings → key in the filament profile (bed: per build plate, see catalog)
-MATERIAL_KEYS = ("nozzle_temperature", "nozzle_temperature_initial_layer", "bed_temperature", "fan_max_speed",
-                 "filament_flow_ratio", "filament_retraction_length")
+MATERIAL_KEYS = (
+    "nozzle_temperature",
+    "nozzle_temperature_initial_layer",
+    "bed_temperature",
+    "fan_max_speed",
+    "filament_flow_ratio",
+    "filament_retraction_length",
+)
 
 
 def _now() -> str:
     from .auth import iso, now_utc
+
     return iso(now_utc())
 
 
@@ -101,6 +122,7 @@ def enclosed(model_id: str | None) -> bool:
 
 # --- Context of a print ---------------------------------------------------------------------------------------
 
+
 def _profiles(conn, params: dict, model_id: str, fi: int) -> tuple[dict, dict, dict]:
     """(process, filament, machine) profiles of a slice as flat Orca dicts; empty if they can't be read."""
     process, filament, machine = {}, {}, {}
@@ -127,8 +149,9 @@ def _profiles(conn, params: dict, model_id: str, fi: int) -> tuple[dict, dict, d
             process = userprofiles.resolve(conn, int(own["id"]), "process", model_id)[0]
         elif lib:
             m = catalog.model(model_id)
-            name = system.get("process") or (m.get("quality") or {}).get((params.get("basic") or {}).get("quality")
-                                                                          or "standard")
+            name = system.get("process") or (m.get("quality") or {}).get(
+                (params.get("basic") or {}).get("quality") or "standard"
+            )
             if name:
                 process = lib.flat("process", name)
     except Exception:  # noqa: BLE001
@@ -171,23 +194,34 @@ def context(conn, job: dict, geometry: dict | None = None) -> dict:
     values["filament_retraction_length"] = round(retract, 2)
     values["filament_flow_ratio"] = round(_num(filament.get("filament_flow_ratio"), values["filament_flow_ratio"]), 3)
     advanced = params.get("advanced") or {}
-    values.update(advanced)   # what this print really used
+    values.update(advanced)  # what this print really used
     mapping = params.get("mapping") or [0]
     bowden = machine_retract > 2.5 or "bowden" in str(first_value(machine.get("extruder_type")) or "").lower()
     return {
-        "job_id": job["id"], "printer_id": job["printer_id"], "file_id": s.get("file_id"), "model": model_id,
-        "material": material, "filament": fi, "tool": mapping[fi] if fi < len(mapping) else mapping[0],
-        "enclosed": enclosed(model_id), "extruder": "bowden" if bowden else "direct",
-        "basic": catalog.clean_basic(params.get("basic")), "advanced": advanced, "plate_type": plate_type,
+        "job_id": job["id"],
+        "printer_id": job["printer_id"],
+        "file_id": s.get("file_id"),
+        "model": model_id,
+        "material": material,
+        "filament": fi,
+        "tool": mapping[fi] if fi < len(mapping) else mapping[0],
+        "enclosed": enclosed(model_id),
+        "extruder": "bowden" if bowden else "direct",
+        "basic": catalog.clean_basic(params.get("basic")),
+        "advanced": advanced,
+        "plate_type": plate_type,
         "values": values,
-        "limits": {"nozzle_low": _num(filament.get("nozzle_temperature_range_low"), mat[1]),
-                   "nozzle_high": _num(filament.get("nozzle_temperature_range_high"), mat[2]),
-                   "bed_max": mat[4]},
+        "limits": {
+            "nozzle_low": _num(filament.get("nozzle_temperature_range_low"), mat[1]),
+            "nozzle_high": _num(filament.get("nozzle_temperature_range_high"), mat[2]),
+            "bed_max": mat[4],
+        },
         "geometry": geometry or {},
     }
 
 
 # --- Rules ------------------------------------------------------------------------------------------------------
+
 
 def _round5(v: float) -> int:
     return int(round(v / 5) * 5)
@@ -198,17 +232,38 @@ def _adv(ctx, problem, sid, key, after, text_key, scope="model", **params) -> di
     f = catalog.ADVANCED_BY_KEY[key]
     after = catalog.clean_value(f, after)
     change = {"advanced": {key: after}}
-    if key == "nozzle_temperature":   # the first layer moves with it
+    if key == "nozzle_temperature":  # the first layer moves with it
         first = ctx["values"].get("nozzle_temperature_initial_layer") or before
         change["advanced"]["nozzle_temperature_initial_layer"] = catalog.clean_value(
-            catalog.ADVANCED_BY_KEY["nozzle_temperature_initial_layer"], first + (after - before))
-    return {"id": sid, "problem": problem, "scope": scope, "change": change, "field": key, "before": before,
-            "after": after, "unit": f.get("unit"), "text_key": text_key, "params": params}
+            catalog.ADVANCED_BY_KEY["nozzle_temperature_initial_layer"], first + (after - before)
+        )
+    return {
+        "id": sid,
+        "problem": problem,
+        "scope": scope,
+        "change": change,
+        "field": key,
+        "before": before,
+        "after": after,
+        "unit": f.get("unit"),
+        "text_key": text_key,
+        "params": params,
+    }
 
 
 def _basic(ctx, problem, sid, key, after, text_key, **params) -> dict:
-    return {"id": sid, "problem": problem, "scope": "model", "change": {"basic": {key: after}}, "field": key,
-            "before": ctx["basic"].get(key), "after": after, "unit": None, "text_key": text_key, "params": params}
+    return {
+        "id": sid,
+        "problem": problem,
+        "scope": "model",
+        "change": {"basic": {key: after}},
+        "field": key,
+        "before": ctx["basic"].get(key),
+        "after": after,
+        "unit": None,
+        "text_key": text_key,
+        "params": params,
+    }
 
 
 def _tip(problem, tid) -> dict:
@@ -310,7 +365,9 @@ def _bed_adhesion(ctx, detail):
     p = "bed_adhesion"
     if detail == "later":
         return _toppled(ctx, p), ["clean_plate", "tall_slow"]
-    main = _first(lambda: _bed(ctx, p, "bed_adhesion.bed", 5, "why_bed_up"), lambda: _first_slow(ctx, p, "bed_adhesion.speed"))
+    main = _first(
+        lambda: _bed(ctx, p, "bed_adhesion.bed", 5, "why_bed_up"), lambda: _first_slow(ctx, p, "bed_adhesion.speed")
+    )
     return main, ["clean_plate", "z_offset"]
 
 
@@ -331,8 +388,12 @@ def _blobs(ctx, detail):
 
 def _zits(ctx, detail):
     p = "zits"
-    seam = lambda: (None if ctx["values"].get("seam_position") == "back" else  # noqa: E731
-                    _adv(ctx, p, "zits.seam", "seam_position", "back", "why_seam"))
+
+    def seam():
+        if ctx["values"].get("seam_position") == "back":
+            return None
+        return _adv(ctx, p, "zits.seam", "seam_position", "back", "why_seam")
+
     return _first(seam, lambda: _flow(ctx, p, "zits.flow", -0.03, "why_flow_down")), ["dry"]
 
 
@@ -342,8 +403,11 @@ def _sagging(ctx, detail):
         main = _basic(ctx, p, "sagging.supports", "supports", "auto", "why_supports")
     else:
         fan = ctx["values"].get("fan_max_speed") or 0
-        main = (_adv(ctx, p, "sagging.fan", "fan_max_speed", 100, "why_fan", scope="material")
-                if fan < 100 and ctx["material"] not in WARPING else None)
+        main = (
+            _adv(ctx, p, "sagging.fan", "fan_max_speed", 100, "why_fan", scope="material")
+            if fan < 100 and ctx["material"] not in WARPING
+            else None
+        )
     return main, ["orient", "cooling"]
 
 
@@ -361,8 +425,12 @@ def _elephant_foot(ctx, detail):
     if efc < 0.15:
         main = _adv(ctx, p, "elephant_foot.efc", "elefant_foot_compensation", 0.15, "why_efc")
     else:
-        main = _first(lambda: _bed(ctx, p, "elephant_foot.bed", -5, "why_bed_down"),
-                      lambda: _adv(ctx, p, "elephant_foot.efc", "elefant_foot_compensation", round(min(efc + 0.05, 1), 2), "why_efc"))
+        main = _first(
+            lambda: _bed(ctx, p, "elephant_foot.bed", -5, "why_bed_down"),
+            lambda: _adv(
+                ctx, p, "elephant_foot.efc", "elefant_foot_compensation", round(min(efc + 0.05, 1), 2), "why_efc"
+            ),
+        )
     return main, ["z_offset"]
 
 
@@ -373,9 +441,20 @@ def _supports_hard(ctx, detail):
     return main, ["support_pliers"]
 
 
-RULES = {"stringing": _stringing, "warping": _warping, "bed_adhesion": _bed_adhesion, "first_layer": _first_layer,
-         "gaps": _gaps, "blobs": _blobs, "sagging": _sagging, "spaghetti": _spaghetti, "layer_shift": _layer_shift,
-         "elephant_foot": _elephant_foot, "supports_hard": _supports_hard, "zits": _zits}
+RULES = {
+    "stringing": _stringing,
+    "warping": _warping,
+    "bed_adhesion": _bed_adhesion,
+    "first_layer": _first_layer,
+    "gaps": _gaps,
+    "blobs": _blobs,
+    "sagging": _sagging,
+    "spaghetti": _spaghetti,
+    "layer_shift": _layer_shift,
+    "elephant_foot": _elephant_foot,
+    "supports_hard": _supports_hard,
+    "zits": _zits,
+}
 assert set(RULES) == set(PROBLEMS)
 
 
@@ -399,6 +478,7 @@ def suggest(ctx: dict, problems: list[dict]) -> list[dict]:
 
 # --- API ----------------------------------------------------------------------------------------------------------
 
+
 def _job(conn, job_id: int) -> dict:
     j = row(conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)))
     if not j:
@@ -421,21 +501,40 @@ def _profile_offer(conn, ctx: dict) -> dict | None:
         return None
     if material_of(cur["material"]) != ctx["material"]:
         return None
-    return {"printer_id": ctx["printer_id"], "tool": ctx["tool"], "slot": tuning.slot_label(cur["tool"]),
-            "profile": cur["name"], "own": cur["own"]}
+    return {
+        "printer_id": ctx["printer_id"],
+        "tool": ctx["tool"],
+        "slot": tuning.slot_label(cur["tool"]),
+        "profile": cur["name"],
+        "own": cur["own"],
+    }
 
 
 def public(conn, f: dict | None, ctx: dict | None = None) -> dict | None:
     if not f:
         return None
-    out = {"id": f["id"], "job_id": f["job_id"], "rating": f["rating"], "problems": json.loads(f["problems"]),
-           "suggestions": json.loads(f["suggestions"]), "applied": json.loads(f["applied"]),
-           "profile_id": f["profile_id"], "created_at": f["created_at"]}
+    out = {
+        "id": f["id"],
+        "job_id": f["job_id"],
+        "rating": f["rating"],
+        "problems": json.loads(f["problems"]),
+        "suggestions": json.loads(f["suggestions"]),
+        "applied": json.loads(f["applied"]),
+        "profile_id": f["profile_id"],
+        "created_at": f["created_at"],
+    }
     if ctx is not None:
-        out["context"] = {"material": ctx["material"], "enclosed": ctx["enclosed"], "extruder": ctx["extruder"],
-                          "printer_id": ctx["printer_id"], "tool": ctx["tool"], "file_id": ctx["file_id"]}
-        out["profile_offer"] = _profile_offer(conn, ctx) if any(
-            s["scope"] == "material" for s in out["suggestions"]) else None
+        out["context"] = {
+            "material": ctx["material"],
+            "enclosed": ctx["enclosed"],
+            "extruder": ctx["extruder"],
+            "printer_id": ctx["printer_id"],
+            "tool": ctx["tool"],
+            "file_id": ctx["file_id"],
+        }
+        out["profile_offer"] = (
+            _profile_offer(conn, ctx) if any(s["scope"] == "material" for s in out["suggestions"]) else None
+        )
     return out
 
 
@@ -471,8 +570,9 @@ def _clean_geometry(g: dict | None) -> dict:
 
 
 @router.post("/jobs/{job_id}/feedback")
-def post_feedback(job_id: int, body: FeedbackIn, user: dict = Depends(current_user),
-                  conn: sqlite3.Connection = Depends(get_db)):
+def post_feedback(
+    job_id: int, body: FeedbackIn, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)
+):
     """Rate a finished print. 'bad' with problems → suggestions for the next print (nothing is applied yet)."""
     j = _job(conn, job_id)
     problems, seen = [], set()
@@ -488,15 +588,17 @@ def post_feedback(job_id: int, body: FeedbackIn, user: dict = Depends(current_us
         problems = []
     ctx = context(conn, j, _clean_geometry(body.geometry))
     suggestions = suggest(ctx, problems)
-    conn.execute("INSERT INTO print_feedback(job_id, user_id, rating, problems, suggestions) VALUES (?,?,?,?,?)",
-                 (j["id"], user["id"], body.rating, json.dumps(problems), json.dumps(suggestions)))
+    conn.execute(
+        "INSERT INTO print_feedback(job_id, user_id, rating, problems, suggestions) VALUES (?,?,?,?,?)",
+        (j["id"], user["id"], body.rating, json.dumps(problems), json.dumps(suggestions)),
+    )
     return {"feedback": public(conn, _latest(conn, j["id"]), ctx)}
 
 
 class ApplyIn(BaseModel):
     suggestions: list[str] = Field(default_factory=list, max_length=50)
     to_profile: bool = False
-    suffix: str = Field(default="angepasst", min_length=1, max_length=30)   # profile name "<filament> · <suffix> (…)"
+    suffix: str = Field(default="angepasst", min_length=1, max_length=30)  # profile name "<filament> · <suffix> (…)"
 
 
 def _file_prefs(conn, file_id: int) -> dict:
@@ -515,13 +617,16 @@ def _next_active(conn, file_id: int, prefs: dict) -> dict | None:
         return None
     done = conn.execute(
         "SELECT 1 FROM jobs j JOIN slices s ON s.id = j.slice_id WHERE s.file_id = ? AND j.status = 'done' "
-        "AND j.started_at IS NOT NULL AND j.started_at > ? LIMIT 1", (file_id, nxt.get("at") or "")).fetchone()
+        "AND j.started_at IS NOT NULL AND j.started_at > ? LIMIT 1",
+        (file_id, nxt.get("at") or ""),
+    ).fetchone()
     return None if done else nxt
 
 
 @router.post("/jobs/{job_id}/feedback/apply")
-async def apply_feedback(job_id: int, body: ApplyIn, user: dict = Depends(current_user),
-                         conn: sqlite3.Connection = Depends(get_db)):
+async def apply_feedback(
+    job_id: int, body: ApplyIn, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)
+):
     """Take the chosen suggestions for the next print of the model, material ones on request also into the
     slot's own filament profile."""
     j = _job(conn, job_id)
@@ -534,8 +639,9 @@ async def apply_feedback(job_id: int, body: ApplyIn, user: dict = Depends(curren
         raise HTTPException(400, {"code": "nothing_chosen"})
     ctx = context(conn, j)
     out: dict = {"next": None, "profile": None}
-    file_ok = ctx["file_id"] and row(conn.execute(
-        "SELECT id FROM files WHERE id = ? AND deleted_at IS NULL AND kind = 'model'", (ctx["file_id"],)))
+    file_ok = ctx["file_id"] and row(
+        conn.execute("SELECT id FROM files WHERE id = ? AND deleted_at IS NULL AND kind = 'model'", (ctx["file_id"],))
+    )
     if file_ok:
         prefs = _file_prefs(conn, ctx["file_id"])
         nxt = _next_active(conn, ctx["file_id"], prefs) or {"basic": {}, "advanced": {}, "items": []}
@@ -545,8 +651,14 @@ async def apply_feedback(job_id: int, body: ApplyIn, user: dict = Depends(curren
                 nxt["basic"][k] = v
             for k, v in (s["change"].get("advanced") or {}).items():
                 nxt["advanced"][k] = v
-            items[s["id"]] = {"id": s["id"], "problem": s["problem"], "field": s["field"], "before": s["before"],
-                              "after": s["after"], "unit": s["unit"]}
+            items[s["id"]] = {
+                "id": s["id"],
+                "problem": s["problem"],
+                "field": s["field"],
+                "before": s["before"],
+                "after": s["after"],
+                "unit": s["unit"],
+            }
         nxt.update(items=list(items.values()), source=f"feedback:{f['id']}", at=_now(), job_id=j["id"])
         prefs["next"] = nxt
         conn.execute("UPDATE files SET prefs = ? WHERE id = ?", (json.dumps(prefs), ctx["file_id"]))
@@ -567,14 +679,18 @@ async def apply_feedback(job_id: int, body: ApplyIn, user: dict = Depends(curren
                         values[bed_keys[0]] = v
                 elif k in MATERIAL_KEYS:
                     values[k] = v
-        res = await tuning.apply_filament(conn, user, ctx["printer_id"], ctx["tool"], values, suffix=body.suffix.strip() or "angepasst")
+        res = await tuning.apply_filament(
+            conn, user, ctx["printer_id"], ctx["tool"], values, suffix=body.suffix.strip() or "angepasst"
+        )
         profile_id = res["profile_id"]
         out["profile"] = res
     if not file_ok and not profile_id:
         raise HTTPException(409, {"code": "file_gone"})
     with transaction(conn):
-        conn.execute("UPDATE print_feedback SET applied = ?, profile_id = COALESCE(?, profile_id) WHERE id = ?",
-                     (json.dumps([s["id"] for s in chosen]), profile_id, f["id"]))
+        conn.execute(
+            "UPDATE print_feedback SET applied = ?, profile_id = COALESCE(?, profile_id) WHERE id = ?",
+            (json.dumps([s["id"] for s in chosen]), profile_id, f["id"]),
+        )
     return out
 
 
@@ -582,6 +698,7 @@ async def apply_feedback(job_id: int, body: ApplyIn, user: dict = Depends(curren
 def get_prefs(file_id: int, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
     """Settings for the next print of a model (from the 'print failed' help), null when used up."""
     from .printing import _get_file
+
     r = _get_file(conn, file_id, user)
     return {"next": _next_active(conn, r["id"], _file_prefs(conn, r["id"]))}
 
@@ -590,6 +707,7 @@ def get_prefs(file_id: int, user: dict = Depends(current_user), conn: sqlite3.Co
 def delete_next(file_id: int, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
     """'Undo': the next print uses the normal settings again."""
     from .printing import _get_file
+
     r = _get_file(conn, file_id, user)
     prefs = _file_prefs(conn, r["id"])
     prefs.pop("next", None)
@@ -601,9 +719,13 @@ def ratings(conn, job_ids: list[int]) -> dict[int, str]:
     """Latest rating per job (for the history)."""
     out: dict[int, str] = {}
     for i in range(0, len(job_ids), 500):
-        part = job_ids[i:i + 500]
-        for r in rows(conn.execute(
+        part = job_ids[i : i + 500]
+        for r in rows(
+            conn.execute(
                 f"SELECT job_id, rating FROM print_feedback WHERE id IN (SELECT MAX(id) FROM print_feedback "
-                f"WHERE job_id IN ({','.join('?' * len(part))}) GROUP BY job_id)", part)):
+                f"WHERE job_id IN ({','.join('?' * len(part))}) GROUP BY job_id)",
+                part,
+            )
+        ):
             out[r["job_id"]] = r["rating"]
     return out

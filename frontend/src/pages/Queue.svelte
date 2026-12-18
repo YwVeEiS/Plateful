@@ -105,9 +105,15 @@
       <h2 class="group">{t('queue.group_open')}</h2>
       <ul class="list">
         {#each lists.open as o, i (o.id)}
-          <OrderCard order={o} first={i === 0} last={i === lists.open.length - 1}
-                     onstart={() => start(o)} onrelease={() => release(o)} onremove={() => remove(o)}
-                     onmove={(dir) => move(o, i, dir)} />
+          <OrderCard
+            order={o}
+            first={i === 0}
+            last={i === lists.open.length - 1}
+            onstart={() => start(o)}
+            onrelease={() => release(o)}
+            onremove={() => remove(o)}
+            onmove={(dir) => move(o, i, dir)}
+          />
         {/each}
       </ul>
     {/if}
@@ -126,7 +132,7 @@
 <Sheet open={!!asking} title={t('queue.plate_title')} onclose={() => (asking = null)}>
   <List footer={t('queue.plate_text', { name: printerById(asking?.printer_id)?.name ?? '' })}>
     <div class="pad">
-      <Button full busy={busy} onclick={() => start(asking, true)}>{t('queue.plate_yes')}</Button>
+      <Button full {busy} onclick={() => start(asking, true)}>{t('queue.plate_yes')}</Button>
     </div>
   </List>
 </Sheet>

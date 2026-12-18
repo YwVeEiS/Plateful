@@ -6,7 +6,18 @@ import { answer, cubeStl, LONG } from './fixtures/api.js';
 
 const EXAMPLE = 'Super_Long_Model_Name_with_many_parts_v2_final_FINAL_0.2mm_PLA_U1_4colors.3mf';
 const NAMES = { 'no spaces': LONG, example: EXAMPLE };
-const PAGES = ['/', '/printer/1', '/print', '/print/1', '/queue', '/library', '/wishes', '/more/stats', '/more/timelapses', '/search?q=x'];
+const PAGES = [
+  '/',
+  '/printer/1',
+  '/print',
+  '/print/1',
+  '/queue',
+  '/library',
+  '/wishes',
+  '/more/stats',
+  '/more/timelapses',
+  '/search?q=x',
+];
 const SIZES = [
   { width: 320, height: 640, mobile: true },
   { width: 390, height: 844, mobile: true },
@@ -18,24 +29,37 @@ async function mockApi(page, name) {
   await page.route('**/api/**', async (route) => {
     const path = new URL(route.request().url()).pathname.replace(/^\/api/, '');
     if (/\.(png|jpe?g)$/.test(path)) return route.fulfill({ status: 404, body: '' });
-    if (/^\/files\/\d+\/model$/.test(path)) return route.fulfill({ body: cubeStl(), contentType: 'application/octet-stream' });
+    if (/^\/files\/\d+\/model$/.test(path))
+      return route.fulfill({ body: cubeStl(), contentType: 'application/octet-stream' });
     if (route.request().method() !== 'GET') return route.fulfill({ json: {} });
-    return route.fulfill({ contentType: 'application/json', body: JSON.stringify(answer(path)).replaceAll(LONG, name) });
+    return route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify(answer(path)).replaceAll(LONG, name),
+    });
   });
 }
 
 /** Every name on the page: lines it takes, whether it was cut, whether its end is visible. */
 function measure(page) {
-  return page.evaluate(() => [...document.querySelectorAll('main [data-lines]')].filter((el) => el.getClientRects().length).map((el) => {
-    const lines = Number(el.dataset.lines);
-    const lh = parseFloat(getComputedStyle(el).lineHeight) || parseFloat(getComputedStyle(el).fontSize) * 1.3;
-    const r = el.getBoundingClientRect();
-    const tail = el.querySelector('.tail')?.getBoundingClientRect();
-    return {
-      text: el.title.slice(0, 30), lines, open: el.classList.contains('open'), height: r.height, max: lines * lh + 2,
-      title: el.title, tailInside: !tail || (tail.right <= r.right + 1 && tail.left >= r.left - 1),
-    };
-  }));
+  return page.evaluate(() =>
+    [...document.querySelectorAll('main [data-lines]')]
+      .filter((el) => el.getClientRects().length)
+      .map((el) => {
+        const lines = Number(el.dataset.lines);
+        const lh = parseFloat(getComputedStyle(el).lineHeight) || parseFloat(getComputedStyle(el).fontSize) * 1.3;
+        const r = el.getBoundingClientRect();
+        const tail = el.querySelector('.tail')?.getBoundingClientRect();
+        return {
+          text: el.title.slice(0, 30),
+          lines,
+          open: el.classList.contains('open'),
+          height: r.height,
+          max: lines * lh + 2,
+          title: el.title,
+          tailInside: !tail || (tail.right <= r.right + 1 && tail.left >= r.left - 1),
+        };
+      }),
+  );
 }
 
 for (const size of SIZES) {
@@ -60,7 +84,10 @@ for (const size of SIZES) {
             expect(n.tailInside, `${n.text}…: the end stays visible`).toBe(true);
           }
           // never sideways
-          const w = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
+          const w = await page.evaluate(() => [
+            document.documentElement.scrollWidth,
+            document.documentElement.clientWidth,
+          ]);
           expect(w[0]).toBeLessThanOrEqual(w[1]);
           expect(errors).toEqual([]);
         });
@@ -81,7 +108,11 @@ for (const size of SIZES) {
         const cut = await n.evaluate((el) => el.getBoundingClientRect().height);
         await n.click();
         await expect(n).toHaveAttribute('aria-expanded', 'true');
-        const [height, text, title] = await n.evaluate((el) => [el.getBoundingClientRect().height, el.textContent.trim(), el.title]);
+        const [height, text, title] = await n.evaluate((el) => [
+          el.getBoundingClientRect().height,
+          el.textContent.trim(),
+          el.title,
+        ]);
         expect(height).toBeGreaterThan(cut);
         expect(text).toBe(title);
         expect(title).toContain(name.replace(/\.3mf$/, ''));

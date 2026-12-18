@@ -11,8 +11,18 @@
   let chosen = $state(null);
 
   const ids = Object.keys(PURPOSES);
-  const active = $derived(chosen && matches(chosen, basic, withQuality) ? chosen : ids.find((id) => matches(id, basic, withQuality)) ?? null);
-  const sets = $derived(active ? changes(active, t, withQuality).map((c) => t(`purpose.change.${c.key}`, c.params)).join(', ') : '');
+  const active = $derived(
+    chosen && matches(chosen, basic, withQuality)
+      ? chosen
+      : (ids.find((id) => matches(id, basic, withQuality)) ?? null),
+  );
+  const sets = $derived(
+    active
+      ? changes(active, t, withQuality)
+          .map((c) => t(`purpose.change.${c.key}`, c.params))
+          .join(', ')
+      : '',
+  );
   const material = $derived(active ? suggestMaterial(active, types) : null);
 
   // the decor extras only while the values still match decor (changed by hand → gone)
@@ -27,18 +37,27 @@
 </script>
 
 {#if !isExpert(session.user?.settings)}
-<div class="purpose">
-  <span class="title" id="purpose-title">{t('purpose.title')}</span>
-  <div class="chips" role="group" aria-labelledby="purpose-title">
-    {#each ids as id (id)}
-      <button type="button" class="chip" class:on={active === id} aria-pressed={active === id} data-purpose={id} onclick={() => pick(id)}>{t(`purpose.p.${id}`)}</button>
-    {/each}
+  <div class="purpose">
+    <span class="title" id="purpose-title">{t('purpose.title')}</span>
+    <div class="chips" role="group" aria-labelledby="purpose-title">
+      {#each ids as id (id)}
+        <button
+          type="button"
+          class="chip"
+          class:on={active === id}
+          aria-pressed={active === id}
+          data-purpose={id}
+          onclick={() => pick(id)}
+        >
+          {t(`purpose.p.${id}`)}
+        </button>
+      {/each}
+    </div>
+    {#if active}
+      <p class="note" aria-live="polite">{t('purpose.sets', { list: sets })}</p>
+      {#if material}<p class="note tip" data-material={material}>{t('purpose.material', { m: material })}</p>{/if}
+    {/if}
   </div>
-  {#if active}
-    <p class="note" aria-live="polite">{t('purpose.sets', { list: sets })}</p>
-    {#if material}<p class="note tip" data-material={material}>{t('purpose.material', { m: material })}</p>{/if}
-  {/if}
-</div>
 {/if}
 
 <style>

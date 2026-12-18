@@ -15,6 +15,7 @@ Fit is different: its result is no profile value but information per printer and
 Overhangs and bridges (K3) likewise: the steepest clean overhang and the longest clean bridge per printer and material
 (`printer_limits`, `GET /limits`); the smart settings of the print page use them instead of the fixed limits.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -22,10 +23,10 @@ import json
 import logging
 import shutil
 import sqlite3
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from typing import Literal
 
 from . import config, db, printing, push, tuning  # printing first: its job listener runs before ours
 from .auth import current_user
@@ -38,24 +39,37 @@ log = logging.getLogger("plateful.calibration")
 router = APIRouter(prefix="/api/calibrations", tags=["calibration"])
 
 # profile values the tests change (shown as "now" and as "old → new")
-VALUE_KEYS = {"flow": ("filament_flow_ratio",), "pa": ("enable_pressure_advance", "pressure_advance"),
-              "temp": ("nozzle_temperature", "nozzle_temperature_initial_layer"),
-              "retract": ("filament_retraction_length",), "retract_speed": ("filament_retraction_speed",),
-              "mvs": ("filament_max_volumetric_speed",),
-              "overhang": (), "fit": (),
-              "shrink": ("filament_shrink", "filament_shrinkage_compensation_z")}
+VALUE_KEYS = {
+    "flow": ("filament_flow_ratio",),
+    "pa": ("enable_pressure_advance", "pressure_advance"),
+    "temp": ("nozzle_temperature", "nozzle_temperature_initial_layer"),
+    "retract": ("filament_retraction_length",),
+    "retract_speed": ("filament_retraction_speed",),
+    "mvs": ("filament_max_volumetric_speed",),
+    "overhang": (),
+    "fit": (),
+    "shrink": ("filament_shrink", "filament_shrinkage_compensation_z"),
+}
 # a value the filament profile leaves to the printer profile ("nil"): shown with the printer's value
 MACHINE_FALLBACK = {"filament_retraction_length": "retraction_length", "filament_retraction_speed": "retraction_speed"}
-NAMES = {"flow": "Kalibrierung Flow", "pa": "Kalibrierung Pressure Advance", "temp": "Kalibrierung Temperatur",
-         "retract": "Kalibrierung Rückzug", "retract_speed": "Kalibrierung Rückzugsgeschwindigkeit",
-         "mvs": "Kalibrierung Max. Volumenstrom", "fit": "Kalibrierung Passung",
-         "overhang": "Kalibrierung Überhang und Brücke", "shrink": "Kalibrierung Schrumpfung"}
+NAMES = {
+    "flow": "Kalibrierung Flow",
+    "pa": "Kalibrierung Pressure Advance",
+    "temp": "Kalibrierung Temperatur",
+    "retract": "Kalibrierung Rückzug",
+    "retract_speed": "Kalibrierung Rückzugsgeschwindigkeit",
+    "mvs": "Kalibrierung Max. Volumenstrom",
+    "fit": "Kalibrierung Passung",
+    "overhang": "Kalibrierung Überhang und Brücke",
+    "shrink": "Kalibrierung Schrumpfung",
+}
 ALL_KEYS = tuple(dict.fromkeys(k for ks in VALUE_KEYS.values() for k in ks))
 ACTIVE_JOB = ("queued", "sending", "printing", "uploaded")
 
 
 def _now() -> str:
     from .auth import iso, now_utc
+
     return iso(now_utc())
 
 
@@ -78,13 +92,31 @@ def values(flat: dict, machine: dict) -> dict:
 def public(r: dict) -> dict:
     params = json.loads(r["params"] or "{}")
     base = json.loads(r["base_profile"] or "{}")
-    return {"id": r["id"], "printer_id": r["printer_id"], "tool": r["tool"], "kind": r["kind"],
-            "material": r["material"], "params": params.get("test") or {}, "layout": params.get("layout") or {},
-            "flavor": params.get("flavor"), "experimental": bool(params.get("experimental")),
-            "base": base, "file_id": r["file_id"], "slice_id": r["slice_id"], "job_id": r["job_id"],
-            "status": r["status"], "choice": r["choice"], "value": r["value"], "profile_id": r["profile_id"],
-            "result": params.get("result"), "applied": params.get("applied"), "picks": params.get("picks"),
-            "measured": params.get("measured"), "created_at": r["created_at"], "updated_at": r["updated_at"]}
+    return {
+        "id": r["id"],
+        "printer_id": r["printer_id"],
+        "tool": r["tool"],
+        "kind": r["kind"],
+        "material": r["material"],
+        "params": params.get("test") or {},
+        "layout": params.get("layout") or {},
+        "flavor": params.get("flavor"),
+        "experimental": bool(params.get("experimental")),
+        "base": base,
+        "file_id": r["file_id"],
+        "slice_id": r["slice_id"],
+        "job_id": r["job_id"],
+        "status": r["status"],
+        "choice": r["choice"],
+        "value": r["value"],
+        "profile_id": r["profile_id"],
+        "result": params.get("result"),
+        "applied": params.get("applied"),
+        "picks": params.get("picks"),
+        "measured": params.get("measured"),
+        "created_at": r["created_at"],
+        "updated_at": r["updated_at"],
+    }
 
 
 def _get(conn, cid: int, user: dict) -> dict:
@@ -113,16 +145,24 @@ def refresh(conn, r: dict) -> tuple[dict, bool]:
     if (status, job_id) == (r["status"], r["job_id"]):
         return r, False
     with transaction(conn):
-        conn.execute("UPDATE calibrations SET status = ?, job_id = ?, updated_at = ? WHERE id = ?",
-                     (status, job_id, _now(), r["id"]))
+        conn.execute(
+            "UPDATE calibrations SET status = ?, job_id = ?, updated_at = ? WHERE id = ?",
+            (status, job_id, _now(), r["id"]),
+        )
     return row(conn.execute("SELECT * FROM calibrations WHERE id = ?", (r["id"],))), status == "printed"
 
 
 # --- Fit per printer and material (K2) -----------------------------------------------------------
 
+
 def _fit_public(r: dict) -> dict:
-    return {"printer_id": r["printer_id"], "material": r["material"], "clearance": r["clearance"],
-            "calibration_id": r["calibration_id"], "updated_at": r["updated_at"]}
+    return {
+        "printer_id": r["printer_id"],
+        "material": r["material"],
+        "clearance": r["clearance"],
+        "calibration_id": r["calibration_id"],
+        "updated_at": r["updated_at"],
+    }
 
 
 def _material_row(conn, table: str, printer_id: int, material: str | None) -> dict | None:
@@ -131,6 +171,7 @@ def _material_row(conn, table: str, printer_id: int, material: str | None) -> di
     if not material:
         return None
     from .printers import slots  # late: printers pulls in httpx
+
     names = list(dict.fromkeys([str(material).upper(), str(slots.base_material(material)).upper()]))
     for n in names:
         r = row(conn.execute(f"SELECT * FROM {table} WHERE printer_id = ? AND material = ?", (printer_id, n)))  # noqa: S608
@@ -146,8 +187,9 @@ def fit_for(conn, printer_id: int, material: str | None) -> dict | None:
 
 
 @router.get("/fits")
-def list_fits(printer_id: int | None = None, user: dict = Depends(current_user),
-              conn: sqlite3.Connection = Depends(get_db)):
+def list_fits(
+    printer_id: int | None = None, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)
+):
     """Measured clearances per printer and material (material advisor, learning path, print page)."""
     sql = "SELECT f.* FROM printer_fits f JOIN printers p ON p.id = f.printer_id"
     args: list = []
@@ -165,11 +207,13 @@ class FitApplyIn(BaseModel):
 
 
 @router.post("/fits/apply")
-def apply_fit_to_model(body: FitApplyIn, user: dict = Depends(current_user),
-                       conn: sqlite3.Connection = Depends(get_db)):
-    """"Use for this model": the measured clearance as xy_hole_compensation for the model's next print
+def apply_fit_to_model(
+    body: FitApplyIn, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)
+):
+    """ "Use for this model": the measured clearance as xy_hole_compensation for the model's next print
     (files.prefs "next", shown and undone like the suggestion of the "print failed" help). Never automatic."""
     from . import troubleshoot
+
     f = printing._get_file(conn, body.file_id, user)  # noqa: SLF001
     if f["kind"] != "model":
         raise HTTPException(409, {"code": "file_gone"})
@@ -181,8 +225,16 @@ def apply_fit_to_model(body: FitApplyIn, user: dict = Depends(current_user),
     nxt = troubleshoot._next_active(conn, f["id"], prefs) or {"basic": {}, "advanced": {}, "items": []}  # noqa: SLF001
     nxt.setdefault("advanced", {})["xy_hole_compensation"] = c
     items = [it for it in nxt.get("items") or [] if it.get("field") != "xy_hole_compensation"]
-    items.append({"id": f"fit:{fit['calibration_id'] or 0}", "problem": "fit", "field": "xy_hole_compensation",
-                  "before": body.before, "after": c, "unit": "mm"})
+    items.append(
+        {
+            "id": f"fit:{fit['calibration_id'] or 0}",
+            "problem": "fit",
+            "field": "xy_hole_compensation",
+            "before": body.before,
+            "after": c,
+            "unit": "mm",
+        }
+    )
     nxt.update(items=items, at=_now(), source=nxt.get("source") or f"fit:{body.printer_id}:{fit['material']}")
     prefs["next"] = nxt
     with transaction(conn):
@@ -192,9 +244,16 @@ def apply_fit_to_model(body: FitApplyIn, user: dict = Depends(current_user),
 
 # --- Overhang and bridge limits per printer and material (K3) -----------------------------------------
 
+
 def _limits_public(r: dict) -> dict:
-    return {"printer_id": r["printer_id"], "material": r["material"], "overhang_angle": r["overhang_angle"],
-            "bridge_length": r["bridge_length"], "calibration_id": r["calibration_id"], "updated_at": r["updated_at"]}
+    return {
+        "printer_id": r["printer_id"],
+        "material": r["material"],
+        "overhang_angle": r["overhang_angle"],
+        "bridge_length": r["bridge_length"],
+        "calibration_id": r["calibration_id"],
+        "updated_at": r["updated_at"],
+    }
 
 
 def limits_for(conn, printer_id: int, material: str | None) -> dict | None:
@@ -204,8 +263,12 @@ def limits_for(conn, printer_id: int, material: str | None) -> dict | None:
 
 
 @router.get("/limits")
-def list_limits(printer_id: int | None = None, material: str | None = None, user: dict = Depends(current_user),
-                conn: sqlite3.Connection = Depends(get_db)):
+def list_limits(
+    printer_id: int | None = None,
+    material: str | None = None,
+    user: dict = Depends(current_user),
+    conn: sqlite3.Connection = Depends(get_db),
+):
     """Measured overhang and bridge limits per printer and material. With printer_id and material also "match": the
     limits the smart settings of the print page use for them (exact material, else its base material), or null."""
     sql = "SELECT l.* FROM printer_limits l JOIN printers p ON p.id = l.printer_id"
@@ -220,6 +283,7 @@ def list_limits(printer_id: int | None = None, material: str | None = None, user
 
 # --- Pressure advance set per slot (default of the X1's own flow dynamics calibration at the print start) ---
 
+
 def pa_calibrated(flat: dict) -> bool:
     """Does the filament profile bring its own pressure advance (calibrated here or entered by hand)?"""
     v = first_value(flat.get("enable_pressure_advance"))
@@ -227,8 +291,7 @@ def pa_calibrated(flat: dict) -> bool:
 
 
 @router.get("/pressure-advance")
-def pressure_advance(printer_id: int, user: dict = Depends(current_user),
-                     conn: sqlite3.Connection = Depends(get_db)):
+def pressure_advance(printer_id: int, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
     """{"auto_flow": the printer measures it itself, "tools": {index: profile of the slot has a PA}}."""
     prow = load_row(conn, printer_id)
     if not prow:
@@ -247,9 +310,11 @@ def pressure_advance(printer_id: int, user: dict = Depends(current_user),
 
 # --- Tests for a slot ----------------------------------------------------------------------------
 
+
 @router.get("/tests")
-def list_tests(printer_id: int, tool: int = 0, user: dict = Depends(current_user),
-               conn: sqlite3.Connection = Depends(get_db)):
+def list_tests(
+    printer_id: int, tool: int = 0, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)
+):
     """The slot (material, current profile and its values) and the tests that fit, in the recommended order."""
     cur = tuning.slot_profile(conn, printer_id, tool)
     prow = cur["printer"]
@@ -263,34 +328,65 @@ def list_tests(printer_id: int, tool: int = 0, user: dict = Depends(current_user
     tests = []
     for kind in calib.ORDER:
         minutes, grams = calib.ESTIMATE[kind]
-        tests.append({"kind": kind, "available": calib.available(kind),
-                      "params": calib.default_params(kind, cur["material"], bowden, ctx),
-                      "minutes": minutes, "grams": grams, "optional": kind in calib.OPTIONAL,
-                      "measured": kind in calib.MEASURED,
-                      "experimental": kind == "pa" and fl not in ("klipper", "bambu")})
-    recent = rows(conn.execute(
-        "SELECT * FROM calibrations WHERE printer_id = ? AND tool = ? AND user_id = ? AND status != 'discarded' "
-        "ORDER BY id DESC LIMIT 20", (printer_id, tool, user["id"])))
+        tests.append(
+            {
+                "kind": kind,
+                "available": calib.available(kind),
+                "params": calib.default_params(kind, cur["material"], bowden, ctx),
+                "minutes": minutes,
+                "grams": grams,
+                "optional": kind in calib.OPTIONAL,
+                "measured": kind in calib.MEASURED,
+                "experimental": kind == "pa" and fl not in ("klipper", "bambu"),
+            }
+        )
+    recent = rows(
+        conn.execute(
+            "SELECT * FROM calibrations WHERE printer_id = ? AND tool = ? AND user_id = ? AND status != 'discarded' "
+            "ORDER BY id DESC LIMIT 20",
+            (printer_id, tool, user["id"]),
+        )
+    )
     done = {}
     for r in recent:
         done.setdefault(r["kind"], public(r))
     t = cur["tool"]
-    return {"printer": {"id": prow["id"], "name": prow["name"], "model": prow["model"], "flavor": fl,
-                        "bambu": fl == "bambu", "auto_flow": catalog.auto_flow_dynamics(prow["model"]),
-                        "bowden": bowden},
-            "tool": {"index": t.get("index"), "label": tuning.slot_label(t), "type": t.get("type"),
-                     "color": t.get("color"), "empty": bool(t.get("empty"))},
-            "material": cur["material"], "profile": {"name": cur["name"], "own": cur["own"]},
-            "values": values(cur["flat"], machine), "tests": tests, "latest": done,
-            "fit": fit_for(conn, prow["id"], cur["material"]),
-            "overhang_limits": limits_for(conn, prow["id"], cur["material"]),
-            "limits": {"retract_max": calib.RETRACT_MAX[bowden], "max_e": ctx["max_e"] or None,
-                       "mvs_max": calib.mvs_range(cur["material"], ctx["nozzle"])[2]}}
+    return {
+        "printer": {
+            "id": prow["id"],
+            "name": prow["name"],
+            "model": prow["model"],
+            "flavor": fl,
+            "bambu": fl == "bambu",
+            "auto_flow": catalog.auto_flow_dynamics(prow["model"]),
+            "bowden": bowden,
+        },
+        "tool": {
+            "index": t.get("index"),
+            "label": tuning.slot_label(t),
+            "type": t.get("type"),
+            "color": t.get("color"),
+            "empty": bool(t.get("empty")),
+        },
+        "material": cur["material"],
+        "profile": {"name": cur["name"], "own": cur["own"]},
+        "values": values(cur["flat"], machine),
+        "tests": tests,
+        "latest": done,
+        "fit": fit_for(conn, prow["id"], cur["material"]),
+        "overhang_limits": limits_for(conn, prow["id"], cur["material"]),
+        "limits": {
+            "retract_max": calib.RETRACT_MAX[bowden],
+            "max_e": ctx["max_e"] or None,
+            "mvs_max": calib.mvs_range(cur["material"], ctx["nozzle"])[2],
+        },
+    }
 
 
 @router.get("")
-def list_calibrations(printer_id: int | None = None, user: dict = Depends(current_user),
-                      conn: sqlite3.Connection = Depends(get_db)):
+def list_calibrations(
+    printer_id: int | None = None, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)
+):
     """The account's calibrations, newest first (open ones are those not applied or discarded)."""
     sql = "SELECT * FROM calibrations WHERE user_id = ?"
     args: list = [user["id"]]
@@ -312,8 +408,9 @@ class CalibIn(BaseModel):
 
 
 @router.post("")
-async def create_calibration(body: CalibIn, user: dict = Depends(current_user),
-                             conn: sqlite3.Connection = Depends(get_db)):
+async def create_calibration(
+    body: CalibIn, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)
+):
     """Write the test plate for the slot (a file that stays out of the library) and remember the test."""
     cur = tuning.slot_profile(conn, body.printer_id, body.tool)
     if cur["tool"].get("empty"):
@@ -327,8 +424,9 @@ async def create_calibration(body: CalibIn, user: dict = Depends(current_user),
         raise HTTPException(503, {"code": "profile_missing", "detail": str(e)}) from None
     fl = calib.flavor(m, machine)
     try:
-        p = calib.clean_params(body.kind, body.params, cur["material"], calib.is_bowden(machine),
-                               calib.context(machine))
+        p = calib.clean_params(
+            body.kind, body.params, cur["material"], calib.is_bowden(machine), calib.context(machine)
+        )
     except calib.CalibError as e:
         raise HTTPException(400, {"code": str(e)}) from None
     p = calib.prepare(body.kind, p, machine, cur["flat"])
@@ -343,17 +441,23 @@ async def create_calibration(body: CalibIn, user: dict = Depends(current_user),
         raise HTTPException(500, {"code": "calib_build_failed", "detail": str(e)[:200]}) from None
     name = NAMES[body.kind] + f" {cur['material']}.3mf"
     base = {"ref": cur["ref"], "name": cur["name"], "own": cur["own"], "values": values(cur["flat"], machine)}
-    params = {"test": p, "layout": layout, "flavor": fl,
-              "experimental": body.kind == "pa" and fl not in ("klipper", "bambu")}
+    params = {
+        "test": p,
+        "layout": layout,
+        "flavor": fl,
+        "experimental": body.kind == "pa" and fl not in ("klipper", "bambu"),
+    }
     with transaction(conn):
-        c = conn.execute("INSERT INTO files(user_id, name, ext, size, sha256, analysis, kind) "
-                         "VALUES (?,?,?,?,?,?, 'calibration')",
-                         (user["id"], name, ".3mf", size, "", json.dumps(analysis)))
+        c = conn.execute(
+            "INSERT INTO files(user_id, name, ext, size, sha256, analysis, kind) VALUES (?,?,?,?,?,?, 'calibration')",
+            (user["id"], name, ".3mf", size, "", json.dumps(analysis)),
+        )
         fid = c.lastrowid
-        c = conn.execute("INSERT INTO calibrations(user_id, printer_id, tool, kind, material, base_profile, params, "
-                         "file_id) VALUES (?,?,?,?,?,?,?,?)",
-                         (user["id"], prow["id"], body.tool, body.kind, cur["material"], json.dumps(base),
-                          json.dumps(params), fid))
+        c = conn.execute(
+            "INSERT INTO calibrations(user_id, printer_id, tool, kind, material, base_profile, params, "
+            "file_id) VALUES (?,?,?,?,?,?,?,?)",
+            (user["id"], prow["id"], body.tool, body.kind, cur["material"], json.dumps(base), json.dumps(params), fid),
+        )
         cid = c.lastrowid
     d = config.FILES_DIR / str(fid)
     d.mkdir(parents=True, exist_ok=True)
@@ -369,6 +473,7 @@ def get_calibration(cid: int, user: dict = Depends(current_user), conn: sqlite3.
 
 # --- Slicing and printing (hooks in printing.py) ---------------------------------------------------
 
+
 def for_slice(conn, f: dict, printer_id: int) -> dict:
     """create_slice of a calibration file: its test and slot. → {"id", "tool", "calib" (for the SliceJob)}."""
     r = row(conn.execute("SELECT * FROM calibrations WHERE file_id = ? ORDER BY id DESC LIMIT 1", (f["id"],)))
@@ -377,20 +482,26 @@ def for_slice(conn, f: dict, printer_id: int) -> dict:
     if r["printer_id"] != printer_id:
         raise HTTPException(400, {"code": "calibration_printer"})
     params = json.loads(r["params"] or "{}")
-    return {"id": r["id"], "tool": r["tool"],
-            "calib": {"kind": r["kind"], "params": params.get("test") or {}, "flavor": params.get("flavor")}}
+    return {
+        "id": r["id"],
+        "tool": r["tool"],
+        "calib": {"kind": r["kind"], "params": params.get("test") or {}, "flavor": params.get("flavor")},
+    }
 
 
 def slice_started(conn, cid: int, sid: int) -> None:
-    conn.execute("UPDATE calibrations SET slice_id = ?, job_id = NULL, status = 'prepared', updated_at = ? "
-                 "WHERE id = ?", (sid, _now(), cid))
+    conn.execute(
+        "UPDATE calibrations SET slice_id = ?, job_id = NULL, status = 'prepared', updated_at = ? WHERE id = ?",
+        (sid, _now(), cid),
+    )
 
 
 def postprocess(job: slicer.SliceJob, res: dict) -> None:
     """After slicing: the test's commands into the G-code (pressure advance / temperature per layer)."""
     c = job.calib or {}
-    n = calib.postprocess(job.workdir, res.get("output") or "", c.get("kind"), c.get("params") or {},
-                          c.get("flavor") or "marlin")
+    n = calib.postprocess(
+        job.workdir, res.get("output") or "", c.get("kind"), c.get("params") or {}, c.get("flavor") or "marlin"
+    )
     res["calibration"] = {"kind": c.get("kind"), "commands": n}
 
 
@@ -399,20 +510,35 @@ async def on_printer_change(printer_id: int, prev: dict, cur: dict) -> None:
     conn = db.connect()
     done = []
     try:
-        for r in rows(conn.execute("SELECT * FROM calibrations WHERE printer_id = ? AND status IN "
-                                   "('prepared', 'sliced', 'printing')", (printer_id,))):
+        for r in rows(
+            conn.execute(
+                "SELECT * FROM calibrations WHERE printer_id = ? AND status IN ('prepared', 'sliced', 'printing')",
+                (printer_id,),
+            )
+        ):
             r, printed = refresh(conn, r)
             if printed:
                 done.append(r)
     finally:
         conn.close()
     for r in done:
-        what = ("Jetzt nachmessen und die Maße eintragen." if r["kind"] in calib.MEASURED
-                else "Jetzt ausprobieren, welches Loch passt." if r["kind"] == "fit"
-                else "Jetzt auswerten: den letzten sauberen Überhang und die längste saubere Brücke antippen."
-                if r["kind"] == "overhang" else "Jetzt auswerten: das schönste Feld antippen.")
-        await push.notify("finished", "Kalibrierdruck fertig", what,
-                          f"#/more/calibrate/{r['id']}", f"calib-{r['id']}", user_id=r["user_id"])
+        what = (
+            "Jetzt nachmessen und die Maße eintragen."
+            if r["kind"] in calib.MEASURED
+            else "Jetzt ausprobieren, welches Loch passt."
+            if r["kind"] == "fit"
+            else "Jetzt auswerten: den letzten sauberen Überhang und die längste saubere Brücke antippen."
+            if r["kind"] == "overhang"
+            else "Jetzt auswerten: das schönste Feld antippen."
+        )
+        await push.notify(
+            "finished",
+            "Kalibrierdruck fertig",
+            what,
+            f"#/more/calibrate/{r['id']}",
+            f"calib-{r['id']}",
+            user_id=r["user_id"],
+        )
 
 
 manager.listeners.append(on_printer_change)
@@ -420,14 +546,16 @@ manager.listeners.append(on_printer_change)
 
 # --- Evaluating ----------------------------------------------------------------------------------
 
+
 class ChoiceIn(BaseModel):
     choice: int | None = Field(default=None, ge=1, le=200)
     bridge: int | None = Field(default=None, ge=1, le=200)  # overhang test (K3): the longest clean bridge
 
 
 @router.post("/{cid}/choice")
-def set_choice(cid: int, body: ChoiceIn, user: dict = Depends(current_user),
-               conn: sqlite3.Connection = Depends(get_db)):
+def set_choice(
+    cid: int, body: ChoiceIn, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)
+):
     """The best field (flow) or band (PA, temperature), 1-based. Shows old → new, changes nothing yet."""
     r, _ = refresh(conn, _get(conn, cid, user))
     if r["status"] in ("applied", "discarded"):
@@ -444,8 +572,10 @@ def set_choice(cid: int, body: ChoiceIn, user: dict = Depends(current_user),
         raise HTTPException(400, {"code": str(e)}) from None
     params["result"] = res["values"]
     with transaction(conn):
-        conn.execute("UPDATE calibrations SET choice = ?, value = ?, params = ?, updated_at = ? WHERE id = ?",
-                     (body.choice, res["value"], json.dumps(params), _now(), cid))
+        conn.execute(
+            "UPDATE calibrations SET choice = ?, value = ?, params = ?, updated_at = ? WHERE id = ?",
+            (body.choice, res["value"], json.dumps(params), _now(), cid),
+        )
     return public(row(conn.execute("SELECT * FROM calibrations WHERE id = ?", (cid,))))
 
 
@@ -470,9 +600,13 @@ def _choose_limits(conn, r: dict, params: dict, body: ChoiceIn):
         res = calib.overhang_result(lay, picks["fin"], picks["bridge"])
         params["result"], value = res["values"], res["value"]
     with transaction(conn):
-        conn.execute("UPDATE calibrations SET choice = ?, value = ?, params = ?, updated_at = ? WHERE id = ?",
-                     (picks.get("fin"), value, json.dumps(params), _now(), r["id"]))
+        conn.execute(
+            "UPDATE calibrations SET choice = ?, value = ?, params = ?, updated_at = ? WHERE id = ?",
+            (picks.get("fin"), value, json.dumps(params), _now(), r["id"]),
+        )
     return public(row(conn.execute("SELECT * FROM calibrations WHERE id = ?", (r["id"],))))
+
+
 class MeasureIn(BaseModel):
     x: float = Field(gt=0, le=1000)
     y: float = Field(gt=0, le=1000)
@@ -480,8 +614,9 @@ class MeasureIn(BaseModel):
 
 
 @router.post("/{cid}/measure")
-def set_measure(cid: int, body: MeasureIn, user: dict = Depends(current_user),
-                conn: sqlite3.Connection = Depends(get_db)):
+def set_measure(
+    cid: int, body: MeasureIn, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)
+):
     """Shrinkage: the sizes the caliper shows (mm). Shows old → new, changes nothing yet."""
     r, _ = refresh(conn, _get(conn, cid, user))
     if r["status"] in ("applied", "discarded"):
@@ -497,8 +632,10 @@ def set_measure(cid: int, body: MeasureIn, user: dict = Depends(current_user),
     params["result"] = res["values"]
     params["measured"] = {k: v for k, v in m.items() if v is not None}
     with transaction(conn):
-        conn.execute("UPDATE calibrations SET choice = 1, value = ?, params = ?, updated_at = ? WHERE id = ?",
-                     (res["value"], json.dumps(params), _now(), cid))
+        conn.execute(
+            "UPDATE calibrations SET choice = 1, value = ?, params = ?, updated_at = ? WHERE id = ?",
+            (res["value"], json.dumps(params), _now(), cid),
+        )
     return public(row(conn.execute("SELECT * FROM calibrations WHERE id = ?", (cid,))))
 
 
@@ -510,9 +647,11 @@ def _drop_file(conn, r: dict) -> None:
     """The test plate isn't needed anymore (kept while a job with it may still run)."""
     if not r["file_id"]:
         return
-    busy = conn.execute("SELECT 1 FROM jobs j JOIN slices s ON s.id = j.slice_id WHERE s.file_id = ? "
-                        "AND j.status IN ('queued', 'sending', 'printing', 'uploaded') LIMIT 1",
-                        (r["file_id"],)).fetchone()
+    busy = conn.execute(
+        "SELECT 1 FROM jobs j JOIN slices s ON s.id = j.slice_id WHERE s.file_id = ? "
+        "AND j.status IN ('queued', 'sending', 'printing', 'uploaded') LIMIT 1",
+        (r["file_id"],),
+    ).fetchone()
     if busy:
         return
     conn.execute("UPDATE files SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL", (_now(), r["file_id"]))
@@ -520,8 +659,9 @@ def _drop_file(conn, r: dict) -> None:
 
 
 @router.post("/{cid}/apply")
-async def apply_calibration(cid: int, body: ApplyIn, user: dict = Depends(current_user),
-                            conn: sqlite3.Connection = Depends(get_db)):
+async def apply_calibration(
+    cid: int, body: ApplyIn, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)
+):
     """Put the chosen value into the slot's own filament profile and point the slot to it."""
     r = _get(conn, cid, user)
     if r["status"] in ("applied", "discarded"):
@@ -535,14 +675,16 @@ async def apply_calibration(cid: int, body: ApplyIn, user: dict = Depends(curren
         return _apply_limits(conn, r, params, user)
     out = await tuning.apply_filament(conn, user, r["printer_id"], r["tool"], params["result"], body.suffix.strip())
     # a value the profile left to the printer: "old" is the printer's value the test started from
-    base_values = (json.loads(r["base_profile"] or "{}").get("values") or {})
+    base_values = json.loads(r["base_profile"] or "{}").get("values") or {}
     for k, v in out["old"].items():
         if v is None and base_values.get(k) is not None:
             out["old"][k] = base_values[k]
     params["applied"] = {"old": out["old"], "new": out["new"], "name": out["name"], "created": out["created"]}
     with transaction(conn):
-        conn.execute("UPDATE calibrations SET status = 'applied', profile_id = ?, params = ?, updated_at = ? "
-                     "WHERE id = ?", (out["profile_id"], json.dumps(params), _now(), cid))
+        conn.execute(
+            "UPDATE calibrations SET status = 'applied', profile_id = ?, params = ?, updated_at = ? WHERE id = ?",
+            (out["profile_id"], json.dumps(params), _now(), cid),
+        )
         _drop_file(conn, r)
     return {**public(row(conn.execute("SELECT * FROM calibrations WHERE id = ?", (cid,)))), "applied": out}
 
@@ -551,19 +693,29 @@ def _apply_fit(conn, r: dict, params: dict, user: dict) -> dict:
     """Fit: keep the clearance for the printer and the material (no profile is changed)."""
     c = float(params["result"]["xy_hole_compensation"])
     old = fit_for(conn, r["printer_id"], r["material"])
-    params["applied"] = {"old": {"xy_hole_compensation": old["clearance"] if old else None},
-                         "new": {"xy_hole_compensation": c}, "name": None, "created": old is None}
+    params["applied"] = {
+        "old": {"xy_hole_compensation": old["clearance"] if old else None},
+        "new": {"xy_hole_compensation": c},
+        "name": None,
+        "created": old is None,
+    }
     with transaction(conn):
-        conn.execute("INSERT INTO printer_fits(printer_id, material, clearance, calibration_id, user_id, updated_at) "
-                     "VALUES (?,?,?,?,?,?) ON CONFLICT(printer_id, material) DO UPDATE SET "
-                     "clearance = excluded.clearance, calibration_id = excluded.calibration_id, "
-                     "user_id = excluded.user_id, updated_at = excluded.updated_at",
-                     (r["printer_id"], r["material"], c, r["id"], user["id"], _now()))
-        conn.execute("UPDATE calibrations SET status = 'applied', params = ?, updated_at = ? WHERE id = ?",
-                     (json.dumps(params), _now(), r["id"]))
+        conn.execute(
+            "INSERT INTO printer_fits(printer_id, material, clearance, calibration_id, user_id, updated_at) "
+            "VALUES (?,?,?,?,?,?) ON CONFLICT(printer_id, material) DO UPDATE SET "
+            "clearance = excluded.clearance, calibration_id = excluded.calibration_id, "
+            "user_id = excluded.user_id, updated_at = excluded.updated_at",
+            (r["printer_id"], r["material"], c, r["id"], user["id"], _now()),
+        )
+        conn.execute(
+            "UPDATE calibrations SET status = 'applied', params = ?, updated_at = ? WHERE id = ?",
+            (json.dumps(params), _now(), r["id"]),
+        )
         _drop_file(conn, r)
-    return {**public(row(conn.execute("SELECT * FROM calibrations WHERE id = ?", (r["id"],)))),
-            "applied": params["applied"]}
+    return {
+        **public(row(conn.execute("SELECT * FROM calibrations WHERE id = ?", (r["id"],)))),
+        "applied": params["applied"],
+    }
 
 
 def _apply_limits(conn, r: dict, params: dict, user: dict) -> dict:
@@ -572,21 +724,33 @@ def _apply_limits(conn, r: dict, params: dict, user: dict) -> dict:
     angle = min(float(res["overhang_angle"]), calib.OVERHANG_MAX)
     length = float(res["bridge_length"])
     old = limits_for(conn, r["printer_id"], r["material"])
-    params["applied"] = {"old": {"overhang_angle": old["overhang_angle"] if old else None,
-                                 "bridge_length": old["bridge_length"] if old else None},
-                         "new": {"overhang_angle": angle, "bridge_length": length}, "name": None, "created": old is None}
+    params["applied"] = {
+        "old": {
+            "overhang_angle": old["overhang_angle"] if old else None,
+            "bridge_length": old["bridge_length"] if old else None,
+        },
+        "new": {"overhang_angle": angle, "bridge_length": length},
+        "name": None,
+        "created": old is None,
+    }
     with transaction(conn):
-        conn.execute("INSERT INTO printer_limits(printer_id, material, overhang_angle, bridge_length, calibration_id, "
-                     "user_id, updated_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT(printer_id, material) DO UPDATE SET "
-                     "overhang_angle = excluded.overhang_angle, bridge_length = excluded.bridge_length, "
-                     "calibration_id = excluded.calibration_id, user_id = excluded.user_id, "
-                     "updated_at = excluded.updated_at",
-                     (r["printer_id"], r["material"], angle, length, r["id"], user["id"], _now()))
-        conn.execute("UPDATE calibrations SET status = 'applied', params = ?, updated_at = ? WHERE id = ?",
-                     (json.dumps(params), _now(), r["id"]))
+        conn.execute(
+            "INSERT INTO printer_limits(printer_id, material, overhang_angle, bridge_length, calibration_id, "
+            "user_id, updated_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT(printer_id, material) DO UPDATE SET "
+            "overhang_angle = excluded.overhang_angle, bridge_length = excluded.bridge_length, "
+            "calibration_id = excluded.calibration_id, user_id = excluded.user_id, "
+            "updated_at = excluded.updated_at",
+            (r["printer_id"], r["material"], angle, length, r["id"], user["id"], _now()),
+        )
+        conn.execute(
+            "UPDATE calibrations SET status = 'applied', params = ?, updated_at = ? WHERE id = ?",
+            (json.dumps(params), _now(), r["id"]),
+        )
         _drop_file(conn, r)
-    return {**public(row(conn.execute("SELECT * FROM calibrations WHERE id = ?", (r["id"],)))),
-            "applied": params["applied"]}
+    return {
+        **public(row(conn.execute("SELECT * FROM calibrations WHERE id = ?", (r["id"],)))),
+        "applied": params["applied"],
+    }
 
 
 @router.post("/{cid}/discard")

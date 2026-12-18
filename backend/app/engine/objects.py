@@ -5,6 +5,7 @@ Bambu: `; start printing object, unique label id: N` … `; stop printing object
 moves, the name in the line `; printing object NAME id:… copy …` before it. The printer skips by that id
 (MQTT `skip_objects`). The outline is the convex hull of the object's first-layer extrusions.
 """
+
 from __future__ import annotations
 
 import io

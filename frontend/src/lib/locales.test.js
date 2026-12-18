@@ -13,7 +13,10 @@ function flatten(obj, prefix = '') {
 }
 
 // like import.meta.glob('./locales/<lang>/*.js') in i18n.svelte.js
-const areaFiles = (lang) => readdirSync(new URL(`./locales/${lang}/`, import.meta.url)).filter((f) => f.endsWith('.js')).sort();
+const areaFiles = (lang) =>
+  readdirSync(new URL(`./locales/${lang}/`, import.meta.url))
+    .filter((f) => f.endsWith('.js'))
+    .sort();
 async function areas(lang) {
   const out = {};
   for (const f of areaFiles(lang)) out[`./locales/${lang}/${f}`] = (await import(`./locales/${lang}/${f}`)).default;
@@ -40,8 +43,12 @@ test('Bereichsdateien gibt es in beiden Sprachen', () => {
 
 test('jede Bereichsdatei hat dieselben Schlüssel in beiden Sprachen', () => {
   for (const f of areaFiles('de')) {
-    const d = flatten(partsDe[`./locales/de/${f}`]).map(([k]) => k).sort();
-    const e = flatten(partsEn[`./locales/en/${f}`]).map(([k]) => k).sort();
+    const d = flatten(partsDe[`./locales/de/${f}`])
+      .map(([k]) => k)
+      .sort();
+    const e = flatten(partsEn[`./locales/en/${f}`])
+      .map(([k]) => k)
+      .sort();
     assert.ok(d.length, `${f} ist leer`);
     assert.deepEqual(e, d, f);
   }

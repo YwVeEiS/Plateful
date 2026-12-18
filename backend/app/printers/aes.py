@@ -4,6 +4,7 @@ The printer hands out its MQTT sign-in encrypted once per connection: a few hund
 don't ship the `cryptography` package (requirements-device.txt), so this small decryptor (FIPS-197) does it instead.
 Not for bulk data and not constant-time; the key is a token the printer itself publishes on the LAN.
 """
+
 from __future__ import annotations
 
 
@@ -51,14 +52,14 @@ RCON = (0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1B, 0x36)
 def _expand(key: bytes) -> list[list[int]]:
     if len(key) != 16:
         raise ValueError("AES-128 needs a 16-byte key")
-    w = [list(key[i:i + 4]) for i in range(0, 16, 4)]
+    w = [list(key[i : i + 4]) for i in range(0, 16, 4)]
     for i in range(4, 44):
         t = list(w[i - 1])
         if i % 4 == 0:
             t = [SBOX[b] for b in t[1:] + t[:1]]
             t[0] ^= RCON[i // 4 - 1]
         w.append([a ^ b for a, b in zip(w[i - 4], t)])
-    return [sum(w[r * 4:r * 4 + 4], []) for r in range(11)]  # 11 round keys of 16 bytes (column-major)
+    return [sum(w[r * 4 : r * 4 + 4], []) for r in range(11)]  # 11 round keys of 16 bytes (column-major)
 
 
 def _decrypt_block(block: bytes, rk: list[list[int]]) -> bytes:
@@ -70,11 +71,13 @@ def _decrypt_block(block: bytes, rk: list[list[int]]) -> bytes:
         if rnd:
             out = []
             for c in range(4):
-                a0, a1, a2, a3 = s[c * 4:c * 4 + 4]
-                out += [_mul(a0, 14) ^ _mul(a1, 11) ^ _mul(a2, 13) ^ _mul(a3, 9),
-                        _mul(a0, 9) ^ _mul(a1, 14) ^ _mul(a2, 11) ^ _mul(a3, 13),
-                        _mul(a0, 13) ^ _mul(a1, 9) ^ _mul(a2, 14) ^ _mul(a3, 11),
-                        _mul(a0, 11) ^ _mul(a1, 13) ^ _mul(a2, 9) ^ _mul(a3, 14)]
+                a0, a1, a2, a3 = s[c * 4 : c * 4 + 4]
+                out += [
+                    _mul(a0, 14) ^ _mul(a1, 11) ^ _mul(a2, 13) ^ _mul(a3, 9),
+                    _mul(a0, 9) ^ _mul(a1, 14) ^ _mul(a2, 11) ^ _mul(a3, 13),
+                    _mul(a0, 13) ^ _mul(a1, 9) ^ _mul(a2, 14) ^ _mul(a3, 11),
+                    _mul(a0, 11) ^ _mul(a1, 13) ^ _mul(a2, 9) ^ _mul(a3, 14),
+                ]
             s = out
     return bytes(s)
 
@@ -86,9 +89,13 @@ def _encrypt_block(block: bytes, rk: list[list[int]]) -> bytes:
         if rnd < 10:
             out = []
             for c in range(4):
-                a0, a1, a2, a3 = s[c * 4:c * 4 + 4]
-                out += [_mul(a0, 2) ^ _mul(a1, 3) ^ a2 ^ a3, a0 ^ _mul(a1, 2) ^ _mul(a2, 3) ^ a3,
-                        a0 ^ a1 ^ _mul(a2, 2) ^ _mul(a3, 3), _mul(a0, 3) ^ a1 ^ a2 ^ _mul(a3, 2)]
+                a0, a1, a2, a3 = s[c * 4 : c * 4 + 4]
+                out += [
+                    _mul(a0, 2) ^ _mul(a1, 3) ^ a2 ^ a3,
+                    a0 ^ _mul(a1, 2) ^ _mul(a2, 3) ^ a3,
+                    a0 ^ a1 ^ _mul(a2, 2) ^ _mul(a3, 3),
+                    _mul(a0, 3) ^ a1 ^ a2 ^ _mul(a3, 2),
+                ]
             s = out
         s = [b ^ k for b, k in zip(s, rk[rnd])]
     return bytes(s)
@@ -102,7 +109,7 @@ def encrypt_cbc(data: bytes, key: bytes, iv: bytes) -> bytes:
     out = bytearray()
     prev = iv
     for i in range(0, len(data), 16):
-        prev = _encrypt_block(bytes(a ^ b for a, b in zip(data[i:i + 16], prev)), rk)
+        prev = _encrypt_block(bytes(a ^ b for a, b in zip(data[i : i + 16], prev)), rk)
         out += prev
     return bytes(out)
 
@@ -115,7 +122,7 @@ def decrypt_cbc(data: bytes, key: bytes, iv: bytes) -> bytes:
     out = bytearray()
     prev = iv
     for i in range(0, len(data), 16):
-        block = data[i:i + 16]
+        block = data[i : i + 16]
         out += bytes(a ^ b for a, b in zip(_decrypt_block(block, rk), prev))
         prev = block
     pad = out[-1]

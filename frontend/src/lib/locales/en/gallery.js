@@ -11,7 +11,8 @@ export default {
     printer: 'Printer',
     show: 'Show',
     empty_title: 'No timelapses yet',
-    empty_text: 'When a print records a timelapse, Plateful fetches the video from the printer afterwards and keeps it here.',
+    empty_text:
+      'When a print records a timelapse, Plateful fetches the video from the printer afterwards and keeps it here.',
     empty_fav: 'No favorites yet. A star keeps a video forever.',
     for_job: 'Only this print',
     show_all: 'Show all',

@@ -47,6 +47,9 @@ test('a real slicing error is not repeated with the full package', async () => {
 });
 
 test('job no longer waiting', async () => {
-  const r = await sliceWithReuse(async () => resp('', false), async () => assert.fail());
+  const r = await sliceWithReuse(
+    async () => resp('', false),
+    async () => assert.fail(),
+  );
   assert.equal(r, null);
 });

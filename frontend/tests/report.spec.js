@@ -13,13 +13,31 @@ function withState(p, state) {
 async function mockApi(page) {
   const base = answer('/printers', new Set()).printers;
   const bambu = withState(base[1], { status: 'paused', error: null, message: HMS, progress: 0.42, remaining: 3000 });
-  const klipper = withState(base[0], { status: 'error', error: 'Heater extruder not heating at expected rate', message: null,
-    stage: null, refills: [], refill: null });
+  const klipper = withState(base[0], {
+    status: 'error',
+    error: 'Heater extruder not heating at expected rate',
+    message: null,
+    stage: null,
+    refills: [],
+    refill: null,
+  });
   const printers = [klipper, bambu, base[2]];
   const explain = {
-    1: { items: [{ kind: 'klipper', key: 'heater_not_heating', params: { heater: 'extruder' }, raw: klipper.state.error }] },
-    2: { items: [{ kind: 'hms', code: '0300020000010001', display: '0300_0200_0001_0001', text: hmsText,
-      topic: 'nozzle_heater', wiki: 'https://e.bambulab.com/index.php?e=0300020000010001&s=device_hms&lang=de' }] },
+    1: {
+      items: [{ kind: 'klipper', key: 'heater_not_heating', params: { heater: 'extruder' }, raw: klipper.state.error }],
+    },
+    2: {
+      items: [
+        {
+          kind: 'hms',
+          code: '0300020000010001',
+          display: '0300_0200_0001_0001',
+          text: hmsText,
+          topic: 'nozzle_heater',
+          wiki: 'https://e.bambulab.com/index.php?e=0300020000010001&s=device_hms&lang=de',
+        },
+      ],
+    },
   };
   await page.routeWebSocket('**/ws', () => {});
   await page.route('**/api/**', async (route) => {
@@ -38,7 +56,10 @@ async function fits(page) {
   return page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
 }
 
-for (const [name, size] of [['phone', { width: 360, height: 780 }], ['desktop', { width: 1280, height: 900 }]]) {
+for (const [name, size] of [
+  ['phone', { width: 360, height: 780 }],
+  ['desktop', { width: 1280, height: 900 }],
+]) {
   test(`printer card explains the message (${name})`, async ({ page }, info) => {
     await page.setViewportSize(size);
     await mockApi(page);
@@ -52,7 +73,9 @@ for (const [name, size] of [['phone', { width: 360, height: 780 }], ['desktop', 
     await expect(bambu.locator('.report-code')).toHaveText('Code 0300-0200-0001-0001');
 
     const klipper = page.locator('.card', { hasText: 'Düse heizt nicht schnell genug' });
-    await expect(klipper.locator('.stage.err')).toHaveText('Düse heizt nicht schnell genug. Zur Sicherheit hat der Drucker abgeschaltet.');
+    await expect(klipper.locator('.stage.err')).toHaveText(
+      'Düse heizt nicht schnell genug. Zur Sicherheit hat der Drucker abgeschaltet.',
+    );
     await klipper.locator('button.what').click();
     await expect(klipper.locator('a.wiki')).toHaveCount(0);
     await expect(klipper.locator('.report-code')).toContainText('Heater extruder not heating');
@@ -71,10 +94,25 @@ for (const [name, size] of [['phone', { width: 360, height: 780 }], ['desktop', 
 test('unknown message stays raw text', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 780 });
   await mockApi(page);
-  await page.route('**/api/printers/1/explain*', (r) => r.fulfill({ json: { items: [{ kind: 'unknown', raw: 'Something odd' }] } }));
+  await page.route('**/api/printers/1/explain*', (r) =>
+    r.fulfill({ json: { items: [{ kind: 'unknown', raw: 'Something odd' }] } }),
+  );
   await page.route('**/api/printers', async (r) => {
     const base = answer('/printers', new Set()).printers;
-    r.fulfill({ json: { printers: [withState(base[0], { status: 'error', error: 'Something odd', message: null, stage: null, refills: [], refill: null })] } });
+    r.fulfill({
+      json: {
+        printers: [
+          withState(base[0], {
+            status: 'error',
+            error: 'Something odd',
+            message: null,
+            stage: null,
+            refills: [],
+            refill: null,
+          }),
+        ],
+      },
+    });
   });
   await page.goto('/#/');
   await expect(page.locator('.card .stage.err')).toHaveText('Something odd');

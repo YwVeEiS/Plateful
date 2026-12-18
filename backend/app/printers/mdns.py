@@ -7,6 +7,7 @@ back to that port and nothing needs to listen on 5353. The answers are parsed he
 compression), the hits are then checked like the hits of the network scan (`moonraker.probe`, `prusalink.probe`).
 mDNS also reaches printers outside the own /24 network as long as multicast gets there (same LAN segment).
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -61,7 +62,7 @@ def _read_name(data: bytes, pos: int) -> tuple[str, int]:
             continue
         if n & 0xC0:
             raise ValueError("bad label")
-        labels.append(data[pos + 1:pos + 1 + n].decode(errors="replace"))
+        labels.append(data[pos + 1 : pos + 1 + n].decode(errors="replace"))
         pos += 1 + n
     return ".".join(labels), (end if end is not None else pos)
 
@@ -83,7 +84,7 @@ def parse_response(data: bytes) -> dict:
         name, pos = _read_name(data, pos)
         if pos + 10 > len(data):
             raise ValueError("record past end")
-        rtype, _, _, rdlen = struct.unpack("!HHIH", data[pos:pos + 10])
+        rtype, _, _, rdlen = struct.unpack("!HHIH", data[pos : pos + 10])
         pos += 10
         rdata = pos
         if rdata + rdlen > len(data):
@@ -95,11 +96,11 @@ def parse_response(data: bytes) -> dict:
             if target.lower() not in out["ptr"][key]:
                 out["ptr"][key].append(target.lower())
         elif rtype == T_SRV and rdlen >= 7:
-            _, _, port = struct.unpack("!HHH", data[rdata:rdata + 6])
+            _, _, port = struct.unpack("!HHH", data[rdata : rdata + 6])
             target, _ = _read_name(data, rdata + 6)
             out["srv"][key] = (target.lower(), port)
         elif rtype == T_A and rdlen == 4:
-            out["a"][key] = str(ipaddress.IPv4Address(data[rdata:rdata + 4]))
+            out["a"][key] = str(ipaddress.IPv4Address(data[rdata : rdata + 4]))
         pos = rdata + rdlen
     return out
 
@@ -128,7 +129,7 @@ def services_found(rec: dict) -> list[dict]:
             ip = rec["a"].get(target)
             if not ip:
                 continue
-            label = inst[:-len(svc) - 1] if inst.endswith("." + svc) else inst
+            label = inst[: -len(svc) - 1] if inst.endswith("." + svc) else inst
             out.append({"service": svc.split(".")[0], "instance": inst, "name": label, "host": ip, "port": port})
     return out
 
@@ -153,7 +154,7 @@ def query(seconds: float = 2.5) -> list[dict]:
                 sent += 1
             try:
                 data, _ = s.recvfrom(9000)
-            except (socket.timeout, OSError):
+            except (TimeoutError, OSError):
                 continue
             try:
                 parts.append(parse_response(data))

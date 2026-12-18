@@ -1,5 +1,6 @@
 """Holds one connection (adapter) per printer, spreads the state over the live channel
 and reports state changes to the queue."""
+
 from __future__ import annotations
 
 import asyncio
@@ -17,8 +18,12 @@ from .prusalink import PrusaLinkAdapter
 
 log = logging.getLogger("plateful.printers")
 
-ADAPTERS = {"moonraker": MoonrakerAdapter, "bambu": BambuAdapter, "prusalink": PrusaLinkAdapter,
-            "anycubic": AnycubicAdapter}
+ADAPTERS = {
+    "moonraker": MoonrakerAdapter,
+    "bambu": BambuAdapter,
+    "prusalink": PrusaLinkAdapter,
+    "anycubic": AnycubicAdapter,
+}
 BROADCAST_EVERY = 1.0
 
 
@@ -31,6 +36,7 @@ def load_row(conn, printer_id: int) -> dict | None:
 
 def _power_default(model_id: str) -> int:
     from ..engine import catalog  # engine imports are heavy, only when needed
+
     return catalog.power_watts(model_id)
 
 
@@ -40,7 +46,7 @@ class Manager:
         self.rows: dict[int, dict] = {}
         self._last_sent: dict[int, float] = {}
         self._pending: set[int] = set()
-        self.listeners: list = []   # async fn(printer_id, old_state, new_state)
+        self.listeners: list = []  # async fn(printer_id, old_state, new_state)
         self.tool_listeners: list = []  # async fn(printer_id, tools), when spools change
         self.spool_links: dict[int, dict[int, int]] = {}  # printer → tool → Spoolman spool (from spools.py)
         self._prev: dict[int, dict] = {}
@@ -109,8 +115,13 @@ class Manager:
         if state.get("status") == "finished":
             plate_clear = settings.get("cleared") == state.get("job_file")
         return {
-            "id": row["id"], "name": row["name"], "model": row["model"], "protocol": row["protocol"],
-            "host": row["host"], "serial": row.get("serial"), "has_access_code": bool(row.get("access_code")),
+            "id": row["id"],
+            "name": row["name"],
+            "model": row["model"],
+            "protocol": row["protocol"],
+            "host": row["host"],
+            "serial": row.get("serial"),
+            "has_access_code": bool(row.get("access_code")),
             "settings": {k: v for k, v in settings.items() if k not in ("cleared", "cameras", "spools", "slots")},
             "plate_clear": plate_clear,
             "power_w_default": _power_default(row["model"]),
@@ -157,8 +168,10 @@ class Manager:
                     except Exception:  # noqa: BLE001
                         log.exception("Queue: error on state change")
             self._prev[printer_id] = dict(cur)
-            sig = tuple((t.get("type"), t.get("color"), t.get("uuid"), t.get("card_uid"), t.get("spool_id"),
-                         t.get("remain")) for t in cur.get("tools") or [])
+            sig = tuple(
+                (t.get("type"), t.get("color"), t.get("uuid"), t.get("card_uid"), t.get("spool_id"), t.get("remain"))
+                for t in cur.get("tools") or []
+            )
             if sig != self._tool_sig.get(printer_id):
                 self._tool_sig[printer_id] = sig
                 for fn in self.tool_listeners:

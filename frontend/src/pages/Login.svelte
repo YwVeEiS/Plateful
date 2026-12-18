@@ -36,7 +36,14 @@
 <AuthShell title={session.app.instance_name} text={t('app.tagline')}>
   <form onsubmit={submit}>
     <Field label={t('fields.username')} bind:value={username} autocomplete="username" autofocus required />
-    <Field label={t('fields.password')} type="password" bind:value={password} autocomplete="current-password" required error={error} />
+    <Field
+      label={t('fields.password')}
+      type="password"
+      bind:value={password}
+      autocomplete="current-password"
+      required
+      {error}
+    />
     <label class="remember">
       <span>{t('login.remember')}</span>
       <Switch bind:checked={remember} label={t('login.remember')} />

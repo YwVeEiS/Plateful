@@ -6,6 +6,7 @@ PLATEFUL_LOCAL_PORT, PLATEFUL_PARENT_PID, on Android also ORCA_PREFIX and PLATEF
 this program. It listens on 127.0.0.1 only
 and exits as soon as the app is no longer running.
 """
+
 import os
 import sys
 import threading
@@ -43,6 +44,7 @@ def main() -> None:
     android_dns.install_from_env()
 
     import uvicorn
+
     from app.main import app
 
     uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning", ws="websockets-sansio")
