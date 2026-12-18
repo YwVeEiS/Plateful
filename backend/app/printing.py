@@ -1133,6 +1133,7 @@ def _ensure_can_start(printer_id: int, mapping: list[int], plate_confirmed: bool
         raise HTTPException(409, {"code": "plate_not_clear"})
     try:
         a.check_ready([m for m in mapping if m >= 0])
+        a.check_mapping(mapping)
     except PrinterError as e:
         raise HTTPException(409, {"code": e.code, "detail": e.detail, **e.extra}) from None
 

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   precheck, checkBed, checkAms, checkEnclosure, checkDamp, checkOpenSpool, checkSupports, checkStand, checkOrca,
-  checkNozzle, checkShort, tooDamp, EXTERNAL,
+  checkNozzle, checkShort, checkLanes, tooDamp, EXTERNAL,
 } from './precheck.js';
 import { materialKey, bedFit, betterBed, enclosed, MATERIALS } from './materials.js';
 
@@ -193,4 +193,19 @@ test('precheck: all together, nothing for a plain PLA print', () => {
   assert.deepEqual(precheck(plain), []);
   const risky = { ...plain, printer: u1, plate: 'smooth', filaments: [fil('PETG', slot(0, '1')), fil('ASA', slot(1, '2'), 1)] };
   assert.deepEqual(ids(precheck(risky)), ['bed:PETG:smooth', 'enclosure:ASA']);
+});
+
+test('lanes set by hand: filament n has to come from lane n', () => {
+  const klipper = { protocol: 'moonraker', enclosed: false, plates: ['textured'], fixedLanes: true };
+  const ok = [fil('PLA', slot(0, '1'), 0), fil('PLA', slot(1, '2'), 1)];
+  assert.deepEqual(checkLanes({ printer: klipper, filaments: ok }), []);
+  const swapped = [fil('PLA', slot(1, '2'), 0), fil('PLA', slot(0, '1'), 1)];
+  const [it] = checkLanes({ printer: klipper, filaments: swapped });
+  assert.equal(it.id, 'lanes');
+  assert.deepEqual(it.vars, { n: '1, 2' });
+  assert.deepEqual(it.fix, { lanes: true });
+  assert.equal(it.sticky, true);
+  assert.deepEqual(checkLanes({ printer: { ...klipper, fixedLanes: false }, filaments: swapped }), []);
+  assert.deepEqual(checkLanes({ printer: null, filaments: swapped }), []);
+  assert.ok(ids(precheck({ printer: klipper, filaments: swapped })).includes('lanes'));
 });

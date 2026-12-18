@@ -2,13 +2,14 @@
 // a fix. Nothing here blocks a print; the card (components/PreCheck.svelte) only shows the list.
 // Pure function, so every check can be tested on its own (precheck.test.js).
 import { material, bedFit, betterBed } from './materials.js';
+import { wrongLanes } from './lanes.js';
 
 export const EXTERNAL = 254; // Bambu's external spool (vt_tray)
 const DAY = 86400000;
 
 /**
  * ctx:
- *   printer:   {protocol, enclosed, plates: [plate ids the printer has]}
+ *   printer:   {protocol, enclosed, plates: [plate ids the printer has], fixedLanes (lanes set by hand, lanes.js)}
  *   plate:     chosen build plate ('textured', 'smooth', …)
  *   filaments: [{i, type, tool}] the filaments this print uses; tool = the slot's state
  *              ({index, label, humidity_level (1 damp … 5 dry), humidity (%), spool_id}) or null
@@ -19,7 +20,7 @@ const DAY = 86400000;
  *   spools:    Spoolman spools ({id, first_used}), now: time in ms
  *   short:     spools that may run out ([{spool_id, missing (text), slot}], from /slices/<id>/cost)
  * Returns [{id, key, vars, why, fix?, sticky?}], most important first. `key`/`why` are i18n keys under precheck.
- * `fix`: {plate} | {tool, filament} | {basic: {key: value}}. `sticky`: can't be hidden for good.
+ * `fix`: {plate} | {tool, filament} | {basic: {key: value}} | {lanes: true} (filament n → lane n). `sticky`: can't be hidden for good.
  */
 export function precheck(ctx) {
   const out = [];
@@ -34,6 +35,17 @@ const uniq = (xs) => [...new Set(xs)];
 export function checkNozzle(ctx) {
   return (ctx.warnings ?? []).some((w) => w.code === 'nozzle_too_soft')
     ? [{ id: 'nozzle', key: 'nozzle', why: 'nozzle_why', sticky: true }]
+    : [];
+}
+
+// lanes set by hand: the printer can't switch them, filament n has to come from lane n (the start is refused otherwise)
+export function checkLanes(ctx) {
+  if (!ctx.printer?.fixedLanes) return [];
+  const mapping = [];
+  for (const f of ctx.filaments ?? []) mapping[f.i] = f.tool ? f.tool.index : -1;
+  const wrong = wrongLanes(mapping);
+  return wrong.length
+    ? [{ id: 'lanes', key: 'lanes', vars: { n: wrong.join(', ') }, why: 'lanes_why', fix: { lanes: true }, sticky: true }]
     : [];
 }
 
@@ -175,5 +187,5 @@ export function checkOrca(ctx) {
   return out;
 }
 
-const CHECKS = [checkNozzle, checkShort, checkBed, checkAms, checkEnclosure, checkDamp, checkOpenSpool, checkSupports, checkStand, checkOrca];
+const CHECKS = [checkNozzle, checkLanes, checkShort, checkBed, checkAms, checkEnclosure, checkDamp, checkOpenSpool, checkSupports, checkStand, checkOrca];
 

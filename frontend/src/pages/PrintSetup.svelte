@@ -47,6 +47,7 @@
   import { sliceTimeText } from '../lib/slicetime.js';
   import PreCheck from '../components/PreCheck.svelte';
   import { precheck } from '../lib/precheck.js';
+  import { fixedLanes, ownLanes } from '../lib/lanes.js';
   import { enclosed } from '../lib/materials.js';
   import { money, spoolStore, loadSpools } from '../lib/spools.svelte.js';
 
@@ -974,7 +975,8 @@
   const checks = $derived(
     printer
       ? precheck({
-          printer: pool ? null : { protocol: printer.protocol, enclosed: enclosed(printer.model, model), plates: model?.plates ?? [] },
+          printer: pool ? null : { protocol: printer.protocol, enclosed: enclosed(printer.model, model), plates: model?.plates ?? [],
+                                   fixedLanes: fixedLanes(printer) },
           plate: pool ? null : plateType,
           filaments: checkFilaments,
           tools: pool ? [] : tools,
@@ -991,6 +993,7 @@
   let checksShown = $state(0);
   function fixCheck(fix) {
     if (fix.plate) plateType = fix.plate;
+    else if (fix.lanes) mapping = ownLanes(mapping, tools);
     else if (fix.tool != null) mapping[fix.filament] = fix.tool;
     else if (fix.basic) {
       for (const [k, v] of Object.entries(fix.basic)) {

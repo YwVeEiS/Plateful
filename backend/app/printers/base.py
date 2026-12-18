@@ -162,6 +162,13 @@ class Adapter:
         if self.state["status"] == "offline":
             raise PrinterError("printer_offline")
 
+    def check_mapping(self, mapping: list[int]) -> None:
+        """Before starting: can the printer take this filament → slot assignment? mapping[i] = slot for
+        filament i (-1 = unused). Raises PrinterError; every printer that can switch slots allows any."""
+
+    async def settings_changed(self) -> None:
+        """A printer setting the state depends on changed (e.g. the lanes): evaluate the state again."""
+
     def check_ready(self, mapping: list[int]) -> None:
         """Before starting: is the printer free, are the tools loaded? Raises PrinterError."""
         st = self.state["status"]

@@ -358,11 +358,11 @@ class MoonrakerAdapter(Adapter):
             st["nozzle"] = {"diameter": self._nozzle, "type": None}
 
         if not self._u1:
-            # any other Klipper printer: one tool per extruder, filament unknown
+            # any other Klipper printer: one tool per extruder or per lane set by hand, filament unknown
             st["tools"] = [{"index": i, "label": str(i + 1), "type": None, "sub_type": None, "vendor": None,
                             "color": None, "empty": False, "detected": False, "loaded": None, "remain": None,
                             "spool_id": None, "card_uid": None, "weight": None}
-                           for i in range(max(1, len(self._extruders)))]
+                           for i in range(max(1, len(self._extruders), self._lanes()))]
         ptc = s.get("print_task_config") or {}
         feed = {}
         for side in ("left", "right"):
@@ -434,7 +434,33 @@ class MoonrakerAdapter(Adapter):
         if info:
             st["status"], st["stage"], st["message"], st["refill"] = "printing", "refilling", None, info
 
+    def _lanes(self) -> int:
+        """Filament lanes set by hand in the printer settings (filament changers Klipper doesn't report),
+        0 = not set. Never on the U1: it reports its slots itself."""
+        if self._u1:
+            return 0
+        try:
+            n = int((self.printer.get("settings") or {}).get("lanes") or 0)
+        except (TypeError, ValueError):
+            return 0
+        return min(max(n, 0), 16)
+
+    async def settings_changed(self) -> None:
+        if self.link == "ws" and self._status:
+            await self._apply(force=True)  # the socket only sends changes: evaluate the cache now
+        else:
+            self._wake.set()  # polling: query right away
+
     # --- Aktionen ----------------------------------------------------------------
+    def check_mapping(self, mapping: list[int]) -> None:
+        """Lanes set by hand: the printer gets the G-code as sliced and can't switch lanes, so filament n
+        has to come from lane n."""
+        if not self._lanes():
+            return
+        wrong = [i + 1 for i, m in enumerate(mapping) if m is not None and m >= 0 and m != i]
+        if wrong:
+            raise PrinterError("lane_order", ",".join(map(str, wrong)), filaments=wrong)
+
     def check_ready(self, mapping: list[int]) -> None:
         super().check_ready(mapping)
         tools = {t["index"]: t for t in self.state.get("tools", [])}
@@ -502,6 +528,8 @@ class MoonrakerAdapter(Adapter):
         if not self.client:
             raise PrinterError("printer_offline")
         remote = f"{UPLOAD_DIR}/{remote_name}"
+        if start:
+            self.check_mapping(mapping)
         try:
             with open(path, "rb") as fh:
                 r = await self.client.post(
