@@ -6,24 +6,36 @@
 export const HIDDEN_MAX = 200; // as the server keeps them (backend/app/auth.py)
 export const LEGACY_KEY = 'plateful-precheck-hidden'; // before: hidden per browser
 
-/** The account's choice: {on, hidden}. Missing settings = on, nothing hidden. */
+/** Experienced mode (account setting `expert`, off by default): hides the help for beginners — explanations
+ *  (ⓘ), purpose chips, learning card, material guide row, learning projects and the tips of the pre-print check.
+ *  Real errors and warnings (sticky notes, slicer warnings, printer errors) always show. */
+export function isExpert(settings) {
+  return settings?.expert === true;
+}
+
+/** The account's choice: {on, hidden, expert}. Missing settings = on, nothing hidden, not experienced. */
 export function hintPrefs(settings) {
   const s = settings ?? {};
   return {
     on: s.precheck !== false,
+    expert: isExpert(s),
     hidden: Array.isArray(s.precheck_hidden) ? s.precheck_hidden.filter((x) => typeof x === 'string') : [],
   };
 }
 
-/** The notes to show: sticky ones always; the rest only when notes are on and not hidden. */
-export function visibleHints(items, prefs) {
-  return (items ?? []).filter((x) => x.sticky || (prefs.on && !prefs.hidden.includes(x.id)));
+/** Can this note show at all with these prefs (before "Don't show again")? In experienced mode only warnings. */
+function allowed(x, prefs) {
+  return prefs.on && (!prefs.expert || !!x.warn);
 }
 
-/** How many of these notes are hidden by "Don't show again" (only counted while notes are on). */
+/** The notes to show: sticky ones always; the rest only when allowed and not hidden. */
+export function visibleHints(items, prefs) {
+  return (items ?? []).filter((x) => x.sticky || (allowed(x, prefs) && !prefs.hidden.includes(x.id)));
+}
+
+/** How many of these notes are hidden by "Don't show again" (only those that could show otherwise). */
 export function hiddenCount(items, prefs) {
-  if (!prefs.on) return 0;
-  return (items ?? []).filter((x) => !x.sticky && prefs.hidden.includes(x.id)).length;
+  return (items ?? []).filter((x) => !x.sticky && allowed(x, prefs) && prefs.hidden.includes(x.id)).length;
 }
 
 /** List with `id` hidden (newest last, capped). */

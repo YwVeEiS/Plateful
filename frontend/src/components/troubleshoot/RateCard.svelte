@@ -9,6 +9,8 @@
   import { get, post } from '../../lib/api.js';
   import { toast } from '../../lib/ui.svelte.js';
   import { checkKey, nextKey, nextHref } from '../../lib/learnmodels.js';
+  import { session } from '../../lib/session.svelte.js';
+  import { isExpert } from '../../lib/hints.js';
 
   let { job = null } = $props();
 
@@ -72,7 +74,7 @@
   <List header={job.status === 'done' ? t('trouble.rate_title') : t('trouble.title')}>
     <div class="card">
       <p>{job.status === 'done' ? t('trouble.card_done', { name: job.name }) : t('trouble.card_failed')}</p>
-      {#if learn && job.status === 'done'}
+      {#if learn && job.status === 'done' && !isExpert(session.user?.settings)}
         <p class="learn"><b>{t('learnmodels.check_label', { name: learn.title })}</b> {t(checkKey(learn.id))}</p>
       {/if}
       <div class="acts">

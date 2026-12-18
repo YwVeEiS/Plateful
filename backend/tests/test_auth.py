@@ -74,6 +74,7 @@ def test_settings(client, admin):
 def test_settings_precheck(client, admin):
     s = client.get("/api/me").json()["user"]["settings"]
     assert s["precheck"] is True and s["precheck_hidden"] == []
+    assert s["expert"] is False
     long_id = "x" * 500
     r = client.put("/api/me/settings", json={"settings": {
         "precheck": False, "precheck_hidden": ["bed:petg:smooth", 3, "", long_id, "bed:petg:smooth", "supports"]}})
@@ -108,3 +109,11 @@ def test_websocket_requires_login(client, admin):
     with client.websocket_connect("/ws") as ws:
         hello = ws.receive_json()
         assert hello["type"] == "hello" and "version" in hello
+
+
+def test_settings_expert(client, admin):
+    r = client.put("/api/me/settings", json={"settings": {"expert": True}})
+    assert r.json()["settings"]["expert"] is True
+    client.put("/api/me/settings", json={"settings": {"expert": "yes", "theme": "dark"}})
+    s = client.get("/api/me").json()["user"]["settings"]
+    assert s["expert"] is True and s["theme"] == "dark"

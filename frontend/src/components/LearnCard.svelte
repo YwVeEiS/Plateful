@@ -1,16 +1,22 @@
 <script>
   // Learning path (B5) on the printer page: progress, the next sensible step with its button, a slot still to
-  // calibrate. Hidden per account (✕, back on under More → First steps) and when everything is done.
+  // calibrate. Hidden per account (✕, back on under More → First steps), in experienced mode (lib/hints.js) and
+  // when everything is done.
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
   import { get, put } from '../lib/api.js';
   import { t, errorText } from '../lib/i18n.svelte.js';
   import { toast } from '../lib/ui.svelte.js';
+  import { session } from '../lib/session.svelte.js';
+  import { isExpert } from '../lib/hints.js';
   import { cardVisible, nextStep, titleKey, textKey, actionKey, actionHref, uncalibrated, slotName, slotHref } from '../lib/learn.js';
 
   let data = $state(null);
 
+  const expert = $derived(isExpert(session.user?.settings));
+
   $effect(() => {
+    if (expert) return;
     get('/learn', { quiet401: true }).then((d) => (data = d)).catch(() => (data = null));
   });
 
@@ -31,7 +37,7 @@
   }
 </script>
 
-{#if cardVisible(data)}
+{#if !expert && cardVisible(data)}
   <section class="learn" aria-label={t('learn.title')}>
     <div class="head">
       <span class="badge"><Icon name="sparkles" size={18} stroke={2} /></span>

@@ -2,12 +2,15 @@
   // Fields by group (advanced settings, profile editor). Shows the value from `defaults` as long as it
   // isn't changed in `values`; `onset(key, value)` reports every change (null = back to the default).
   // ⓘ after a label opens its explanation in plain language (InfoSheet, texts in locales/<lang>/explain.js).
+  // Not shown in experienced mode (lib/hints.js).
   import List from './List.svelte';
   import Switch from './Switch.svelte';
   import Icon from './Icon.svelte';
   import InfoSheet from './InfoSheet.svelte';
   import { t } from '../lib/i18n.svelte.js';
   import { hasExplain } from '../lib/explain.js';
+  import { session } from '../lib/session.svelte.js';
+  import { isExpert } from '../lib/hints.js';
 
   let {
     groups,
@@ -69,7 +72,7 @@
         {@const mod = f.key in values}
         <div class="field" class:mod>
           <span class="name">
-            {#if hasExplain(f.key, t)}
+            {#if !isExpert(session.user?.settings) && hasExplain(f.key, t)}
               {@const [head, last] = splitLast(label(f))}
               <!-- the ⓘ stays with the last word when the label wraps -->
               <span class="text">{head}<span class="nowrap">{last}<button class="help" type="button" onclick={() => explain(f)} aria-label={t('explain.open', { name: label(f) })} data-help={f.key}><Icon name="info" size={16} stroke={2} /></button></span></span>

@@ -8,13 +8,16 @@
   import { go } from '../lib/router.svelte.js';
   import { toast } from '../lib/ui.svelte.js';
   import { sampleGroups, watchKey } from '../lib/learnmodels.js';
+  import { session } from '../lib/session.svelte.js';
+  import { isExpert } from '../lib/hints.js';
 
   let { open = $bindable(false), models = [] } = $props();
 
   let busy = $state(null); // id being taken
   let noThumb = $state({});
   // B9: models marked "learn" come first, in the group "For learning", with what to watch for
-  const groups = $derived(sampleGroups(models));
+  // experienced mode (lib/hints.js): one list without the learning group and its notes
+  const groups = $derived(isExpert(session.user?.settings) ? { learn: [], other: models } : sampleGroups(models));
 
   async function take(m) {
     if (busy) return;
