@@ -1,6 +1,7 @@
 <script>
   // One calibration test (feature 3): slice the test plate (with layer preview), print it after "Plate clear?",
-  // then tap the best field/band and apply the value to the slot's own filament profile. Fit (K2) keeps its
+  // then tap the best field/band (shrinkage: type in the measured sizes) and apply the value to the slot's own
+  // filament profile. Fit (K2) keeps its
   // clearance per printer and material instead, overhangs and bridges (K3) the printer's limits. "Discard" always
   // works.
   // Bambu: the printer's flow calibration is off for this print (it would overwrite pressure advance).
@@ -12,6 +13,7 @@
   import Camera from '../Camera.svelte';
   import LayerView from '../LayerView.svelte';
   import CalibPick from './CalibPick.svelte';
+  import CalibMeasure from './CalibMeasure.svelte';
   import { get, post } from '../../lib/api.js';
   import { t, errorText } from '../../lib/i18n.svelte.js';
   import { go } from '../../lib/router.svelte.js';
@@ -32,6 +34,7 @@
     mvs: ['calib.pick_mvs', 'calib.pick_mvs_hint'],
     fit: ['calib.pick_fit', 'calib.pick_fit_hint'],
     overhang: ['calib.pick_overhang_both', 'calib.pick_overhang_hint'],
+    shrink: ['calib.pick_shrink', 'calib.pick_shrink_hint'],
   };
 
   if (!store.loaded) loadPrinters();
@@ -163,6 +166,18 @@
     }
   }
 
+  async function measure(m) {
+    choosing = true;
+    error = '';
+    try {
+      c = await post(`/calibrations/${calibId}/measure`, m);
+    } catch (e) {
+      error = errorText(e);
+    } finally {
+      choosing = false;
+    }
+  }
+
   async function apply() {
     applying = true;
     error = '';
@@ -251,9 +266,13 @@
     {:else if pick}
       <div class="eval">
         <div class="left">
-          <CalibPick calib={c} choice={c.choice} onpick={choose} disabled={choosing || applying} />
-          <!-- the fit test is tried off the printer: no camera -->
-          {#if cam && c.kind !== 'fit'}<div class="cam"><Camera printerId={printer.id} {cam} every={6} /></div>{/if}
+          {#if c.kind === 'shrink'}
+            <CalibMeasure calib={c} onmeasure={measure} busy={choosing} disabled={applying} />
+          {:else}
+            <CalibPick calib={c} choice={c.choice} onpick={choose} disabled={choosing || applying} />
+          {/if}
+          <!-- fit and shrinkage are evaluated off the printer: no camera -->
+          {#if cam && !['fit', 'shrink'].includes(c.kind)}<div class="cam"><Camera printerId={printer.id} {cam} every={6} /></div>{/if}
         </div>
         <div class="right">
           <p class="lead">{t(PICK[c.kind]?.[0] ?? 'calib.pick_band')}</p>
@@ -297,6 +316,7 @@
         {/if}
         {#if bambu}<p class="sub small">{t('calib.flow_cali_off')}</p>{/if}
         {#if c.kind === 'mvs'}<p class="sub small">{t('calib.mvs_time')} {t('calib.mvs_warn')}</p>{/if}
+        {#if c.kind === 'shrink'}<p class="sub small">{t('calib.shrink_tools')}</p>{/if}
         {#if c.experimental}<p class="sub small warn">{t('calib.experimental_text')}</p>{/if}
       </div>
 

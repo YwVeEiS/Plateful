@@ -309,6 +309,11 @@ def build_command(job: SliceJob) -> list[str]:
             process["filament_colour"] = cols
         if job.calib:
             calib.apply(job.calib, inp, process, fils, machine)
+        scale = shrink_scale(fils)
+        # calibration tests keep their exact shape (the towers' heights are the values), except the shrinkage test:
+        # it measures what comes out with the profile's compensation
+        if scale and (not job.calib or job.calib.get("kind") == "shrink"):
+            inp = _scale_input(job, inp, *scale)
         if m.get("generic"):
             _pin_compatible(machine, [process, *fils])
         process_p = _write_json(w / "process.json", process)
@@ -317,6 +322,51 @@ def build_command(job: SliceJob) -> list[str]:
     cmd.append(str(inp))
     _nozzle_check(lib, job, machine, fils)
     return cmd
+
+
+SHRINK_KEYS = ("filament_shrink", "filament_shrinkage_compensation_z")
+
+
+def shrink_scale(fils: list[dict]) -> tuple[float, float] | None:
+    """Shrinkage compensation of the filament profiles (Orca's `filament_shrink` XY and
+    `filament_shrinkage_compensation_z`, 98 % = 100 mm come out as 98 mm). Orca's CLI (Snapmaker Orca 2.4.2) takes
+    the values into its settings but does not scale the model (only the GUI does), so Plateful scales it itself:
+    → (factor XY, factor Z), or None for no compensation. Like Orca only when all filaments have the same values.
+    The profile values are set to 100 % for Orca, so a later version that applies them does not scale twice."""
+    vals = {(calib.shrink_value(f.get(SHRINK_KEYS[0])), calib.shrink_value(f.get(SHRINK_KEYS[1]))) for f in fils}
+    for f in fils:
+        for k in SHRINK_KEYS:
+            if k in f:
+                f[k] = ["100%"] if isinstance(f[k], list) else "100%"
+    if len(vals) != 1:
+        return None
+    xy, z = vals.pop()
+    if xy == 100 and z == 100:
+        return None
+    return 100 / xy, 100 / z
+
+
+def _scale_input(job: SliceJob, inp: Path, sx: float, sz: float) -> Path:
+    """The model scaled for shrinkage compensation; an STL/OBJ becomes a 3MF with a scaled build item."""
+    w = job.workdir
+    if inp.suffix.lower() == ".3mf":
+        tmp = w / "unscaled.3mf"
+        inp.replace(tmp)
+        try:
+            scene.scale_project(tmp, inp, sx, sz)
+        except (scene.EditError, KeyError, zipfile.BadZipFile) as e:
+            raise SliceError("edit_invalid", str(e)) from None
+        tmp.unlink()
+        return inp
+    out = w / (files3d.safe_stem(job.source_name) + ".3mf")
+    try:
+        scene.write_mesh_3mf(inp, out, [{"src": 0, "m": [sx, 0, 0, 0, sx, 0, 0, 0, sz, 0, 0, 0]}],
+                             Path(job.source_name).stem)
+    except scene.EditError as e:
+        raise SliceError(str(e)) from None
+    if inp.parent == w:
+        inp.unlink()  # the link to the source: Orca gets the 3MF
+    return out
 
 
 def _creator_swaps(lib, job: SliceJob) -> dict[int, tuple[str, dict]]:

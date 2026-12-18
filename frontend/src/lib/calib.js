@@ -10,6 +10,7 @@ export function formatValue(key, v) {
   if (key === 'filament_retraction_length') return `${trim(Number(v), 2)} mm`;
   if (key === 'filament_retraction_speed') return `${trim(Number(v), 1)} mm/s`;
   if (key === 'filament_max_volumetric_speed') return `${trim(Number(v), 1)} mm³/s`;
+  if (key === 'filament_shrink' || key === 'filament_shrinkage_compensation_z') return `${trim(Number(v), 1)} %`;
   if (key === 'xy_hole_compensation') return `${trim(Number(v), 2)} mm`;
   if (key === 'overhang_angle') return `${Math.round(Number(v))}°`;
   if (key === 'bridge_length') return `${Math.round(Number(v))} mm`;
@@ -112,6 +113,16 @@ export function overhangView(layout, margin = 1) {
 
 function pts(list) {
   return list.map(([a, b]) => `${round(a)},${round(b)}`).join(' ');
+}
+
+/** Measured sizes as typed ("99,4" or "99.4") → numbers; empty → null. */
+export function measureBody(m) {
+  const num = (v) => {
+    if (v === null || v === undefined || String(v).trim() === '') return null;
+    const n = Number(String(v).replace(',', '.'));
+    return Number.isFinite(n) ? n : NaN;
+  };
+  return { x: num(m?.x), y: num(m?.y), z: num(m?.z) };
 }
 
 /**

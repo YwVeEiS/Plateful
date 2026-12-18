@@ -1,10 +1,11 @@
 """Guided calibration (feature 3, K1, K2, K3): flow, pressure advance, temperature tower, retraction (length and
-speed), max volumetric speed, overhangs and bridges, and fit (clearance) for one tool/slot.
+speed), max volumetric speed, overhangs and bridges, fit (clearance) and shrinkage for one tool/slot.
 
 Flow: pick printer and slot → pick a test (`GET /tests`) → `POST /api/calibrations` writes the test plate
 (engine/calib.py) as a file of kind 'calibration' (not in the library) → the web app slices it with
 `POST /api/slices` (printing.create_slice takes the test's settings from here, `_run_slice` puts the commands
-into the G-code) and prints it as usual → after the print: pick the best field/band (`/choice`) → `/apply` puts the value into the slot's own filament profile (tuning.py).
+into the G-code) and prints it as usual → after the print: pick the best field/band (`/choice`) or type in what the
+caliper says (`/measure`, shrinkage) → `/apply` puts the value into the slot's own filament profile (tuning.py).
 Nothing goes to the printer or to Spoolman.
 
 Fit is different: its result is no profile value but information per printer and material (`printer_fits`,
@@ -41,13 +42,14 @@ VALUE_KEYS = {"flow": ("filament_flow_ratio",), "pa": ("enable_pressure_advance"
               "temp": ("nozzle_temperature", "nozzle_temperature_initial_layer"),
               "retract": ("filament_retraction_length",), "retract_speed": ("filament_retraction_speed",),
               "mvs": ("filament_max_volumetric_speed",),
-              "overhang": (), "fit": ()}
+              "overhang": (), "fit": (),
+              "shrink": ("filament_shrink", "filament_shrinkage_compensation_z")}
 # a value the filament profile leaves to the printer profile ("nil"): shown with the printer's value
 MACHINE_FALLBACK = {"filament_retraction_length": "retraction_length", "filament_retraction_speed": "retraction_speed"}
 NAMES = {"flow": "Kalibrierung Flow", "pa": "Kalibrierung Pressure Advance", "temp": "Kalibrierung Temperatur",
          "retract": "Kalibrierung Rückzug", "retract_speed": "Kalibrierung Rückzugsgeschwindigkeit",
          "mvs": "Kalibrierung Max. Volumenstrom", "fit": "Kalibrierung Passung",
-         "overhang": "Kalibrierung Überhang und Brücke"}
+         "overhang": "Kalibrierung Überhang und Brücke", "shrink": "Kalibrierung Schrumpfung"}
 ALL_KEYS = tuple(dict.fromkeys(k for ks in VALUE_KEYS.values() for k in ks))
 ACTIVE_JOB = ("queued", "sending", "printing", "uploaded")
 
@@ -81,7 +83,8 @@ def public(r: dict) -> dict:
             "flavor": params.get("flavor"), "experimental": bool(params.get("experimental")),
             "base": base, "file_id": r["file_id"], "slice_id": r["slice_id"], "job_id": r["job_id"],
             "status": r["status"], "choice": r["choice"], "value": r["value"], "profile_id": r["profile_id"],
-            "result": params.get("result"), "applied": params.get("applied"), "picks": params.get("picks"), "created_at": r["created_at"], "updated_at": r["updated_at"]}
+            "result": params.get("result"), "applied": params.get("applied"), "picks": params.get("picks"),
+            "measured": params.get("measured"), "created_at": r["created_at"], "updated_at": r["updated_at"]}
 
 
 def _get(conn, cid: int, user: dict) -> dict:
@@ -263,6 +266,7 @@ def list_tests(printer_id: int, tool: int = 0, user: dict = Depends(current_user
         tests.append({"kind": kind, "available": calib.available(kind),
                       "params": calib.default_params(kind, cur["material"], bowden, ctx),
                       "minutes": minutes, "grams": grams, "optional": kind in calib.OPTIONAL,
+                      "measured": kind in calib.MEASURED,
                       "experimental": kind == "pa" and fl not in ("klipper", "bambu")})
     recent = rows(conn.execute(
         "SELECT * FROM calibrations WHERE printer_id = ? AND tool = ? AND user_id = ? AND status != 'discarded' "
@@ -303,7 +307,7 @@ def list_calibrations(printer_id: int | None = None, user: dict = Depends(curren
 class CalibIn(BaseModel):
     printer_id: int
     tool: int = Field(default=0, ge=0, le=300)
-    kind: Literal["flow", "pa", "temp", "retract", "retract_speed", "mvs", "overhang", "fit"]
+    kind: Literal["flow", "pa", "temp", "retract", "retract_speed", "mvs", "overhang", "fit", "shrink"]
     params: dict = Field(default_factory=dict)
 
 
@@ -403,7 +407,8 @@ async def on_printer_change(printer_id: int, prev: dict, cur: dict) -> None:
     finally:
         conn.close()
     for r in done:
-        what = ("Jetzt ausprobieren, welches Loch passt." if r["kind"] == "fit"
+        what = ("Jetzt nachmessen und die Maße eintragen." if r["kind"] in calib.MEASURED
+                else "Jetzt ausprobieren, welches Loch passt." if r["kind"] == "fit"
                 else "Jetzt auswerten: den letzten sauberen Überhang und die längste saubere Brücke antippen."
                 if r["kind"] == "overhang" else "Jetzt auswerten: das schönste Feld antippen.")
         await push.notify("finished", "Kalibrierdruck fertig", what,
@@ -468,6 +473,33 @@ def _choose_limits(conn, r: dict, params: dict, body: ChoiceIn):
         conn.execute("UPDATE calibrations SET choice = ?, value = ?, params = ?, updated_at = ? WHERE id = ?",
                      (picks.get("fin"), value, json.dumps(params), _now(), r["id"]))
     return public(row(conn.execute("SELECT * FROM calibrations WHERE id = ?", (r["id"],))))
+class MeasureIn(BaseModel):
+    x: float = Field(gt=0, le=1000)
+    y: float = Field(gt=0, le=1000)
+    z: float | None = Field(default=None, gt=0, le=1000)
+
+
+@router.post("/{cid}/measure")
+def set_measure(cid: int, body: MeasureIn, user: dict = Depends(current_user),
+                conn: sqlite3.Connection = Depends(get_db)):
+    """Shrinkage: the sizes the caliper shows (mm). Shows old → new, changes nothing yet."""
+    r, _ = refresh(conn, _get(conn, cid, user))
+    if r["status"] in ("applied", "discarded"):
+        raise HTTPException(409, {"code": "calibration_closed"})
+    if r["kind"] not in calib.MEASURED:
+        raise HTTPException(400, {"code": "choice_invalid"})
+    params = json.loads(r["params"] or "{}")
+    m = body.model_dump()
+    try:
+        res = calib.measured(params.get("layout") or {}, params.get("test") or {}, m)
+    except calib.CalibError as e:
+        raise HTTPException(400, {"code": str(e)}) from None
+    params["result"] = res["values"]
+    params["measured"] = {k: v for k, v in m.items() if v is not None}
+    with transaction(conn):
+        conn.execute("UPDATE calibrations SET choice = 1, value = ?, params = ?, updated_at = ? WHERE id = ?",
+                     (res["value"], json.dumps(params), _now(), cid))
+    return public(row(conn.execute("SELECT * FROM calibrations WHERE id = ?", (cid,))))
 
 
 class ApplyIn(BaseModel):

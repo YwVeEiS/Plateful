@@ -355,7 +355,7 @@ def test_tests_for_a_slot(client, u1):
     assert r.status_code == 200, r.text
     d = r.json()
     assert d["material"] == "PETG" and d["tool"]["label"] == "T2" and d["printer"]["flavor"] == "klipper"
-    assert [t["kind"] for t in d["tests"]] == ["temp", "flow", "pa", "retract", "retract_speed", "mvs", "overhang", "fit"]
+    assert [t["kind"] for t in d["tests"]] == ["temp", "flow", "pa", "retract", "retract_speed", "mvs", "overhang", "fit", "shrink"]
     assert all(t["available"] for t in d["tests"])
     assert d["tests"][0]["params"] == {"start": 260, "end": 230}
     assert "filament_flow_ratio" in d["values"] and d["profile"]["name"]
@@ -699,9 +699,9 @@ def test_k1_from_start_to_profile(client, u1, no_spoolman, kind, choice, key):
     assert manager.adapters[u1].sent == [] and no_spoolman == []
 
 
-# --- K2: fit ---------------------------------------------------------------------------
+# --- K2: fit and shrinkage ---------------------------------------------------------------------------
 
-def test_k2_build_fit(models, tmp_path):
+def test_k2_build_fit_and_shrink(models, tmp_path):
     bed = {"printable_area": ["0x0", "256x0", "256x256", "0x256"]}
     lay = calib.build("fit", tmp_path / "fit.3mf", bed, {})
     assert [h["clearance"] for h in lay["holes"]] == [0.0, 0.05, 0.1, 0.2, 0.3, 0.4] and lay["pin"] == 6
@@ -712,7 +712,25 @@ def test_k2_build_fit(models, tmp_path):
     with pytest.raises(calib.CalibError):
         calib.build("fit", tmp_path / "fit2.3mf", bed, {})
     (tmp_path / "handy_models" / "OrcaToleranceTest.stl").unlink()
-    assert not calib.available("fit")
+    assert not calib.available("fit") and calib.available("shrink")
+
+    lay = calib.build("shrink", tmp_path / "s.3mf", bed, {"xy": 100, "z": 100})
+    assert lay["measure"] == {"x": 100.0, "y": 100.0, "z": 10.0}
+    model = _model(tmp_path / "s.3mf")
+    vs = [(float(x), float(y), float(z)) for x, y, z in re.findall(r'<vertex x="([^"]+)" y="([^"]+)" z="([^"]+)"', model)]
+    assert max(v[0] for v in vs) - min(v[0] for v in vs) == pytest.approx(100)
+    assert max(v[1] for v in vs) - min(v[1] for v in vs) == pytest.approx(100)
+    assert max(v[2] for v in vs) == pytest.approx(10)
+    edges = {}
+    for a, b, c in re.findall(r'v1="(\d+)" v2="(\d+)" v3="(\d+)"', model):
+        for e in ((a, b), (b, c), (c, a)):
+            edges[e] = edges.get(e, 0) + 1
+    assert all(edges.get((b, a)) == n == 1 for (a, b), n in edges.items())  # closed
+    # outward normals: positive volume
+    tris = [tuple(int(i) for i in t) for t in re.findall(r'v1="(\d+)" v2="(\d+)" v3="(\d+)"', model)]
+    vol = sum((vs[a][0] * (vs[b][1] * vs[c][2] - vs[b][2] * vs[c][1]) - vs[a][1] * (vs[b][0] * vs[c][2] - vs[b][2] * vs[c][0])
+               + vs[a][2] * (vs[b][0] * vs[c][1] - vs[b][1] * vs[c][0])) / 6 for a, b, c in tris)
+    assert vol == pytest.approx((100 * 10 * 2 - 100 - 1.5 * 1.5) * 10, rel=1e-3)
 
 
 def test_k2_results():
@@ -720,12 +738,31 @@ def test_k2_results():
     assert calib.result("fit", lay, 4, {}) == {"value": 0.2, "values": {"xy_hole_compensation": 0.2}}
     with pytest.raises(calib.CalibError):
         calib.result("fit", lay, 7, {})
+    with pytest.raises(calib.CalibError):
+        calib.result("shrink", {"measure": {"x": 100}}, 1, {})
+    lay = {"measure": {"x": 100.0, "y": 100.0, "z": 10.0}}
+    # 99.2 mm out of 100: the part shrinks to 99.2 %; profile was at 100 %
+    r = calib.measured(lay, {"xy": 100, "z": 100}, {"x": 99.1, "y": 99.3, "z": 9.95})
+    assert r == {"value": 99.2, "values": {"filament_shrink": 99.2, "filament_shrinkage_compensation_z": 99.5}}
+    # the test already printed with 99.5 %: the rest comes on top
+    r = calib.measured(lay, {"xy": 99.5, "z": 100}, {"x": 99.8, "y": 99.8})
+    assert r["values"] == {"filament_shrink": 99.3}
+    for bad, code in (({"x": 96.9, "y": 100}, "measure_range_x"), ({"x": 100, "y": 103.5}, "measure_range_y"),
+                      ({"x": 100, "y": 100, "z": 1.0}, "measure_range_z"), ({"x": 100}, "measure_missing")):
+        with pytest.raises(calib.CalibError, match=code):
+            calib.measured(lay, {"xy": 100, "z": 100}, bad)
+    assert calib.shrink_value(["99.5%"]) == 99.5 and calib.shrink_value(["nil"]) == 100 and calib.shrink_value(None) == 100
+    p = calib.prepare("shrink", {}, {}, {"filament_shrink": ["98%"]})
+    assert p == {"xy": 98.0, "z": 100.0}
 
 
 def test_apply_k2_overrides(tmp_path):
     pr = {"xy_hole_compensation": "0.1", "brim_type": "auto_brim"}
     calib.apply({"kind": "fit", "params": {}}, tmp_path / "x.3mf", pr, [{}], {"nozzle_diameter": ["0.4"]})
     assert pr == {"xy_hole_compensation": "0", "xy_contour_compensation": "0", "brim_type": "no_brim"}
+    pr = {}
+    calib.apply({"kind": "shrink", "params": {}}, tmp_path / "x.3mf", pr, [{}], {"nozzle_diameter": ["0.4"]})
+    assert pr["brim_type"] == "no_brim"
     assert calib.insert(KLIPPER.encode(), "fit", {}, "klipper") == (KLIPPER.encode(), 0)
 
 
@@ -734,11 +771,13 @@ def test_k2_fit_from_start_to_model(client, u1, no_spoolman, monkeypatch):
     monkeypatch.setenv("ORCA_MODELS", str(APP_RES / "handy_models"))
     d = client.get("/api/calibrations/tests", params={"printer_id": u1, "tool": 0}).json()
     tests = {t["kind"]: t for t in d["tests"]}
-    assert [t["kind"] for t in d["tests"]][-1] == "fit"
+    assert [t["kind"] for t in d["tests"]][-2:] == ["fit", "shrink"]
     assert tests["fit"]["available"] and tests["fit"]["params"] == {} and d["fit"] is None
+    assert tests["shrink"]["measured"]
     c = client.post("/api/calibrations", json={"printer_id": u1, "tool": 0, "kind": "fit"}).json()
     assert len(c["layout"]["holes"]) == 6
     _finish_print(c["id"])
+    assert client.post(f"/api/calibrations/{c['id']}/measure", json={"x": 100, "y": 100}).status_code == 400
     r = client.post(f"/api/calibrations/{c['id']}/choice", json={"choice": 4})
     assert r.json()["value"] == 0.2 and r.json()["result"] == {"xy_hole_compensation": 0.2}
     a = client.post(f"/api/calibrations/{c['id']}/apply", json={"suffix": "kalibriert"}).json()
@@ -775,6 +814,32 @@ def test_k2_fit_from_start_to_model(client, u1, no_spoolman, monkeypatch):
                              "before": 0, "after": 0.1, "unit": "mm"}]
     assert client.post("/api/calibrations/fits/apply", json={**body, "material": "PETG"}).json()["detail"]["code"] == "fit_missing"
     assert client.post("/api/calibrations/fits/apply", json={**body, "file_id": c2["file_id"] or 9999}).status_code in (404, 409)
+
+
+@needs_orca
+def test_k2_shrink_from_start_to_profile(client, u1, no_spoolman):
+    c = client.post("/api/calibrations", json={"printer_id": u1, "tool": 0, "kind": "shrink"}).json()
+    assert c["layout"]["measure"] == {"x": 100.0, "y": 100.0, "z": 10.0} and c["params"]["xy"] == 100
+    assert c["base"]["values"]["filament_shrink"] == 100
+    _finish_print(c["id"])
+    assert client.post(f"/api/calibrations/{c['id']}/choice", json={"choice": 1}).status_code == 400
+    r = client.post(f"/api/calibrations/{c['id']}/measure", json={"x": 95, "y": 100})
+    assert r.json()["detail"]["code"] == "measure_range_x"
+    r = client.post(f"/api/calibrations/{c['id']}/measure", json={"x": 99.4, "y": 99.6, "z": 9.9})
+    assert r.status_code == 200, r.text
+    assert r.json()["result"] == {"filament_shrink": 99.5, "filament_shrinkage_compensation_z": 99.0}
+    a = client.post(f"/api/calibrations/{c['id']}/apply", json={"suffix": "kalibriert"}).json()["applied"]
+    assert a["new"] == {"filament_shrink": 99.5, "filament_shrinkage_compensation_z": 99.0}
+    assert a["old"] == {"filament_shrink": 100, "filament_shrinkage_compensation_z": 100}
+    prof = client.get(f"/api/profiles/{a['profile_id']}").json()
+    assert prof["set"]["filament_shrink"] == 99.5
+    conn = db.connect()
+    try:
+        data = json.loads(conn.execute("SELECT data FROM user_profiles WHERE id = ?", (a["profile_id"],)).fetchone()[0])
+    finally:
+        conn.close()
+    assert data["filament_shrink"] == "99.5%" and data["filament_shrinkage_compensation_z"] == "99.0%"
+    assert manager.adapters[u1].sent == [] and no_spoolman == []
 
 
 # --- K3: overhangs and bridges -------------------------------------------------------------

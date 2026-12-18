@@ -1,7 +1,7 @@
 <script>
   // Guided calibration (feature 3), More → Calibrate and "Calibrate" in the slot sheet (?printer=&tool=).
   // 1. printer and slot, 2. pick a test (temperature → flow → pressure advance → retraction → max volumetric
-  // speed → overhangs and bridges → fit), 3. the test itself (CalibRun:
+  // speed → overhangs and bridges → fit → shrinkage), 3. the test itself (CalibRun:
   // slice, print, evaluate, apply). Backend: calibration.py. The value goes into the slot's own filament profile.
   import Page from '../../components/Page.svelte';
   import List from '../../components/List.svelte';
@@ -21,7 +21,9 @@
 
   // values shown under "Now" (one per test)
   const NOW = ['nozzle_temperature', 'filament_flow_ratio', 'pressure_advance', 'filament_retraction_length',
-    'filament_max_volumetric_speed'];
+    'filament_max_volumetric_speed', 'filament_shrink'];
+  // shrinkage matters for these (ABS, ASA, PA, PC …); PLA and PETG hardly shrink
+  const LOW_SHRINK = ['PLA', 'PETG', 'TPU'];
 
   if (!store.loaded) loadPrinters();
 
@@ -175,6 +177,7 @@
                   {#if x.kind === 'pa' && info.printer.auto_flow}<p class="sub small">{t('calib.x1_pa')}</p>{/if}
                   {#if x.kind === 'retract' && !done('pa')}<p class="sub small">{t('calib.retract_after_pa')}</p>{/if}
                   {#if x.kind === 'overhang' && info.overhang_limits}<p class="sub small">{t('calib.overhang_known', { v: limitsText(info.overhang_limits) })}</p>{/if}
+                  {#if x.kind === 'shrink' && LOW_SHRINK.includes(String(info.material).toUpperCase().split(/[-\s]/)[0])}<p class="sub small">{t('calib.shrink_pla')}</p>{/if}
                   {#if x.kind === 'fit' && info.fit}<p class="sub small">{t('calib.fit_known', { v: clearance(info.fit.clearance) })}</p>{/if}
                 </div>
               </div>
