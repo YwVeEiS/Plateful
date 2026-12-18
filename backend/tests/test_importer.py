@@ -7,11 +7,13 @@ from app import importer
 from .test_library import _stl
 
 
-def _fake_fetch(monkeypatch, tmp_path, name, data):
+def _fake_fetch(monkeypatch, tmp_path, name, data, seen=None):
     src = tmp_path / "src.bin"
     src.write_bytes(data)
 
-    async def fake(ref, url, token, dest):
+    async def fake(ref, url, token, dest, lang=None):
+        if seen is not None:
+            seen["lang"] = lang
         shutil.copy(src, dest)
         return name
 
@@ -131,17 +133,88 @@ def test_search_printables(client, admin, monkeypatch):
 
     async def fake_get_json(c, method, url, **kw):
         seen.update(kw["json"]["variables"])
+        seen["accept"] = c.headers["accept-language"]
         return {"data": {"searchPrints2": {"totalCount": 30, "items": [
             {"id": "359285", "name": "KLAMMA", "slug": "klamma-clip", "image": {"filePath": "media/a.png"},
              "user": {"publicUsername": "FH"}, "likesCount": 5, "downloadCount": 9}]}}}
 
     monkeypatch.setattr(importer, "_get_json", fake_get_json)
-    r = client.get("/api/import/search", params={"q": " clip ", "order": "popular", "offset": 24})
+    r = client.get("/api/import/search", params={"q": " clip ", "order": "popular", "offset": 24, "lang": "de"})
     assert r.status_code == 200, r.text
     d = r.json()
-    assert seen == {"q": "clip", "limit": 24, "offset": 24, "o": "popular"}
+    assert seen == {"q": "clip", "limit": 24, "offset": 24, "o": "popular", "accept": "de"}
     assert d["items"][0] == {"id": "359285", "title": "KLAMMA", "author": "FH",
                              "cover": "https://media.printables.com/media/a.png", "likes": 5, "downloads": 9,
                              "url": "https://www.printables.com/model/359285-klamma-clip"}
     assert d["more"] is True  # 24 + 1 < 30
     assert client.get("/api/import/search", params={"q": "  "}).status_code == 400
+
+
+def test_site_lang():
+    sl = importer.site_lang
+    assert [sl(x) for x in ("de", "de-DE", "DE_at", "fr", "ja-JP", "en-GB")] == ["de", "de", "de", "fr", "ja", "en"]
+    # unknown or empty → English
+    assert [sl(x) for x in ("", None, "xx", "nl", "zh-CN", "de;q=0.9")] == ["en", "en", "en", "en", "en", "de"]
+
+
+_DESIGN = {"id": 7, "title": "Haken", "coverUrl": "https://img/c.png", "license": "BY", "defaultInstanceId": 2,
+           "designCreator": {"name": "maker"},
+           "instances": [
+               {"id": 1, "title": "", "materialCnt": 4, "profileId": 11,
+                "extention": {"modelInfo": {"compatibility": {"devProductName": "P1S"}, "f3mf": {"size": 1000}}}},
+               {"id": 2, "title": "Schnell", "materialCnt": 1, "profileId": 12, "extention": {}}]}
+
+
+def test_makerworld_language_and_no_fixed_words(client, admin, monkeypatch):
+    seen = []
+
+    async def fake_get_json(c, method, url, **kw):
+        seen.append((url, c.headers["accept-language"]))
+        return _DESIGN
+
+    monkeypatch.setattr(importer, "_get_json", fake_get_json)
+    monkeypatch.setattr(importer, "get_secret", lambda conn, uid, key: "t" * 40)
+    for lang, want in (("de", "de"), ("fr-FR", "fr"), ("xx", "en"), (None, "en")):
+        body = {"url": "https://makerworld.com/de/models/7#profileId-11"}
+        if lang:
+            body["lang"] = lang
+        r = client.post("/api/import/resolve", json=body)
+        assert r.status_code == 200, r.text
+        assert seen[-1] == ("https://makerworld.com/api/v1/design-service/design/7", want)
+    files = r.json()["files"]
+    # profile from the link first; title of the design when the profile has none; the app adds its own words
+    assert [f["ref"] for f in files] == ["makerworld:1", "makerworld:2"]
+    assert files[0]["name"] == "Haken.3mf" and files[0]["note"] == "P1S" and files[0]["materials"] == 4
+    assert files[1]["name"] == "Schnell.3mf" and files[1]["note"] == "" and files[1]["materials"] == 1
+    assert "Filament" not in r.text and "Profil" not in r.text
+
+
+def test_makerworld_without_any_title(monkeypatch):
+    import asyncio
+
+    async def fake_get_json(c, method, url, **kw):
+        return {**_DESIGN, "title": "", "instances": [_DESIGN["instances"][0]]}
+
+    monkeypatch.setattr(importer, "_get_json", fake_get_json)
+    out = asyncio.run(importer.resolve_url("https://makerworld.com/en/models/7", True, "en"))
+    assert out["files"][0]["name"] == ""  # the app shows "Profile" / "Profil"
+
+
+def test_fetch_passes_language(client, admin, monkeypatch, tmp_path):
+    seen = {}
+    _fake_fetch(monkeypatch, tmp_path, "teil.stl", _stl(), seen)
+    r = client.post("/api/import/fetch", json={"ref": "direct", "url": "https://example.com/teil.stl", "lang": "de"})
+    assert r.status_code == 200, r.text
+    assert seen["lang"] == "de"
+
+
+def test_client_sends_language():
+    import asyncio
+
+    async def run():
+        async with importer._client("de-AT") as c:
+            assert c.headers["accept-language"] == "de"
+        async with importer._client() as c:
+            assert c.headers["accept-language"] == "en"
+
+    asyncio.run(run())

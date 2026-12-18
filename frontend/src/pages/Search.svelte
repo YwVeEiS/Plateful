@@ -9,7 +9,7 @@
   import EmptyState from '../components/EmptyState.svelte';
   import LinkImport from '../components/LinkImport.svelte';
   import { get } from '../lib/api.js';
-  import { t, errorText } from '../lib/i18n.svelte.js';
+  import { t, errorText, i18n } from '../lib/i18n.svelte.js';
   import { route, go } from '../lib/router.svelte.js';
 
   const initial = route.query.q || '';
@@ -40,7 +40,7 @@
     error = null;
     try {
       const offset = append ? items.length : 0;
-      const r = await get(`/import/search?q=${encodeURIComponent(query)}&order=${order}&offset=${offset}`);
+      const r = await get(`/import/search?q=${encodeURIComponent(query)}&order=${order}&offset=${offset}&lang=${i18n.lang}`);
       if (my !== seq) return;
       items = append ? [...items, ...r.items.filter((x) => !items.some((y) => y.id === x.id))] : r.items;
       total = r.total;

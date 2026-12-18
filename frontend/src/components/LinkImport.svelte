@@ -7,7 +7,7 @@
   import Row from './Row.svelte';
   import Button from './Button.svelte';
   import { post } from '../lib/api.js';
-  import { t, errorText } from '../lib/i18n.svelte.js';
+  import { t, errorText, i18n } from '../lib/i18n.svelte.js';
   import { go } from '../lib/router.svelte.js';
   import { appPlatform } from '../lib/nativeapp.js';
   import { thingiverseSteps } from '../lib/sharehint.js';
@@ -30,7 +30,8 @@
     error = null;
     pack = null;
     loading = '';
-    post('/import/resolve', { url })
+    // the language the app runs in: MakerWorld and Printables answer in it where they can
+    post('/import/resolve', { url, lang: i18n.lang })
       .then((r) => my === seq && (info = r))
       .catch((e) => my === seq && (error = e));
   });
@@ -71,7 +72,7 @@
     loading = f.ref;
     error = null;
     try {
-      done(await post('/import/fetch', { url: info.url, ref: f.ref }));
+      done(await post('/import/fetch', { url: info.url, ref: f.ref, lang: i18n.lang }));
     } catch (e) {
       error = e;
     } finally {
@@ -149,8 +150,10 @@
         {#each info.files as f (f.ref)}
           <Row
             icon="cube"
-            title={f.name}
-            subtitle={[f.note, size(f.size)].filter(Boolean).join(' · ')}
+            title={f.name || t('link.profile')}
+            subtitle={[f.note, f.materials > 1 ? t('link.filaments', { n: f.materials }) : '', size(f.size)]
+              .filter(Boolean)
+              .join(' · ')}
             value={loading === f.ref ? t('link.loading') : ''}
             onclick={() => take(f)}
             disabled={!!loading}
