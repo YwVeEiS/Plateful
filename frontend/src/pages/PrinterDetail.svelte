@@ -19,6 +19,7 @@
   import RepeatPrint from '../components/RepeatPrint.svelte';
   import RateCard from '../components/troubleshoot/RateCard.svelte';
   import MaintenanceCard from '../components/MaintenanceCard.svelte';
+  import FirstLayerSheet from '../components/FirstLayerSheet.svelte';
   import { t, errorText, formatDate } from '../lib/i18n.svelte.js';
   import { get, post, put } from '../lib/api.js';
   import { spoolStore, loadSpools, spoolById, spoolTitle, grams } from '../lib/spools.svelte.js';
@@ -230,6 +231,8 @@
         {#if busy}
           <!-- hit of the failure detection: frame, "false alarm – resume", "cancel" -->
           <DetectAlert {printerId} {status} />
+          <!-- first layer (B7): switch per print, then the frame after layer 1 -->
+          <FirstLayerSheet {printerId} {status} />
         {/if}
         {#if cams.length && online}
           {#key cam}

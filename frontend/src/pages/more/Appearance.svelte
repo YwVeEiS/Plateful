@@ -64,6 +64,16 @@
         onclick={showHidden} />
     {/if}
   </List>
+
+  {#if !session.user?.is_requester}
+  <List header={t('appearance.firstlayer_header')} footer={t('appearance.firstlayer_footer')}>
+    <Row title={t('appearance.firstlayer_on')}>
+      {#snippet trailing()}
+        <Switch checked={!!s.first_layer} label={t('appearance.firstlayer_on')} onchange={(v) => setSetting('first_layer', v)} />
+      {/snippet}
+    </Row>
+  </List>
+  {/if}
 </Page>
 
 <style>

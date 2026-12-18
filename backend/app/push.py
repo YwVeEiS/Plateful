@@ -26,7 +26,7 @@ router = APIRouter(prefix="/api/push", tags=["push"])
 
 KEY_FILE = config.DATA_DIR / "vapid.pem"
 SUBJECT = os.environ.get("PLATEFUL_PUSH_SUBJECT", "mailto:plateful@example.com")
-KINDS = ("finished", "problem", "paused", "queue", "refill", "wish", "maintenance")
+KINDS = ("finished", "problem", "paused", "queue", "refill", "wish", "maintenance", "first_layer")
 _public_key: str | None = None
 manual_pause: dict[int, float] = {}   # printer → time when someone paused in Plateful
 

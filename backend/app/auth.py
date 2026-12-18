@@ -33,6 +33,7 @@ DEFAULT_SETTINGS = {
     "advanced": False,  # advanced switch in the print flow
     "precheck": True,  # notes of the pre-print check after slicing (real errors always show)
     "precheck_hidden": [],  # notes hidden with "Don't show again" (ids from the web app's lib/precheck.js)
+    "first_layer": False,  # look at the first layer of own prints (camera frame after layer 1, firstlayer.py)
 }
 PRECHECK_HIDDEN_MAX = 200
 PRECHECK_ID_MAX = 120
