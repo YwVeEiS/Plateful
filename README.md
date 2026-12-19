@@ -388,6 +388,7 @@ Database migrations run automatically on start. Open apps notice the new version
 - uploaded models, slices and timelapses,
 - daily database backups in `backups/`.
 
+The database holds the printers' access codes in plain text, and so do its backups: keep them private.
 Timelapse copies of the gallery are in `timelapses/archive/`. Old slice results are removed after 48 hours unless a queued job still needs them. Include the folder in your own
 backups.
 
@@ -403,6 +404,9 @@ plateful-webapp   nginx, host network, :8320
 plateful-backend  FastAPI, host network, :8321
       accounts, live channel, printers (Moonraker, Bambu MQTT/FTPS), slicing with Snapmaker Orca (CLI)
 ```
+
+The backend runs as one process (printer connections and the queue live in memory): no `--workers` above 1.
+Inside the backend: [docs/architecture.md](docs/architecture.md).
 
 | Folder | Contents |
 |---|---|
@@ -477,13 +481,14 @@ direction, that there are no import cycles and no app imports inside functions. 
 `app/store.py`.
 
 Adding a printer model or a new printer system, and the printer capabilities the code asks for instead of the
-protocol: [docs/adding-a-printer.md](docs/adding-a-printer.md).
+protocol: [docs/adding-a-printer.md](docs/adding-a-printer.md). Layers, important modules, the async rule, types and
+how to run it (one process, backups contain the printers' access codes): [docs/architecture.md](docs/architecture.md).
 
-Lint and format (the CI checks the same, so run this before a PR). Backend with `ruff` (settings in
-`backend/pyproject.toml`), frontend with `prettier` and `svelte-check`, 120 characters per line on both sides:
+Lint and format (the CI checks the same, so run this before a PR). Backend with `ruff` and `mypy` (settings in
+`backend/pyproject.toml`, mypy strict for `app/printers/`), frontend with `prettier` and `svelte-check`, 120 characters per line on both sides:
 
 ```bash
-cd backend && .venv/bin/ruff check . && .venv/bin/ruff format .
+cd backend && .venv/bin/ruff check . && .venv/bin/ruff format . && .venv/bin/mypy
 ```
 
 ```bash

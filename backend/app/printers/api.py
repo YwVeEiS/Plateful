@@ -220,6 +220,7 @@ async def add_printer(body: PrinterIn, user: dict = Depends(admin_user), conn: s
             ),
         )
         pid = cur.lastrowid
+    assert pid is not None  # set by the INSERT
     await manager.reload(pid)
     return manager.public(pid)
 
@@ -332,7 +333,7 @@ def printer_nozzle(printer_id: int, user: dict = Depends(current_user), conn: sq
     except (KeyError, ProfileError):
         flat = {}
     profile_type = str(first_value(flat.get("nozzle_type")) or "") or None
-    suggest = nozzle.variant(lib, prow["model"], (reported or {}).get("diameter"))
+    suggest = nozzle.variant(lib, prow["model"], reported["diameter"] if reported else None)
     return {
         "profile": {
             "diameter": str(first_value(flat.get("nozzle_diameter")) or "") or None,

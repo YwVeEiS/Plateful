@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   backend:
-    name: Backend (ruff, pytest)
+    name: Backend (ruff, mypy, pytest)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -35,6 +35,7 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: ruff check .
       - run: ruff format --check .
+      - run: mypy
       - run: pytest -q
 
   frontend:

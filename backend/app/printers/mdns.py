@@ -17,6 +17,7 @@ import struct
 import time
 
 from . import moonraker, prusalink
+from .types import JSON
 
 MDNS_ADDR = ("224.0.0.251", 5353)
 SERVICES = ("_moonraker._tcp.local", "_octoprint._tcp.local", "_http._tcp.local")
@@ -32,7 +33,7 @@ def _encode_name(name: str) -> bytes:
     return out + b"\x00"
 
 
-def build_query(services=SERVICES, qid: int = 0) -> bytes:
+def build_query(services: tuple[str, ...] = SERVICES, qid: int = 0) -> bytes:
     """mDNS query with one PTR question per service (class IN)."""
     head = struct.pack("!HHHHHH", qid, 0, len(services), 0, 0, 0)
     return head + b"".join(_encode_name(s) + struct.pack("!HH", T_PTR, 1) for s in services)
@@ -67,13 +68,13 @@ def _read_name(data: bytes, pos: int) -> tuple[str, int]:
     return ".".join(labels), (end if end is not None else pos)
 
 
-def parse_response(data: bytes) -> dict:
+def parse_response(data: bytes) -> JSON:
     """Records of one mDNS answer: {"ptr": {service: [instance]}, "srv": {instance: (target, port)},
     "a": {host: ip}}. Names lower case without a trailing dot. Raises ValueError for broken packets."""
     if len(data) < 12:
         raise ValueError("short packet")
     _, flags, qd, an, ns, ar = struct.unpack("!HHHHHH", data[:12])
-    out: dict = {"ptr": {}, "srv": {}, "a": {}}
+    out: JSON = {"ptr": {}, "srv": {}, "a": {}}
     if not flags & 0x8000:  # a query, not an answer
         return out
     pos = 12
@@ -105,8 +106,8 @@ def parse_response(data: bytes) -> dict:
     return out
 
 
-def merge_records(parts: list[dict]) -> dict:
-    out: dict = {"ptr": {}, "srv": {}, "a": {}}
+def merge_records(parts: list[JSON]) -> JSON:
+    out: JSON = {"ptr": {}, "srv": {}, "a": {}}
     for p in parts:
         for svc, inst in p["ptr"].items():
             lst = out["ptr"].setdefault(svc, [])
@@ -116,7 +117,7 @@ def merge_records(parts: list[dict]) -> dict:
     return out
 
 
-def services_found(rec: dict) -> list[dict]:
+def services_found(rec: JSON) -> list[JSON]:
     """Instances with address: [{service, instance, name, host, port}] (host = IPv4, instances without one are
     left out). name = the instance's own label (e.g. "Snapmaker U1")."""
     out = []
@@ -134,7 +135,7 @@ def services_found(rec: dict) -> list[dict]:
     return out
 
 
-def query(seconds: float = 2.5) -> list[dict]:
+def query(seconds: float = 2.5) -> list[JSON]:
     """Send the query (twice, mDNS packets get lost) and collect the answers. Blocking."""
     parts = []
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
@@ -165,7 +166,7 @@ def query(seconds: float = 2.5) -> list[dict]:
     return services_found(merge_records(parts))
 
 
-async def _check(svc: dict) -> dict | None:
+async def _check(svc: JSON) -> JSON | None:
     try:
         if svc["service"] == "_moonraker":
             return await moonraker.probe(svc["host"], svc["port"] or 7125)
@@ -175,11 +176,11 @@ async def _check(svc: dict) -> dict | None:
         return None
 
 
-async def discover(seconds: float = 2.5) -> list[dict]:
+async def discover(seconds: float = 2.5) -> list[JSON]:
     """Printers found via mDNS, in the same form as the scan hits."""
     found = await asyncio.to_thread(query, seconds)
     # one check per address and kind (a printer often announces several services)
-    unique: dict[tuple, dict] = {}
+    unique: dict[tuple[str, int, str], JSON] = {}
     for svc in found:
         kind = "moonraker" if svc["service"] == "_moonraker" else "http"
         unique.setdefault((svc["host"], svc["port"], kind), svc)

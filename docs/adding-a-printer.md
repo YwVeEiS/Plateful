@@ -3,7 +3,7 @@
 How Plateful learns a new printer: a new **model** of a known system (e.g. another Klipper printer) is a catalog
 entry or just an Orca profile; a new **printer system** (a new way to talk to printers) needs an adapter. Everything
 else asks for **capabilities** instead of checking `protocol == …` or a model id. This guide is a start and grows
-with the next printer system.
+with the next printer system. The layers, rules and modules of the backend: [architecture.md](architecture.md).
 
 ## Capabilities
 
@@ -24,8 +24,9 @@ The meaning and default of every connection key is in `CAPABILITIES` in `base.py
 Code outside `printers/` (slicing, spools, timelapses, calibration, maintenance, and the frontend) asks
 `manager.capabilities(printer_id)`, `adapter.capabilities()` or `catalog.capabilities(model_id)`. Checks of the
 protocol stay in `printers/`, in `engine/machines.py` / `engine/catalog.py` (which system a model uses) and in the
-printer picker when adding one. A new capability: add it to `CAPABILITIES` with a comment, set it in the adapters
-that have it, use it where the protocol was checked before, and add it to `backend/tests/test_capabilities.py`.
+printer picker when adding one. A new capability: add it to `CAPABILITIES` with a comment and to `Capabilities` in
+`printers/types.py` (and `frontend/src/lib/types.js`), set it in the adapters that have it, use it where the
+protocol was checked before, and add it to `backend/tests/test_capabilities.py`.
 
 ## A new model of a known system
 
@@ -39,10 +40,13 @@ that have it, use it where the protocol was checked before, and add it to `backe
 ## A new printer system
 
 1. **Adapter** in `backend/app/printers/<name>.py`: a subclass of `Adapter` (`base.py`) with `protocol = "<name>"`.
-   It keeps the connection and delivers the uniform state (see the docstring of `base.py`): `start`, `stop`,
+   It keeps the connection and delivers the uniform state (`PrinterState` with its `Tool`s, `Temps` …, in
+   `printers/types.py`; build it from `empty_state()`): `start`, `stop`,
    `send_job`, `command`, and what the printer can do of `control`, `skip_objects`, `timelapses`, `console`,
    `camera`, `set_filament`, `check_mapping`, `check_ready`. Methods it doesn't support keep the default
-   (`not_supported`).
+   (`not_supported`). Annotate with the types of `printers/types.py` (`JSON` for raw printer data): mypy checks
+   `app/printers/` strictly (`cd backend && .venv/bin/mypy`), and a key the types don't know yet is added there
+   and in `frontend/src/lib/types.js`.
 2. **Capabilities**: `CAPS` with the values that differ from `CAPABILITIES`; override `static_capabilities()` for
    values that depend on the model and `capabilities()` for values the connected printer reports.
 3. **Register** the adapter in `ADAPTERS` (`printers/manager.py`).
@@ -55,5 +59,5 @@ that have it, use it where the protocol was checked before, and add it to `backe
 7. **Frontend**: the fields for adding (`AddPrinter.svelte`, `lib/onboarding.js`) and the texts in both locales.
    The rest comes from the capabilities: the printer pages ask them through `frontend/src/lib/printer.js`.
 8. **Tests**: a fake printer (see `tests/test_moonraker_ws.py`, `tests/test_anycubic.py`) for state and start,
-   and the capabilities in `tests/test_capabilities.py`. Never start a real printer from a test.
+   the capabilities in `tests/test_capabilities.py`, and the adapter's state in `tests/test_printer_types.py`. Never start a real printer from a test.
 9. A short test guide for owners of the printer in `docs/` (see `qidi-testing.md`, `anycubic-testing.md`).

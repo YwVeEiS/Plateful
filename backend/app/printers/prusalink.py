@@ -12,12 +12,15 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import AsyncIterator
+from pathlib import Path
 from urllib.parse import quote
 
 import httpx
 
 from ..background import LogThrottle, stop_task
-from .base import Adapter, PrinterError, empty_state
+from .base import Adapter, OnChange, PrinterError, empty_state
+from .types import JSON, JobOptions, PrinterState, Status
 
 log = logging.getLogger("plateful.prusalink")
 _errors = LogThrottle(log)
@@ -26,7 +29,7 @@ _UNREACHABLE = (httpx.HTTPError, OSError, TimeoutError, ValueError, PrinterError
 
 USER = "maker"
 UPLOAD_DIR = "plateful"
-STATUS = {
+STATUS: dict[str, Status] = {
     "IDLE": "idle",
     "READY": "idle",
     "BUSY": "preparing",
@@ -49,9 +52,9 @@ def _client(host: str, port: int | None, code: str | None, timeout: float = 8) -
     return httpx.AsyncClient(base_url=base, timeout=httpx.Timeout(timeout, connect=4), headers=headers, auth=auth)
 
 
-def _f(v) -> float | None:
+def _f(v: object) -> float | None:
     try:
-        return float(v)
+        return float(v)  # type: ignore[arg-type]  # anything the printer sends; not a number → None
     except (TypeError, ValueError):
         return None
 
@@ -59,13 +62,13 @@ def _f(v) -> float | None:
 class PrusaLinkAdapter(Adapter):
     protocol = "prusalink"
 
-    def __init__(self, printer, on_change):
+    def __init__(self, printer: JSON, on_change: OnChange) -> None:
         super().__init__(printer, on_change)
         self.client: httpx.AsyncClient | None = None
-        self.task: asyncio.Task | None = None
+        self.task: asyncio.Task[None] | None = None
         self._wake = asyncio.Event()
         self._fails = 0
-        self._info: dict | None = None
+        self._info: JSON | None = None
         self._storage: str | None = None  # URL segment of the storage to upload to (e.g. "usb", "local")
         self._job_id: int | None = None
 
@@ -79,14 +82,19 @@ class PrusaLinkAdapter(Adapter):
         if c is not None:
             await c.aclose()
 
+    def _api(self) -> httpx.AsyncClient:
+        if self.client is None:
+            raise PrinterError("printer_offline")
+        return self.client
+
     async def _discover(self) -> None:
         """Once per connection: nozzle and the storage to upload to."""
-        r = await self.client.get("/api/v1/info")
+        r = await self._api().get("/api/v1/info")
         _ok(r)
         self._info = r.json()
         self._storage = None
         try:
-            s = await self.client.get("/api/v1/storage")
+            s = await self._api().get("/api/v1/storage")
             if s.status_code == 200:
                 usable = [
                     x
@@ -105,12 +113,12 @@ class PrusaLinkAdapter(Adapter):
             try:
                 if self._info is None:
                     await self._discover()
-                r = await self.client.get("/api/v1/status")
+                r = await self._api().get("/api/v1/status")
                 _ok(r)
                 status = r.json()
                 job = None
                 if (status.get("job") or {}).get("id") is not None:
-                    j = await self.client.get("/api/v1/job")
+                    j = await self._api().get("/api/v1/job")
                     job = j.json() if j.status_code == 200 else None
                 await self._changed(self._normalize(status, job))
                 self._fails = 0
@@ -131,7 +139,7 @@ class PrusaLinkAdapter(Adapter):
                 pass
             self._wake.clear()
 
-    def _normalize(self, s: dict, job: dict | None) -> dict:
+    def _normalize(self, s: JSON, job: JSON | None) -> PrinterState:
         st = empty_state()
         p = s.get("printer") or {}
         raw = str(p.get("state") or "").upper()
@@ -168,7 +176,7 @@ class PrusaLinkAdapter(Adapter):
             st["job_name"] = f.get("display_name") or f.get("name")
         return st
 
-    async def send_job(self, path, remote_name: str, mapping: list[int], start: bool, options: dict) -> str:
+    async def send_job(self, path: Path, remote_name: str, mapping: list[int], start: bool, options: JobOptions) -> str:
         if not self.client:
             raise PrinterError("printer_offline")
         if not self._storage:
@@ -178,7 +186,7 @@ class PrusaLinkAdapter(Adapter):
         url = f"/api/v1/files/{quote(self._storage)}/{UPLOAD_DIR}/{quote(remote_name)}"
         size = path.stat().st_size
 
-        async def body():
+        async def body() -> AsyncIterator[bytes]:
             with open(path, "rb") as fh:
                 while chunk := fh.read(256 * 1024):
                     yield chunk
@@ -227,7 +235,7 @@ def _ok(r: httpx.Response) -> None:
     r.raise_for_status()
 
 
-async def probe(host: str, code: str | None, port: int | None = None, timeout: float = 4) -> dict | None:
+async def probe(host: str, code: str | None, port: int | None = None, timeout: float = 4) -> JSON | None:
     """Is there a PrusaLink at host? With code: check sign-in too (raises PrinterError access_denied).
     Returns name and printer type (MK4, COREONE, …) when signed in."""
     async with _client(host, port, code, timeout) as c:

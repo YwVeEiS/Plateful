@@ -17,3 +17,83 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 # The trailing space belongs to the slicer log the test feeds in
 "tests/test_clamp.py" = ["W291"]
+
+# Type checks (code audit E3), step by step: strict for app/printers/ (the adapter boundary, types in
+# app/printers/types.py), the rest checked leniently. Modules listed under "not clean yet" still have errors and are
+# skipped; take a module off the list once it passes (`mypy` from backend/), and add packages to the strict list.
+[tool.mypy]
+python_version = "3.12"
+files = ["app"]
+exclude = ["app/migrations/"]
+warn_unused_configs = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+
+[[tool.mypy.overrides]]
+module = ["app.printers.*"]
+# what --strict switches on, per module (strict = true in an override applies to everything)
+disallow_any_generics = true
+disallow_subclassing_any = true
+disallow_untyped_calls = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+check_untyped_defs = true
+disallow_untyped_decorators = true
+warn_return_any = true
+no_implicit_reexport = true
+strict_equality = true
+extra_checks = true
+
+[[tool.mypy.overrides]]
+# the router of printers/ belongs to the top layer (FastAPI handlers): lenient like the other routers for now
+module = ["app.printers.api"]
+disallow_any_generics = false
+disallow_untyped_calls = false
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+warn_return_any = false
+
+[[tool.mypy.overrides]]
+# not clean yet
+module = [
+    "app.android_dns",
+    "app.auth",
+    "app.calibration",
+    "app.cameras",
+    "app.detect",
+    "app.dispatch",
+    "app.engine.calib",
+    "app.engine.catalog",
+    "app.engine.device",
+    "app.engine.files3d",
+    "app.engine.layers",
+    "app.engine.machines",
+    "app.engine.nozzle",
+    "app.engine.objects",
+    "app.engine.profiles",
+    "app.engine.scene",
+    "app.engine.sinking",
+    "app.engine.slicer",
+    "app.firstlayer",
+    "app.importer",
+    "app.learn",
+    "app.main",
+    "app.orders",
+    "app.printing.files",
+    "app.printing.jobs",
+    "app.printing.objects",
+    "app.printing.repeat",
+    "app.printing.slices",
+    "app.push",
+    "app.samples",
+    "app.settings_schema",
+    "app.spools",
+    "app.stats",
+    "app.store",
+    "app.timelapse",
+    "app.tokens",
+    "app.troubleshoot",
+    "app.tuning",
+    "app.wishes",
+]
+ignore_errors = true

@@ -14,6 +14,7 @@ from __future__ import annotations
 from ..engine.library import library
 from ..engine.materials import MATERIALS, TEMPS, base_material, temps  # noqa: F401  (slots.MATERIALS …)
 from ..engine.profiles import ProfileError
+from .types import JSON, Tool
 
 # Bambu's ids for the generic filaments (tray_info_idx), when the profile has none
 BAMBU_GENERIC = {
@@ -28,7 +29,7 @@ BAMBU_GENERIC = {
 }
 
 
-def fingerprint(t: dict) -> str:
+def fingerprint(t: Tool) -> str:
     """What the printer reports for a slot, enough to tell a spool change."""
     if t.get("empty"):
         return "empty"
@@ -38,7 +39,7 @@ def fingerprint(t: dict) -> str:
     return f"{(t.get('type') or '').upper()}|{(t.get('color') or '').upper()[:7]}"
 
 
-def _adopted(entry: dict, t: dict) -> bool:
+def _adopted(entry: JSON, t: Tool) -> bool:
     """Does the printer now report the entry itself (it was written to the printer)?"""
     return (
         not t.get("empty")
@@ -47,7 +48,7 @@ def _adopted(entry: dict, t: dict) -> bool:
     )
 
 
-def _current(profile: dict | None) -> dict | None:
+def _current(profile: JSON | None) -> JSON | None:
     """An Orca profile saved under a name Orca has since changed (`renamed_from`) is shown with its new name."""
     if not profile or profile.get("id") or not profile.get("name"):
         return profile
@@ -58,8 +59,8 @@ def _current(profile: dict | None) -> dict | None:
     return profile if name == profile["name"] else {**profile, "name": name}
 
 
-def apply(t: dict, entry: dict) -> dict:
-    out = {
+def apply(t: Tool, entry: JSON) -> Tool:
+    out: Tool = {
         **t,
         "type": entry["type"],
         "color": entry["color"],
@@ -73,14 +74,14 @@ def apply(t: dict, entry: dict) -> dict:
     return out
 
 
-def reconcile(tools: list[dict], slots: dict) -> tuple[list[dict], dict, bool]:
+def reconcile(tools: list[Tool], slots: JSON) -> tuple[list[Tool], JSON, bool]:
     """Tools as reported → (tools with the entries applied, entries still valid, whether entries changed).
     Entries for slots the printer doesn't report (offline, no AMS data yet) stay as they are."""
     if not slots or not tools:
         return tools, slots or {}, False
     kept = dict(slots)
     changed = False
-    out = []
+    out: list[Tool] = []
     for t in tools:
         key = str(t.get("index"))
         e = kept.get(key)
@@ -101,7 +102,7 @@ def reconcile(tools: list[dict], slots: dict) -> tuple[list[dict], dict, bool]:
     return out, kept, changed
 
 
-def bambu_payload(index: int, entry: dict, info: dict, seq: str) -> dict:
+def bambu_payload(index: int, entry: JSON, info: JSON, seq: str) -> JSON:
     """MQTT command that sets the filament of an AMS slot (index ams*4 + tray) or the external spool (254)."""
     lo, hi, _bed = temps(entry["type"], info.get("temp_min"), info.get("temp_max"))
     if index == 254:
@@ -125,7 +126,7 @@ def bambu_payload(index: int, entry: dict, info: dict, seq: str) -> dict:
     }
 
 
-def u1_body(index: int, entry: dict, info: dict) -> dict:
+def u1_body(index: int, entry: JSON, info: JSON) -> JSON:
     """Body for `POST /printer/filament_detect/set` (U1 with the extended firmware), the same as setting it on
     the printer's screen."""
     lo, hi, bed = temps(entry["type"], info.get("temp_min"), info.get("temp_max"))

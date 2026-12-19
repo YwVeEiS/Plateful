@@ -19,6 +19,7 @@ from ..engine import files3d
 from ..live import hub
 from ..printers.base import BUSY, PrinterError
 from ..printers.manager import load_row, manager
+from ..printers.types import PrinterState
 from ..store import own_slice as _get_slice
 from .common import _now, log
 
@@ -320,7 +321,7 @@ async def cancel_job(job_id: int, user: dict = Depends(current_user), conn: sqli
     return {"ok": True}
 
 
-def _matches(job: dict, state: dict) -> bool:
+def _matches(job: dict, state: PrinterState) -> bool:
     remote = job.get("remote_file") or ""
     stem = Path(remote).name.removesuffix(".gcode.3mf").removesuffix(".gcode")
     hay = f"{state.get('job_file') or ''} {state.get('job_name') or ''}"

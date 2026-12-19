@@ -23,7 +23,8 @@ import shutil
 import ssl
 import struct
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
+from typing import Any
 
 import httpx
 
@@ -88,7 +89,7 @@ _errors = LogThrottle(log)
 
 
 class Feed:
-    def __init__(self, key: str, source: dict) -> None:
+    def __init__(self, key: str, source: Mapping[str, Any]) -> None:
         self.key = key
         self.source = source
         self.frame: bytes | None = None
@@ -360,7 +361,7 @@ class Relay:
         self.feeds: dict[str, Feed] = {}
         self._reaper: asyncio.Task | None = None
 
-    def feed(self, key: str, source: dict) -> Feed:
+    def feed(self, key: str, source: Mapping[str, Any]) -> Feed:
         f = self.feeds.get(key)
         if f is None or f.source != source:
             if f is not None:

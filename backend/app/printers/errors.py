@@ -14,8 +14,12 @@ from __future__ import annotations
 import json
 import os
 import re
+from collections.abc import Mapping
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
+
+from .types import JSON
 
 LANGS = ("de", "en")
 _ASSETS = Path(__file__).resolve().parent.parent / "assets" / "hms"
@@ -55,12 +59,13 @@ def hms_dirs() -> list[Path]:
 
 
 @lru_cache(maxsize=4)
-def _texts(lang: str) -> dict | None:
+def _texts(lang: str) -> JSON | None:
     for d in hms_dirs():
         f = d / f"hms_{lang}.json"
         if f.is_file():
             try:
-                return json.loads(f.read_text(encoding="utf-8"))
+                data: JSON = json.loads(f.read_text(encoding="utf-8"))
+                return data
             except (OSError, ValueError):
                 return None
     return None
@@ -79,7 +84,7 @@ def _lookup(part: str, code: str, lang: str, prefix: str | None) -> str | None:
             data.get("base") or {}
         ).get(part, {}).get(code)
         if text:
-            return text
+            return str(text)
     return None
 
 
@@ -108,7 +113,7 @@ def _dashed(code: str) -> str:
     return "_".join(code[i : i + 4] for i in range(0, len(code), 4))
 
 
-def explain_bambu(state: dict, serial: str | None, lang: str) -> list[dict]:
+def explain_bambu(state: Mapping[str, Any], serial: str | None, lang: str) -> list[JSON]:
     prefix = (serial or "")[:3].upper() or None
     items = []
     m = _ERR_RE.match(str(state.get("error") or ""))
@@ -142,7 +147,7 @@ def explain_bambu(state: dict, serial: str | None, lang: str) -> list[dict]:
     return items
 
 
-def explain_text(text: str) -> dict | None:
+def explain_text(text: str) -> JSON | None:
     """A Klipper message → {"kind": "klipper", "key", "params", "raw"}, None if unknown."""
     for key, rx in KLIPPER:
         m = rx.search(text)
@@ -152,7 +157,7 @@ def explain_text(text: str) -> dict | None:
     return None
 
 
-def explain(state: dict, protocol: str, serial: str | None = None, lang: str = "de") -> dict:
+def explain(state: Mapping[str, Any], protocol: str, serial: str | None = None, lang: str = "de") -> JSON:
     """What the printer reports, explained: {"items": [...]}; an empty list if there's nothing to explain."""
     lang = lang if lang in LANGS else "de"
     state = state or {}
