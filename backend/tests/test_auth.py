@@ -68,27 +68,22 @@ def test_invite_register_roles(client, admin):
 
 
 def test_settings(client, admin):
-    r = client.put(
-        "/api/me/settings", json={"settings": {"theme": "dark", "accent": "pink", "language": "xx", "foo": 1}}
-    )
+    r = client.put("/api/me/settings", json={"settings": {"theme": "dark", "accent": "pink"}})
     s = r.json()["settings"]
     assert s["theme"] == "dark" and s["accent"] == "pink" and s["language"] == "auto"
-    assert "foo" not in s
+    # a value outside the choices or an unknown key is refused, nothing is saved
+    for bad in ({"language": "xx"}, {"foo": 1}, {"accent": "lila"}):
+        assert client.put("/api/me/settings", json={"settings": {"theme": "light", **bad}}).status_code == 422
+    assert client.get("/api/me").json()["user"]["settings"]["theme"] == "dark"
 
 
 def test_settings_precheck(client, admin):
     s = client.get("/api/me").json()["user"]["settings"]
     assert s["precheck"] is True and s["precheck_hidden"] == []
     assert s["expert"] is False
-    long_id = "x" * 500
     r = client.put(
         "/api/me/settings",
-        json={
-            "settings": {
-                "precheck": False,
-                "precheck_hidden": ["bed:petg:smooth", 3, "", long_id, "bed:petg:smooth", "supports"],
-            }
-        },
+        json={"settings": {"precheck": False, "precheck_hidden": ["bed:petg:smooth", "bed:petg:smooth", "supports"]}},
     )
     s = r.json()["settings"]
     assert s["precheck"] is False and s["precheck_hidden"] == ["bed:petg:smooth", "supports"]
@@ -96,10 +91,16 @@ def test_settings_precheck(client, admin):
     client.put("/api/me/settings", json={"settings": {"theme": "dark"}})
     s = client.get("/api/me").json()["user"]["settings"]
     assert s["precheck"] is False and s["precheck_hidden"] == ["bed:petg:smooth", "supports"] and s["theme"] == "dark"
-    # wrong type is ignored, the list is capped
-    r = client.put(
-        "/api/me/settings", json={"settings": {"precheck": "no", "precheck_hidden": [f"n{i}" for i in range(300)]}}
-    )
+    # wrong type or entry is refused
+    for bad in (
+        {"precheck": "no"},
+        {"precheck_hidden": ["ok", 3]},
+        {"precheck_hidden": [""]},
+        {"precheck_hidden": ["x" * 500]},
+    ):
+        assert client.put("/api/me/settings", json={"settings": bad}).status_code == 422
+    # the list is capped, the newest stay
+    r = client.put("/api/me/settings", json={"settings": {"precheck_hidden": [f"n{i}" for i in range(300)]}})
     s = r.json()["settings"]
     assert s["precheck"] is False and len(s["precheck_hidden"]) == 200 and s["precheck_hidden"][-1] == "n299"
 
@@ -130,6 +131,6 @@ def test_websocket_requires_login(client, admin):
 def test_settings_expert(client, admin):
     r = client.put("/api/me/settings", json={"settings": {"expert": True}})
     assert r.json()["settings"]["expert"] is True
-    client.put("/api/me/settings", json={"settings": {"expert": "yes", "theme": "dark"}})
-    s = client.get("/api/me").json()["user"]["settings"]
-    assert s["expert"] is True and s["theme"] == "dark"
+    assert client.put("/api/me/settings", json={"settings": {"expert": "yes"}}).status_code == 422
+    assert client.put("/api/me/settings", json={"settings": {"expert": 0}}).status_code == 422
+    assert client.get("/api/me").json()["user"]["settings"]["expert"] is True

@@ -3,24 +3,31 @@
 // Sticky notes (nozzle too soft, spool may run out) are real problems and always show.
 // Pure functions; components/PreCheck.svelte and pages/more/Hints.svelte apply them via setSetting.
 
-export const HIDDEN_MAX = 200; // as the server keeps them (backend/app/auth.py)
+import { PRECHECK_HIDDEN_MAX, PRECHECK_ID_MAX, settingOf } from './settings.js';
+
+export const HIDDEN_MAX = PRECHECK_HIDDEN_MAX; // as the server keeps them (lib/settings.js)
 export const LEGACY_KEY = 'plateful-precheck-hidden'; // before: hidden per browser
 
 /** Experienced mode (account setting `expert`, off by default): hides the help for beginners — explanations
  *  (ⓘ), purpose chips, learning card, material guide row, learning projects and the tips of the pre-print check.
  *  Real errors and warnings (sticky notes, slicer warnings, printer errors) always show. */
 export function isExpert(settings) {
-  return settings?.expert === true;
+  return settingOf(settings, 'expert') === true;
 }
 
 /** The account's choice: {on, hidden, expert}. Missing settings = on, nothing hidden, not experienced. */
 export function hintPrefs(settings) {
-  const s = settings ?? {};
+  const hidden = settingOf(settings, 'precheck_hidden');
   return {
-    on: s.precheck !== false,
-    expert: isExpert(s),
-    hidden: Array.isArray(s.precheck_hidden) ? s.precheck_hidden.filter((x) => typeof x === 'string') : [],
+    on: settingOf(settings, 'precheck') !== false,
+    expert: isExpert(settings),
+    hidden: Array.isArray(hidden) ? hidden.filter(validId) : [],
   };
+}
+
+/** An id the server keeps (lib/settings.js): a non-empty string up to PRECHECK_ID_MAX. */
+function validId(x) {
+  return typeof x === 'string' && x.length > 0 && x.length <= PRECHECK_ID_MAX;
 }
 
 /** Can this note show at all with these prefs (before "Don't show again")? In experienced mode only warnings. */
@@ -58,6 +65,6 @@ export function mergeLegacy(hidden, legacyJson) {
     return null;
   }
   if (!Array.isArray(old)) return null;
-  const add = old.filter((x) => typeof x === 'string' && x && !hidden.includes(x));
+  const add = old.filter((x) => validId(x) && !hidden.includes(x));
   return add.length ? [...hidden, ...add].slice(-HIDDEN_MAX) : null;
 }

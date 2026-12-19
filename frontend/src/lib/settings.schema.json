@@ -1,0 +1,21 @@
+{
+  "defaults": {
+    "language": "auto",
+    "theme": "auto",
+    "accent": "",
+    "advanced": false,
+    "precheck": true,
+    "precheck_hidden": [],
+    "expert": false,
+    "first_layer": false
+  },
+  "choices": {
+    "language": ["auto", "de", "en"],
+    "theme": ["auto", "light", "dark"],
+    "accent": ["", "blue", "indigo", "purple", "pink", "red", "orange", "yellow", "green", "teal", "graphite"]
+  },
+  "limits": {
+    "precheck_hidden_max": 200,
+    "precheck_id_max": 120
+  }
+}
