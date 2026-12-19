@@ -115,6 +115,14 @@ class BambuAdapter(Adapter):
         "plateful_books_usage": True,  # the printer doesn't know Spoolman
         "rfid_vendor": "Bambu Lab",
         "skip_objects": "ids",
+        "temp_control": True,
+        "fan_control": "always",
+        "speed_levels": 4,
+        "jog": True,
+        "gcode_console": "send",  # the printer doesn't answer G-code over MQTT
+        "filament_load": True,  # switches to the slot
+        "filament_unload": "current",
+        "timelapses": True,
     }
 
     def check_ready(self, mapping: list[int]) -> None:

@@ -27,7 +27,23 @@
   import { session } from '../lib/session.svelte.js';
   import { store, startPrinters, printerById, onColor } from '../lib/printers.svelte.js';
   import { every } from '../lib/every.js';
-  import { hasQidiBox } from '../lib/qidi.js';
+  import {
+    statusOf,
+    controls,
+    usableTools,
+    toolLabel,
+    swatchLabel,
+    toolMaterial,
+    toolDetails,
+    assignChoices as choicesFor,
+    heaterRows,
+    tempPresets,
+    fanLabel,
+    cameraOptions,
+    pickCamera,
+    printerHistory,
+    rateJob as recentJob,
+  } from '../lib/printer.js';
 
   let { printerId } = $props();
 
@@ -35,30 +51,16 @@
 
   const printer = $derived(printerById(printerId));
   const s = $derived(printer?.state ?? {});
-  const status = $derived(s.status ?? 'offline');
-  const busy = $derived(['printing', 'paused', 'preparing'].includes(status));
-  const online = $derived(status !== 'offline');
-  const isBambu = $derived(printer?.protocol === 'bambu');
-  // PrusaLink only offers status and print control: no jogging, temperatures, console or macros
-  const canControl = $derived(printer?.protocol !== 'prusalink');
-  // Anycubic LAN Mode (experimental): temperatures, light, speed and fans, no jogging, console, macros or loading
-  const isAnycubic = $derived(printer?.protocol === 'anycubic');
-  // QIDI Box (experimental): lanes from save_variables, mapping stored in the printer at the start
-  const isQidiBox = $derived(hasQidiBox(s));
-  const canJog = $derived(canControl && !isAnycubic);
+  const status = $derived(statusOf(s).status);
+  const busy = $derived(statusOf(s).busy);
+  const online = $derived(statusOf(s).online);
+  // what this printer offers (capabilities from the backend, lib/printer.js): e.g. PrusaLink only status and
+  // print control, Anycubic LAN Mode temperatures, light, speed and fans
+  const can = $derived(controls(printer));
   const cams = $derived(printer?.cameras ?? []);
-  const history = $derived(
-    store.jobs
-      .filter((j) => j.printer_id === printerId && ['done', 'failed', 'cancelled'].includes(j.status))
-      .slice(0, 10),
-  );
-
+  const history = $derived(printerHistory(store.jobs, printerId));
   // last print, if it ran and ended in the last 7 days: "How did it turn out?" / "Something went wrong?"
-  const rateJob = $derived.by(() => {
-    const j = history[0];
-    const end = Date.parse((j?.finished_at || '').replace(' ', 'T') + (j?.finished_at?.includes('T') ? '' : 'Z'));
-    return j?.started_at && Date.now() - end < 7 * 864e5 ? j : null;
-  });
+  const rateJob = $derived(recentJob(history));
 
   let cam = $state(null);
   let showLapses = $state(false);
@@ -67,15 +69,7 @@
 
   loadSpools();
 
-  const assignChoices = $derived.by(() => {
-    if (!assignFor) return { match: [], other: [] };
-    const free = spoolStore.spools.filter((x) => !x.archived && (x.remaining_weight ?? 1) > 0);
-    const m = (assignFor.type || '').toUpperCase();
-    return {
-      match: free.filter((x) => x.material.toUpperCase() === m),
-      other: free.filter((x) => x.material.toUpperCase() !== m),
-    };
-  });
+  const assignChoices = $derived(choicesFor(spoolStore.spools, assignFor));
 
   async function assign(spoolId) {
     assigning = true;
@@ -94,7 +88,7 @@
     return sp?.remaining_weight != null ? t('spools.left', { g: grams(sp.remaining_weight) }) : '';
   }
   $effect(() => {
-    if (cams.length && !cams.find((c) => c.id === cam)) cam = cams[0].id;
+    cam = pickCamera(cams, cam);
   });
 
   let editing = $state(null);
@@ -149,31 +143,12 @@
     if (!Number.isFinite(target)) return;
     if (await control('temp', { heater: tempSheet.heater, index: tempSheet.index, target }, 'temp')) tempSheet = null;
   }
-  const presets = $derived(
-    tempSheet?.heater === 'bed'
-      ? [
-          { label: t('detail.off'), v: 0 },
-          { label: 'PLA', v: 60 },
-          { label: 'PETG', v: 75 },
-          { label: 'ABS/ASA', v: 100 },
-        ]
-      : [
-          { label: t('detail.off'), v: 0 },
-          { label: 'PLA', v: 215 },
-          { label: 'PETG', v: 245 },
-          { label: 'ABS/ASA', v: 260 },
-        ],
-  );
+  const presets = $derived(tempPresets(t, tempSheet?.heater));
 
   // fans: send only on release
   const fanNames = $derived(Object.keys(s.fans ?? {}));
-  function fanLabel(n) {
-    const k = `detail.fan_${n}`;
-    const v = t(k);
-    return v === k ? n.replace(/_/g, ' ') : v;
-  }
 
-  // console and macros (only Klipper returns output)
+  // console and macros (only some printers answer, can.consoleLog)
   async function loadConsole() {
     try {
       lines = (await get(`/printers/${printerId}/console`)).lines.slice(-120);
@@ -191,8 +166,8 @@
   }
   $effect(() => {
     if (!expert || !printer) return;
-    if (macros === null) loadMacros();
-    if (isBambu) return;
+    if (macros === null && can.macros) loadMacros();
+    if (!can.consoleLog) return;
     return every(loadConsole, 3000);
   });
 
@@ -202,7 +177,7 @@
     if (!script) return;
     if (await control('gcode', { script }, 'gcode')) {
       gcode = '';
-      if (!isBambu) setTimeout(loadConsole, 400);
+      if (can.consoleLog) setTimeout(loadConsole, 400);
       else toast(t('detail.sent'));
     }
   }
@@ -216,7 +191,7 @@
   }
 
   function filament(action, tool) {
-    const label = tool?.label === 'ext' ? t('printers.external') : tool?.label;
+    const label = toolLabel(t, tool);
     confirm = {
       title: action === 'load' ? t('detail.load') : t('detail.unload'),
       text: t(action === 'load' ? 'detail.load_confirm' : 'detail.unload_confirm', { tool: label ?? '' }),
@@ -230,10 +205,8 @@
     await c.run();
   }
 
-  const speedOpts = $derived(
-    (isAnycubic ? [1, 2, 3] : [1, 2, 3, 4]).map((v) => ({ value: v, label: t(`detail.speed_${v}`) })),
-  );
-  const toolsForFilament = $derived((s.tools ?? []).filter((x) => x.index !== 254 || !x.empty));
+  const speedOpts = $derived(can.speeds.map((v) => ({ value: v, label: t(`detail.speed_${v}`) })));
+  const toolsForFilament = $derived(usableTools(s.tools));
 </script>
 
 <Page title={printer?.name ?? t('printers.title')} backTo="/" backLabel={t('printers.title')} wide>
@@ -264,13 +237,7 @@
           {/key}
           {#if cams.length > 1}
             <div class="cam-switch">
-              <Segmented
-                options={cams.map((c, i) => ({
-                  value: c.id,
-                  label: c.name || (c.id === 'main' ? t('detail.cam_main') : t('detail.cam_n', { n: i + 1 })),
-                }))}
-                bind:value={cam}
-              />
+              <Segmented options={cameraOptions(t, cams)} bind:value={cam} />
             </div>
           {/if}
         {/if}
@@ -278,12 +245,12 @@
       </div>
 
       <div class="right">
-        {#if isAnycubic}
+        {#if can.experimental === 'anycubic'}
           <p class="experimental">{t('anycubic.experimental')}</p>
-        {:else if isQidiBox}
+        {:else if can.experimental === 'qidi'}
           <p class="experimental">{t('qidi.experimental')} {t('qidi.mapping_note')}</p>
         {/if}
-        {#if online && !busy && canJog}
+        {#if online && !busy && can.jog}
           <!-- Move axes: always open, at the very top; hidden during a print -->
           <List header={t('detail.axes')}>
             <div class="pad axes">
@@ -376,32 +343,19 @@
                 {/snippet}
               </Row>
             {/if}
-            {#each s.temps?.nozzle ?? [] as n, i}
+            {#each heaterRows(t, s) as h (`${h.heater}${h.index}`)}
               <Row
                 icon="thermo"
-                tint="#ff6b35"
-                title={s.temps.nozzle.length > 1 ? `${t('printers.nozzle')} ${i + 1}` : t('printers.nozzle')}
-                value={`${n.cur}°${n.target ? ` → ${n.target}°` : ''}`}
-                onclick={canControl
-                  ? () =>
-                      openTemp('nozzle', i, t('printers.nozzle') + (s.temps.nozzle.length > 1 ? ` ${i + 1}` : ''), n)
-                  : undefined}
-                chevron={canControl}
+                tint={h.heater === 'bed' ? '#ff9500' : '#ff6b35'}
+                title={h.label}
+                value={h.value}
+                onclick={can.temps ? () => openTemp(h.heater, h.index, h.label, h.temp) : undefined}
+                chevron={can.temps}
               />
             {/each}
-            {#if s.temps?.bed}
-              <Row
-                icon="thermo"
-                tint="#ff9500"
-                title={t('printers.bed')}
-                value={`${s.temps.bed.cur}°${s.temps.bed.target ? ` → ${s.temps.bed.target}°` : ''}`}
-                onclick={canControl ? () => openTemp('bed', 0, t('printers.bed'), s.temps.bed) : undefined}
-                chevron={canControl}
-              />
-            {/if}
           </List>
 
-          {#if busy && s.speed}
+          {#if busy && s.speed && speedOpts.length}
             <List header={t('detail.speed')}>
               <div class="pad">
                 <Segmented
@@ -414,11 +368,11 @@
             </List>
           {/if}
 
-          {#if fanNames.length && (busy || !isAnycubic)}
+          {#if fanNames.length && can.fans}
             <List header={t('detail.fans')}>
               {#each fanNames as f (f)}
                 <div class="fan">
-                  <span class="fan-name"><Icon name="fan" size={18} />{fanLabel(f)}</span>
+                  <span class="fan-name"><Icon name="fan" size={18} />{fanLabel(t, f)}</span>
                   <input
                     type="range"
                     min="0"
@@ -427,7 +381,7 @@
                     value={Math.round((s.fans[f] ?? 0) * 100)}
                     onchange={(e) =>
                       control('fan', { name: f, speed: Number(e.currentTarget.value) / 100 }, `fan-${f}`)}
-                    aria-label={fanLabel(f)}
+                    aria-label={fanLabel(t, f)}
                   />
                   <span class="fan-val">{Math.round((s.fans[f] ?? 0) * 100)} %</span>
                 </div>
@@ -438,7 +392,7 @@
           {#if !busy && toolsForFilament.length}
             <List
               header={t('detail.filament')}
-              footer={isBambu ? t('detail.filament_hint_bambu') : t('detail.filament_hint')}
+              footer={can.unloadCurrent ? t('detail.filament_hint_bambu') : t('detail.filament_hint')}
             >
               {#each toolsForFilament as tl (tl.index)}
                 <Row>
@@ -448,32 +402,18 @@
                       style:background={tl.empty ? 'transparent' : tl.color || 'var(--fill)'}
                       style:color={onColor(tl.color)}
                     >
-                      {tl.label === 'ext' ? 'E' : tl.label}
+                      {swatchLabel(tl)}
                     </span>
                     <span class="tool-text">
-                      <span>
-                        {tl.empty
-                          ? t('printers.empty_tool')
-                          : `${tl.type || '?'}${tl.sub_type ? ` ${tl.sub_type}` : ''}`}
-                      </span>
-                      <small>
-                        {[
-                          tl.label === 'ext' ? t('printers.external') : tl.vendor || '',
-                          tl.manual ? t('slots.manual') : '',
-                          tl.profile?.name || '',
-                          tl.loaded === true ? t('detail.loaded') : tl.loaded === false ? t('printers.not_loaded') : '',
-                          spoolLeft(tl),
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </small>
+                      <span>{toolMaterial(t, tl)}</span>
+                      <small>{toolDetails(t, tl, spoolLeft(tl))}</small>
                     </span>
                   </span>
                   {#snippet trailing()}
                     {#if !tl.empty && spoolStore.configured && !tl.uuid && !tl.card_uid}
                       <Button kind="gray" size="sm" onclick={() => (assignFor = tl)}>{t('spools.assign')}</Button>
                     {/if}
-                    {#if !tl.empty && !isAnycubic}
+                    {#if !tl.empty && can.load}
                       <Button
                         kind="secondary"
                         size="sm"
@@ -483,7 +423,7 @@
                         {t('detail.load')}
                       </Button>
                     {/if}
-                    {#if !isBambu && !isAnycubic && !tl.empty}
+                    {#if can.unloadSlot && !tl.empty}
                       <Button
                         kind="gray"
                         size="sm"
@@ -496,13 +436,13 @@
                   {/snippet}
                 </Row>
               {/each}
-              {#if isBambu}
+              {#if can.unloadCurrent}
                 <Row title={t('detail.unload_current')} onclick={() => filament('unload', null)} />
               {/if}
             </List>
           {/if}
 
-          {#if canJog}
+          {#if can.expert}
             <List>
               <Row
                 icon="terminal"
@@ -514,9 +454,9 @@
             </List>
           {/if}
 
-          {#if expert && canJog}
-            <List header={t('detail.console')} footer={isBambu ? t('detail.console_bambu') : ''}>
-              {#if !isBambu}
+          {#if expert && can.expert && can.console}
+            <List header={t('detail.console')} footer={can.consoleLog ? '' : t('detail.console_bambu')}>
+              {#if can.consoleLog}
                 <div class="console" bind:this={consoleEl}>
                   {#each lines as l, i (i)}
                     <div class:cmd={l.type === 'command'} class:err={/^!!|error/i.test(l.text)}>
@@ -541,38 +481,37 @@
                 </Button>
               </form>
             </List>
-
-            {#if !isBambu}
-              <List header={t('detail.macros')}>
-                {#if macros === null}
-                  <Row title={t('common.loading')} />
-                {:else if !macros.length}
-                  <Row title={t('detail.no_macros')} />
-                {/if}
-                {#if (macros?.length ?? 0) > 8}
-                  <div class="filter">
-                    <input
-                      bind:value={macroFilter}
-                      placeholder={t('detail.macro_filter')}
-                      aria-label={t('detail.macro_filter')}
-                      autocapitalize="off"
-                      spellcheck="false"
-                    />
-                  </div>
-                {/if}
-                {#each shownMacros as m (m.name)}
-                  <Row onclick={() => runMacro(m)} disabled={pending === `macro-${m.name}`}>
-                    <span class="macro">
-                      <span class="mname">{m.name}</span>{#if m.description}<small>{m.description}</small>{/if}
-                    </span>
-                  </Row>
-                {/each}
-              </List>
-            {/if}
+          {/if}
+          {#if expert && can.macros}
+            <List header={t('detail.macros')}>
+              {#if macros === null}
+                <Row title={t('common.loading')} />
+              {:else if !macros.length}
+                <Row title={t('detail.no_macros')} />
+              {/if}
+              {#if (macros?.length ?? 0) > 8}
+                <div class="filter">
+                  <input
+                    bind:value={macroFilter}
+                    placeholder={t('detail.macro_filter')}
+                    aria-label={t('detail.macro_filter')}
+                    autocapitalize="off"
+                    spellcheck="false"
+                  />
+                </div>
+              {/if}
+              {#each shownMacros as m (m.name)}
+                <Row onclick={() => runMacro(m)} disabled={pending === `macro-${m.name}`}>
+                  <span class="macro">
+                    <span class="mname">{m.name}</span>{#if m.description}<small>{m.description}</small>{/if}
+                  </span>
+                </Row>
+              {/each}
+            </List>
           {/if}
         {/if}
 
-        {#if printer.protocol === 'bambu' || printer.protocol === 'moonraker'}
+        {#if can.timelapses}
           <List>
             <Row
               icon="camera"

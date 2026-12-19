@@ -1,7 +1,7 @@
 // QIDI Box (experimental): a Plus4 with two boxes shows its eight lanes (1A … 2D) and the note that the box is
 // experimental and the lane mapping is stored in the printer; the page fits a phone.
 import { test, expect } from '@playwright/test';
-import { answer } from './fixtures/api.js';
+import { answer, CAPS } from './fixtures/api.js';
 
 const lane = (index, type, color, extra = {}) => ({
   index,
@@ -28,6 +28,10 @@ const qidi = (changer) => ({
   settings: {},
   plate_clear: true,
   power_w_default: 120,
+  // the connected printer reports the box (moonraker.py capabilities())
+  capabilities: changer
+    ? { ...CAPS.klipper, can_remap: true, filament_system: 'qidi_box', experimental: 'qidi' }
+    : CAPS.klipper,
   cameras: [],
   state: {
     status: 'idle',

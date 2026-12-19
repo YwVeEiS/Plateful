@@ -25,6 +25,44 @@ const app = {
   detect_token_set: false,
 };
 
+// capabilities as the backend delivers them (printers/base.py CAPABILITIES, manager.capabilities_for), for the
+// catalog models and the printers
+export const CAPS = {
+  snapmaker_u1: {
+    bed_size: [270, 270],
+    gcode_flavor: 'klipper',
+    auto_flow_dynamics: false,
+    tool_offset: true,
+    can_remap: true,
+    bed_level_option: true,
+    timelapse_option: true,
+    timelapse_default: true,
+    manual_lanes: false,
+    filament_system: 'toolchanger',
+    spool_link: true,
+    plateful_books_usage: false,
+    rfid_vendor: null,
+    skip_objects: 'defined',
+  },
+  bambu_p1s: {
+    bed_size: [256, 256],
+    gcode_flavor: 'bambu',
+    auto_flow_dynamics: false,
+    tool_offset: false,
+    can_remap: true,
+    bed_level_option: true,
+    timelapse_option: true,
+    timelapse_default: false,
+    manual_lanes: false,
+    filament_system: 'ams',
+    spool_link: false,
+    plateful_books_usage: true,
+    rfid_vendor: 'Bambu Lab',
+    skip_objects: 'ids',
+  },
+};
+CAPS.bambu_x1c = { ...CAPS.bambu_p1s, auto_flow_dynamics: true };
+
 const catalog = {
   models: {
     snapmaker_u1: {
@@ -36,6 +74,7 @@ const catalog = {
       tools: 4,
       vendor: 'Snapmaker',
       nozzle: '0.4',
+      capabilities: CAPS.snapmaker_u1,
     },
     bambu_p1s: {
       label: 'Bambu Lab P1S',
@@ -46,6 +85,7 @@ const catalog = {
       tools: 4,
       vendor: 'Bambu Lab',
       nozzle: '0.4',
+      capabilities: CAPS.bambu_p1s,
     },
   },
 };
@@ -76,6 +116,7 @@ function printer(id, status) {
     settings: {},
     plate_clear: true,
     power_w_default: 120,
+    capabilities: CAPS[id === 1 ? 'snapmaker_u1' : 'bambu_p1s'],
     cameras: id === 1 ? [{ id: 'main', name: LONG }] : [], // printer 1: camera, so its page shows the failure detection
     state: {
       status,
@@ -102,6 +143,33 @@ function printer(id, status) {
     },
   };
 }
+
+// controls of the printer page (base.py CAPABILITIES, set in the Bambu and Moonraker adapters)
+const CONTROLS = {
+  temp_control: true,
+  fan_control: 'always',
+  speed_levels: 4,
+  jog: true,
+  filament_load: true,
+  timelapses: true,
+  experimental: null,
+};
+const KLIPPER_CONTROLS = { ...CONTROLS, gcode_console: 'log', macros: true, filament_unload: 'slot' };
+const BAMBU_CONTROLS = { ...CONTROLS, gcode_console: 'send', macros: false, filament_unload: 'current' };
+Object.assign(CAPS.snapmaker_u1, KLIPPER_CONTROLS);
+Object.assign(CAPS.bambu_p1s, BAMBU_CONTROLS);
+Object.assign(CAPS.bambu_x1c, BAMBU_CONTROLS);
+// a Klipper printer without a filament changer Klipper reports (lanes can be set by hand)
+CAPS.klipper = {
+  ...CAPS.snapmaker_u1,
+  bed_size: null,
+  tool_offset: false,
+  can_remap: false,
+  bed_level_option: false,
+  timelapse_option: false,
+  manual_lanes: true,
+  filament_system: null,
+};
 
 function refilled(p, now) {
   const r = { from: '4', to: '3' };

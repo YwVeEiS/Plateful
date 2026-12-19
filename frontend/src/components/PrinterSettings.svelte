@@ -13,6 +13,7 @@
   import { toast } from '../lib/ui.svelte.js';
   import { store, upsertPrinter, modelLabel, refreshCatalog } from '../lib/printers.svelte.js';
   import { isQidiModel, hasQidiBox } from '../lib/qidi.js';
+  import { caps, modelCaps } from '../lib/printer.js';
 
   let { printer = $bindable(null) } = $props();
 
@@ -31,8 +32,8 @@
   let power = $state(''); // own power while printing in W, '' = model default
   let autoStart = $state(false); // queue across printers: start the next fitting order once the plate is clear
   let lanes = $state(''); // Klipper: filament lanes set by hand, '' = automatic (lib/lanes.js)
-  // not the U1: it reports its slots itself
-  const canLanes = $derived(printer?.protocol === 'moonraker' && !String(model || '').startsWith('snapmaker_u1'));
+  // Klipper with a filament changer Klipper doesn't report; not the U1: it reports its slots itself
+  const canLanes = $derived(!!printer && modelCaps(printer, model, store.catalog).manual_lanes);
 
   const nozzleTypes = $derived([
     { value: '', label: t('nozzle.auto') },
@@ -206,7 +207,7 @@
             bind:value={code}
             type="password"
           />
-        {:else if printer.protocol === 'anycubic'}
+        {:else if caps(printer).experimental === 'anycubic'}
           <p class="lbl">{t('anycubic.experimental')}</p>
         {:else if hasQidiBox(printer.state) || isQidiModel(printer.model)}
           <p class="lbl">{t('qidi.experimental')} {t('qidi.mapping_note')}</p>

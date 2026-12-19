@@ -49,8 +49,29 @@ def test_adapter_capabilities_per_protocol():
     u1 = MoonrakerAdapter.static_capabilities(_row("moonraker", "snapmaker_u1"))
     assert not u1["manual_lanes"] and u1["bed_level_option"] and u1["filament_system"] == "toolchanger"
     assert not u1["can_remap"]  # only once the connected printer says it's a U1
-    for cls, proto in ((PrusaLinkAdapter, "prusalink"), (AnycubicAdapter, "anycubic")):
-        assert cls.static_capabilities(_row(proto, "m")) == CAPABILITIES
+    assert PrusaLinkAdapter.static_capabilities(_row("prusalink", "m")) == CAPABILITIES
+    anycubic = AnycubicAdapter.static_capabilities(_row("anycubic", "m"))
+    assert {k: v for k, v in anycubic.items() if CAPABILITIES[k] != v} == {
+        "temp_control": True,
+        "fan_control": "printing",
+        "speed_levels": 3,
+        "experimental": "anycubic",
+    }
+
+
+def test_control_capabilities_per_protocol():
+    """What the printer page offers (D4/E8): the frontend asks these instead of the protocol."""
+    bambu = BambuAdapter.static_capabilities(_row("bambu", "bambu_p1s"))
+    assert bambu["jog"] and bambu["temp_control"] and bambu["timelapses"] and bambu["filament_load"]
+    assert bambu["gcode_console"] == "send" and not bambu["macros"] and bambu["filament_unload"] == "current"
+    assert bambu["fan_control"] == "always" and bambu["speed_levels"] == 4 and bambu["experimental"] is None
+    klipper = MoonrakerAdapter.static_capabilities(_row("moonraker", "voron"))
+    assert klipper["jog"] and klipper["temp_control"] and klipper["timelapses"] and klipper["macros"]
+    assert klipper["gcode_console"] == "log" and klipper["filament_unload"] == "slot"
+    assert klipper["fan_control"] == "always" and klipper["speed_levels"] == 4
+    prusa = PrusaLinkAdapter.static_capabilities(_row("prusalink", "m"))
+    assert not prusa["jog"] and not prusa["temp_control"] and prusa["gcode_console"] is None
+    assert not prusa["filament_load"] and prusa["fan_control"] is None and prusa["speed_levels"] == 0
 
 
 def test_moonraker_runtime_capabilities():
@@ -62,6 +83,7 @@ def test_moonraker_runtime_capabilities():
     a._u1, a._box = False, True  # noqa: SLF001
     caps = a.capabilities()
     assert caps["can_remap"] and caps["filament_system"] == "qidi_box" and caps["manual_lanes"]
+    assert caps["experimental"] == "qidi"
 
 
 def test_capabilities_for_without_adapter():

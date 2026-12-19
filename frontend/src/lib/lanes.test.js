@@ -3,12 +3,16 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fixedLanes, wrongLanes, ownLanes } from './lanes.js';
 
-test('fixedLanes: Moonraker with lanes, not the U1', () => {
-  assert.equal(fixedLanes({ protocol: 'moonraker', model: 'orca:Voron', settings: { lanes: 4 } }), true);
-  assert.equal(fixedLanes({ protocol: 'moonraker', model: 'orca:Voron', settings: {} }), false);
-  assert.equal(fixedLanes({ protocol: 'moonraker', model: 'orca:Voron', settings: { lanes: 0 } }), false);
-  assert.equal(fixedLanes({ protocol: 'moonraker', model: 'snapmaker_u1', settings: { lanes: 4 } }), false);
-  assert.equal(fixedLanes({ protocol: 'bambu', model: 'bambu_p1s', settings: { lanes: 4 } }), false);
+test('fixedLanes: lanes set by hand where the printer allows it (Klipper), not the U1', () => {
+  const klipper = { manual_lanes: true };
+  const u1 = { manual_lanes: false, filament_system: 'toolchanger' };
+  const bambu = { manual_lanes: false, filament_system: 'ams' };
+  assert.equal(fixedLanes({ capabilities: klipper, settings: { lanes: 4 } }), true);
+  assert.equal(fixedLanes({ capabilities: klipper, settings: {} }), false);
+  assert.equal(fixedLanes({ capabilities: klipper, settings: { lanes: 0 } }), false);
+  assert.equal(fixedLanes({ capabilities: u1, settings: { lanes: 4 } }), false);
+  assert.equal(fixedLanes({ capabilities: bambu, settings: { lanes: 4 } }), false);
+  assert.equal(fixedLanes({ settings: { lanes: 4 } }), false); // no capabilities: nothing by hand
   assert.equal(fixedLanes(null), false);
 });
 

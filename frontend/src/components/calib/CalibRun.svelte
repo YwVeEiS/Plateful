@@ -20,10 +20,10 @@
   import { toast } from '../../lib/ui.svelte.js';
   import { store, loadPrinters, upsertJob, duration, grams } from '../../lib/printers.svelte.js';
   import { formatValue, changes, nextTest, clearance } from '../../lib/calib.js';
+  import { bedWidth } from '../../lib/printer.js';
 
   let { calibId } = $props();
 
-  const BED = { snapmaker_u1: 270, bambu_p1s: 256, bambu_x1c: 256 };
   // question and hint when tapping the result, per test
   const PICK = {
     flow: ['calib.pick_flow'],
@@ -394,7 +394,7 @@
         <div class="layers">
           <LayerView
             {sliceId}
-            bed={BED[printer?.model] ?? 256}
+            bed={bedWidth(printer)}
             filaments={[{ color: tool?.color || null, type: tool?.type || null, slot: null }]}
           />
         </div>

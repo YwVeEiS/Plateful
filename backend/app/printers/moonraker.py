@@ -116,7 +116,20 @@ U1_CAPS = {"bed_level_option": True, "timelapse_option": True, "manual_lanes": F
 
 class MoonrakerAdapter(Adapter):
     protocol = "moonraker"
-    CAPS = {"manual_lanes": True, "spool_link": True, "skip_objects": "defined"}
+    CAPS = {
+        "manual_lanes": True,
+        "spool_link": True,
+        "skip_objects": "defined",
+        "temp_control": True,
+        "fan_control": "always",
+        "speed_levels": 4,
+        "jog": True,
+        "gcode_console": "log",
+        "macros": True,
+        "filament_load": True,
+        "filament_unload": "slot",
+        "timelapses": True,
+    }
 
     @classmethod
     def static_capabilities(cls, printer: dict) -> dict:
@@ -130,7 +143,7 @@ class MoonrakerAdapter(Adapter):
         if self._u1:  # MAP_TABLE, BED_LEVEL and TIME_LAPSE_CAMERA of SDCARD_PRINT_FILE_WITH_PARAMETERS
             caps.update(U1_CAPS, can_remap=True)
         elif self._box:  # value_t variables (SAVE_VARIABLE) before the start
-            caps.update(can_remap=True, filament_system="qidi_box")
+            caps.update(can_remap=True, filament_system="qidi_box", experimental="qidi")
         return caps
 
     def __init__(self, printer, on_change):
