@@ -1,7 +1,7 @@
 // Pre-print check (B3): the card above the print button. Notes with a reason, a fix button that changes the
 // setting, "Don't show again" that sticks, Orca's own warnings after slicing, and never a blocked print.
 import { test, expect } from '@playwright/test';
-import { answer, cubeStl } from './fixtures/api.js';
+import { answer, cubeStl, CAPS } from './fixtures/api.js';
 
 // a P1S with TPU in a damp AMS slot, PLA on the external holder, smooth plate chosen
 const p1s = (tools) => ({
@@ -15,6 +15,7 @@ const p1s = (tools) => ({
   settings: { plate: 'smooth' },
   plate_clear: true,
   power_w_default: 120,
+  capabilities: CAPS.bambu_p1s,
   cameras: [],
   state: {
     status: 'idle',

@@ -9,7 +9,7 @@ const DAY = 86400000;
 
 /**
  * ctx:
- *   printer:   {protocol, enclosed, plates: [plate ids the printer has], fixedLanes (lanes set by hand, lanes.js)}
+ *   printer:   {filamentSystem (capabilities.filament_system), enclosed, plates: [plate ids the printer has], fixedLanes (lanes set by hand, lanes.js)}
  *   plate:     chosen build plate ('textured', 'smooth', …)
  *   filaments: [{i, type, tool}] the filaments this print uses; tool = the slot's state
  *              ({index, label, humidity_level (1 damp … 5 dry), humidity (%), spool_id}) or null
@@ -92,7 +92,7 @@ export function checkBed(ctx) {
 
 // soft filament (TPU) through the AMS: it kinks in the feeder; the external spool takes it straight
 export function checkAms(ctx) {
-  if (ctx.printer?.protocol !== 'bambu') return [];
+  if (ctx.printer?.filamentSystem !== 'ams') return [];
   // one tap only for a single-colour print with a spool on the external holder (it can't be mixed with the AMS)
   const ext = (ctx.tools ?? []).some((t) => t.index === EXTERNAL);
   const single = (ctx.filaments ?? []).length === 1;

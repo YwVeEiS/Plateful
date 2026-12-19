@@ -1,7 +1,7 @@
 // X1's own flow dynamics calibration: the switch at the print start only for printers with a lidar (catalog
 // auto_flow), always off by default (the hint says when the slot's profile has a pressure advance); no switch for the P1S. The calibration screen tells X1 owners the printer can measure PA.
 import { test, expect } from '@playwright/test';
-import { answer, cubeStl } from './fixtures/api.js';
+import { answer, cubeStl, CAPS } from './fixtures/api.js';
 
 const tool = (index, color) => ({
   index,
@@ -26,6 +26,7 @@ const printerOf = (model) => ({
   settings: { plate: 'textured' },
   plate_clear: true,
   power_w_default: 120,
+  capabilities: CAPS[model],
   cameras: [],
   state: {
     status: 'idle',
@@ -43,6 +44,7 @@ const MODELS = {
     machine: 'Bambu Lab X1 Carbon 0.4 nozzle',
     protocol: 'bambu',
     auto_flow: true,
+    capabilities: CAPS.bambu_x1c,
     plates: ['textured', 'smooth'],
     default_plate: 'textured',
     tools: 4,
@@ -54,6 +56,7 @@ const MODELS = {
     machine: 'Bambu Lab P1S 0.4 nozzle',
     protocol: 'bambu',
     auto_flow: false,
+    capabilities: CAPS.bambu_p1s,
     plates: ['textured', 'smooth'],
     default_plate: 'textured',
     tools: 4,
