@@ -6,13 +6,13 @@ import json
 import sqlite3
 import time
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from .. import config, db, dispatch, push, userprofiles
 from ..auth import admin_user, current_user
-from ..cameras import CameraError, mjpeg_response_iter, relay
+from ..cameras import MAX_FPS, STREAM_FPS, CameraError, mjpeg_response_iter, relay
 from ..db import get_db, row, transaction
 from ..engine import catalog, machines, nozzle, slicer
 from ..engine.profiles import ProfileError, first_value
@@ -427,10 +427,13 @@ async def camera_snapshot(printer_id: int, cam: str, user: dict = Depends(curren
 
 
 @router.get("/printers/{printer_id}/cameras/{cam}/stream.mjpeg")
-async def camera_stream(printer_id: int, cam: str, user: dict = Depends(current_user)):
+async def camera_stream(
+    printer_id: int, cam: str, fps: float = Query(STREAM_FPS, ge=0.2, le=MAX_FPS), user: dict = Depends(current_user)
+):
+    """MJPEG stream through the relay; `fps` caps the rate for this viewer (the web app asks for less on mobile data)."""
     feed = _feed(printer_id, cam)
     return StreamingResponse(
-        mjpeg_response_iter(feed),
+        mjpeg_response_iter(feed, fps),
         media_type="multipart/x-mixed-replace; boundary=frame",
         headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
     )
