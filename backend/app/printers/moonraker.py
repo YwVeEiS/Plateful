@@ -78,6 +78,28 @@ WS_MAX_SIZE = 16 << 20  # exclude_object polygons of a full plate can be large
 KLIPPY_GONE = ("notify_klippy_disconnected", "notify_klippy_shutdown", "notify_klippy_ready")
 
 
+# Moonraker webcam services whose stream_url is an MJPEG stream (https://moonraker.readthedocs.io, webcams)
+MJPEG_SERVICES = {"mjpegstreamer", "mjpegstreamer-adaptive", "uv4l-mjpeg"}
+
+
+def mjpeg_stream_url(cam: dict, snapshot_url: str) -> str | None:
+    """MJPEG stream of a Moonraker webcam for live viewers (the still image is only polled without one).
+    camera-streamer (e.g. Snapmaker U1) announces its WebRTC address, but serves MJPEG next to the still image:
+    …/snapshot.jpg → …/stream.mjpg (…/snapshot → …/stream). The relay checks the answer and falls back to polling."""
+    service = (cam.get("service") or "").lower()
+    stream = cam.get("stream_url") or ""
+    if service in MJPEG_SERVICES and stream:
+        if stream.startswith("/"):
+            base = snapshot_url.split("/", 3)
+            return f"{base[0]}//{base[2]}{stream}" if len(base) > 2 else None
+        return stream if stream.startswith("http") else None
+    if service.startswith("webrtc-camerastreamer"):
+        head, _, tail = snapshot_url.rpartition("/")
+        name = {"snapshot.jpg": "stream.mjpg", "snapshot": "stream"}.get(tail.split("?")[0])
+        return f"{head}/{name}" if head and name else None
+    return None
+
+
 class _Resubscribe(Exception):
     """Klipper restarted or went away: the subscription is gone, discover again."""
 
@@ -228,12 +250,11 @@ class MoonrakerAdapter(Adapter):
             w = await self.client.get("/server/webcams/list")
             cams = [c for c in w.json().get("result", {}).get("webcams", []) if c.get("enabled", True)]
             if cams and cams[0].get("snapshot_url"):
-                url = cams[0]["snapshot_url"]
-                if url.startswith("/"):
-                    url = f"http://{self.printer['host']}{url}"
+                url = self._abs_url(cams[0]["snapshot_url"])
                 self._camera = {
                     "kind": "snapshot",
                     "url": url,
+                    "stream_url": mjpeg_stream_url(cams[0], url),
                     "flip_h": cams[0].get("flip_horizontal", False),
                     "flip_v": cams[0].get("flip_vertical", False),
                     "rotation": cams[0].get("rotation", 0),
@@ -243,6 +264,9 @@ class MoonrakerAdapter(Adapter):
 
     def camera(self) -> dict | None:
         return self._camera
+
+    def _abs_url(self, url: str) -> str:
+        return f"http://{self.printer['host']}{url}" if url.startswith("/") else url
 
     async def _loop(self) -> None:
         while True:
