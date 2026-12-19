@@ -17,6 +17,7 @@ import {
   nozzleLabel,
   tempText,
   cardTemps,
+  activeNozzle,
   heaterRows,
   tempPresets,
   fanLabel,
@@ -227,6 +228,56 @@ test('temperatures on the card: second nozzle only in use or warm, rounded', () 
     ],
   );
   assert.deepEqual(cardTemps(t, {}), []);
+});
+
+test('activeNozzle / cardTemps: a toolchanger shows only the nozzle in use, with its colour', () => {
+  const nozzle = [
+    { cur: 150, target: 0 },
+    { cur: 215, target: 220 },
+    { cur: 170, target: 170 },
+    { cur: 25, target: 0 },
+  ];
+  const tools = [
+    { index: 0, color: '#FF0000' },
+    { index: 1, color: '#00FF00' },
+    { index: 2, color: null, empty: true },
+    { index: 3, color: '#0000FF' },
+  ];
+  const state = { temps: { nozzle, bed: { cur: 60, target: 60 } }, tools, active_tool: 1 };
+  assert.equal(activeNozzle(state), 1);
+  assert.deepEqual(
+    cardTemps(t, state).map((x) => [x.label, x.text, x.tool, x.color]),
+    [
+      ['Nozzle 2', '215° / 220°', 1, '#00FF00'],
+      ['Bed', '60° / 60°', undefined, undefined],
+    ],
+  );
+  // an empty tool: no colour
+  assert.deepEqual(
+    cardTemps(t, { ...state, active_tool: 2 }).map((x) => [x.key, x.color]),
+    [
+      ['nozzle2', null],
+      ['bed', undefined],
+    ],
+  );
+  // active one unknown or out of range: as before, nozzle 1 and the warm ones, no colour
+  for (const active_tool of [null, undefined, 7, -1, 1.5]) {
+    const s = { ...state, active_tool };
+    assert.equal(activeNozzle(s), null);
+    assert.deepEqual(
+      cardTemps(t, s).map((x) => [x.key, x.color]),
+      [
+        ['nozzle0', undefined],
+        ['nozzle1', undefined],
+        ['nozzle2', undefined],
+        ['bed', undefined],
+      ],
+    );
+  }
+  // one nozzle: active_tool is a slot (AMS) there, nothing changes
+  const one = { temps: { nozzle: [{ cur: 200, target: 200 }] }, tools, active_tool: 3 };
+  assert.equal(activeNozzle(one), null);
+  assert.deepEqual(cardTemps(t, one), [{ key: 'nozzle0', label: 'Nozzle', text: '200° / 200°', tool: 0 }]);
 });
 
 test('heaterRows: every nozzle and the bed, with the target', () => {

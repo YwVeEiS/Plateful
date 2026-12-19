@@ -305,6 +305,28 @@ for (const size of WIDTHS) {
       expect(errors, 'JS errors').toEqual([]);
     });
 
+    test('toolchanger: the card shows the active nozzle only, the heater list every nozzle', async ({ page }) => {
+      const errors = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      await mockApi(page);
+      await page.goto('/#/printer/1'); // U1 fixture: four nozzles, tool 2 active
+      const temps = page.locator('.temps').first();
+      await temps.waitFor();
+      await expect(temps.locator('[data-temp^="nozzle"]')).toHaveCount(1);
+      await expect(temps.locator('[data-temp="nozzle1"]')).toContainText('Düse 2');
+      await expect(temps.locator('[data-temp="nozzle1"]')).toContainText('215° / 215°');
+      await expect(temps.locator('[data-temp="nozzle1"] .dot')).toHaveCSS('background-color', 'rgb(52, 199, 89)');
+      await expect(temps.locator('[data-temp="bed"]')).toBeVisible();
+      for (const n of [1, 2, 3, 4])
+        await expect(page.getByText(`Düse ${n}`, { exact: true })).toHaveCount(n === 2 ? 2 : 1);
+      await expectFits(page, 'toolchanger temps');
+      // one nozzle (P1S): as before, no colour dot
+      await page.goto('/#/printer/2');
+      await page.locator('.temps').first().waitFor();
+      await expect(page.locator('.temps').first().locator('.dot')).toHaveCount(0);
+      expect(errors, 'JS errors').toEqual([]);
+    });
+
     test('statistics with electricity cost and printer power', async ({ page }) => {
       const errors = [];
       page.on('pageerror', (e) => errors.push(e.message));

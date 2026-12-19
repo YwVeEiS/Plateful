@@ -391,3 +391,24 @@ def test_current_temperatures_at_the_polling_rate_targets_at_once(monkeypatch):
             await fake.stop()
 
     asyncio.run(run())
+
+
+def test_active_tool_follows_the_toolhead_extruder(monkeypatch):
+    """Two extruders: active_tool is the index of the extruder on the toolhead (the card shows its nozzle)."""
+    _fast_backoff(monkeypatch)
+
+    async def run():
+        fake = FakeMoonraker()
+        await fake.start()
+        a, _ = await _adapter(fake)
+        try:
+            assert await _until(lambda: a.link == "ws")
+            assert await _until(lambda: a.state.get("active_tool") == 0)
+            assert len(a.state["temps"]["nozzle"]) == 2
+            await fake.push({"toolhead": {"extruder": "extruder1"}})
+            assert await _until(lambda: a.state.get("active_tool") == 1)
+        finally:
+            await a.stop()
+            await fake.stop()
+
+    asyncio.run(run())

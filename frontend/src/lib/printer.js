@@ -150,14 +150,30 @@ export function tempText(x) {
   return x.target ? `${cur}° / ${Math.round(x.target)}°` : `${cur}°`;
 }
 
-/** Temperatures on the card: [{key, label, text, tool?}]. A second nozzle only when it's in use or warm;
- *  `tool`: index of the nozzle, so a toolchanger can show just the active one. */
+/** Index of the nozzle in use on a printer with several (toolchanger), or null: one nozzle, or the printer
+ *  doesn't say which. On those printers the adapter reports the active extruder as `active_tool`. */
+export function activeNozzle(state) {
+  const n = state?.temps?.nozzle?.length ?? 0;
+  const a = state?.active_tool;
+  return n > 1 && Number.isInteger(a) && a >= 0 && a < n ? a : null;
+}
+
+/** Temperatures on the card: [{key, label, text, tool?, color?}]. A toolchanger shows only the nozzle in use,
+ *  with the colour of its spool; without that (one nozzle, active one unknown) a second nozzle only when it's
+ *  in use or warm. The printer page's heater list (heaterRows) keeps every nozzle. */
 export function cardTemps(t, state) {
   const out = [];
   const nozzles = state?.temps?.nozzle ?? [];
+  const act = activeNozzle(state);
   nozzles.forEach((n, i) => {
-    if (n.cur != null && (i === 0 || n.target || n.cur > 40))
-      out.push({ key: `nozzle${i}`, label: nozzleLabel(t, i, nozzles.length), text: tempText(n), tool: i });
+    if (n.cur == null) return;
+    if (act != null ? i !== act : !(i === 0 || n.target || n.cur > 40)) return;
+    const x = { key: `nozzle${i}`, label: nozzleLabel(t, i, nozzles.length), text: tempText(n), tool: i };
+    if (act != null) {
+      const tl = (state.tools ?? []).find((y) => y.index === i);
+      x.color = tl && !tl.empty ? tl.color || null : null;
+    }
+    out.push(x);
   });
   if (state?.temps?.bed) out.push({ key: 'bed', label: t('printers.bed'), text: tempText(state.temps.bed) });
   if (state?.temps?.chamber?.cur != null)
