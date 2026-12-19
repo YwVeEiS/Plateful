@@ -28,6 +28,7 @@ from .auth import current_user
 from .db import row, rows
 from .live import hub
 from .printers.manager import manager
+from .settings_schema import load_settings
 
 log = logging.getLogger("plateful.firstlayer")
 router = APIRouter(prefix="/api", tags=["firstlayer"])
@@ -66,7 +67,7 @@ def wanted(job: dict) -> bool:
     opt = json.loads(job.get("options") or "{}").get("first_layer")
     if opt is not None:
         return bool(opt)
-    return bool(json.loads(job.get("user_settings") or "{}").get("first_layer"))
+    return load_settings(job.get("user_settings"))["first_layer"]
 
 
 def running_job(conn, printer_id: int, state: dict) -> dict | None:

@@ -9,9 +9,10 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from .auth import ACCENTS, admin_user, hash_token, iso, now_utc
+from .auth import admin_user, hash_token, iso, now_utc
 from .db import get_app_settings, get_db, row, rows, set_app_settings, shown_app_settings, transaction
 from .live import hub
+from .settings_schema import ACCENTS
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 

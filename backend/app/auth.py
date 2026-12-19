@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 
 from . import config, current_version
 from .db import get_app_settings, get_db, row, set_app_settings, shown_app_settings, transaction
+from .settings_schema import ACCENTS, LANGUAGES, UserSettings, defaults, load_settings
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 me_router = APIRouter(prefix="/api/me", tags=["me"])
@@ -25,20 +26,6 @@ me_router = APIRouter(prefix="/api/me", tags=["me"])
 _ph = PasswordHasher()
 USERNAME_RE = re.compile(r"^[A-Za-z0-9._-]{2,32}$")
 MIN_PASSWORD = 8
-ACCENTS = ("blue", "indigo", "purple", "pink", "red", "orange", "yellow", "green", "teal", "graphite")
-
-DEFAULT_SETTINGS = {
-    "language": "auto",  # auto | de | en
-    "theme": "auto",  # auto | light | dark
-    "accent": "",  # empty = the installation's accent colour
-    "advanced": False,  # advanced switch in the print flow
-    "precheck": True,  # notes of the pre-print check after slicing (real errors always show)
-    "precheck_hidden": [],  # notes hidden with "Don't show again" (ids from the web app's lib/precheck.js)
-    "expert": False,  # experienced mode: hides the help for beginners (explanations, tips, learning path)
-    "first_layer": False,  # look at the first layer of own prints (camera frame after layer 1, firstlayer.py)
-}
-PRECHECK_HIDDEN_MAX = 200
-PRECHECK_ID_MAX = 120
 
 
 def now_utc() -> datetime:
@@ -71,34 +58,8 @@ def validate_credentials(username: str, password: str) -> None:
         raise HTTPException(400, {"code": "password_short", "min": MIN_PASSWORD})
 
 
-def clean_settings(values: dict, base: dict | None = None) -> dict:
-    out = {**DEFAULT_SETTINGS, **(base or {})}
-    for k, v in values.items():
-        if k not in DEFAULT_SETTINGS or type(v) is not type(DEFAULT_SETTINGS[k]):
-            continue
-        if k == "language" and v not in ("auto", "de", "en"):
-            continue
-        if k == "theme" and v not in ("auto", "light", "dark"):
-            continue
-        if k == "accent" and v not in ("", *ACCENTS):
-            continue
-        if k == "precheck_hidden":
-            v = clean_hidden(v)
-        out[k] = v
-    return out
-
-
-def clean_hidden(v: list) -> list:
-    """Hidden pre-check notes: short strings, no duplicates, the newest PRECHECK_HIDDEN_MAX."""
-    out: list[str] = []
-    for x in v:
-        if isinstance(x, str) and 0 < len(x) <= PRECHECK_ID_MAX and x not in out:
-            out.append(x)
-    return out[-PRECHECK_HIDDEN_MAX:]
-
-
 def public_user(u: dict) -> dict:
-    settings = clean_settings(json.loads(u.get("settings") or "{}"))
+    settings = load_settings(u.get("settings"))
     return {
         "id": u["id"],
         "username": u["username"],
@@ -325,7 +286,7 @@ def setup(body: SetupIn, request: Request, response: Response, conn: sqlite3.Con
     with transaction(conn):
         if conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] > 0:
             raise HTTPException(409, {"code": "already_set_up"})
-        lang = body.language if body.language in ("auto", "de", "en") else "auto"
+        lang = body.language if body.language in LANGUAGES else "auto"
         accent = body.accent if body.accent in ACCENTS else "blue"
         name = body.instance_name.strip()[:40] or "Plateful"
         set_app_settings(conn, {"instance_name": name, "default_language": lang, "accent": accent})
@@ -335,7 +296,7 @@ def setup(body: SetupIn, request: Request, response: Response, conn: sqlite3.Con
                 username,
                 body.display_name.strip()[:40],
                 hash_password(body.password),
-                json.dumps(clean_settings({"language": lang})),
+                json.dumps({**defaults(), "language": lang}),
             ),
         )
         create_session(conn, response, request, cur.lastrowid, True)
@@ -402,7 +363,7 @@ def register(body: RegisterIn, request: Request, response: Response, conn: sqlit
                 body.display_name.strip()[:40],
                 hash_password(body.password),
                 inv["role"],
-                json.dumps(clean_settings({"language": lang})),
+                json.dumps({**defaults(), "language": lang}),
             ),
         )
         create_session(conn, response, request, cur.lastrowid, True)
@@ -443,7 +404,7 @@ class ProfileIn(BaseModel):
 
 
 class SettingsIn(BaseModel):
-    settings: dict = Field(default_factory=dict)
+    settings: UserSettings = Field(default_factory=UserSettings)  # only the keys sent are saved
 
 
 @me_router.get("")
@@ -478,6 +439,12 @@ def change_password(
 
 @me_router.put("/settings")
 def save_settings(body: SettingsIn, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
-    current = clean_settings(body.settings, json.loads(user["settings"] or "{}"))
-    conn.execute("UPDATE users SET settings = ? WHERE id = ?", (json.dumps(current), user["id"]))
-    return {"settings": current}
+    try:
+        stored = json.loads(user["settings"] or "{}")
+    except ValueError:
+        stored = {}
+    stored = stored if isinstance(stored, dict) else {}
+    # the other keys of users.settings (learn, onboarding, old ones) stay as they are
+    stored.update({**load_settings(stored), **body.settings.model_dump(exclude_unset=True)})
+    conn.execute("UPDATE users SET settings = ? WHERE id = ?", (json.dumps(stored), user["id"]))
+    return {"settings": load_settings(stored)}
