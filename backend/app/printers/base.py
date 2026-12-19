@@ -79,6 +79,17 @@ CAPABILITIES: dict = {
     "plateful_books_usage": False,  # Plateful books the filament usage in Spoolman after a print
     "rfid_vendor": None,  # vendor of spools the printer recognises by their chip when the chip doesn't say
     "skip_objects": None,  # skip objects of a running print: "ids" | "defined" (once the G-code defined them)
+    # controls the printer page offers (control() of the adapter):
+    "temp_control": False,  # set target temperatures
+    "fan_control": None,  # set fan speeds: "always" | "printing" (only during a print)
+    "speed_levels": 0,  # speed levels offered during a print (SPEED_LEVELS 1 … n), 0 = none
+    "jog": False,  # move the axes and home
+    "gcode_console": None,  # send G-code: "log" (with the printer's answers, console()) | "send" (no answers)
+    "macros": False,  # list and run the printer's macros (macros())
+    "filament_load": False,  # load the filament of a slot
+    "filament_unload": None,  # "slot" (unload a slot) | "current" (unload whatever is loaded)
+    "timelapses": False,  # the printer keeps timelapse videos (timelapses(), timelapse_fetch(), …)
+    "experimental": None,  # support is still experimental: key of the note in the frontend ("anycubic" | "qidi")
 }
 
 # Speed levels as on Bambu (percent of normal speed)

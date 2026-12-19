@@ -144,6 +144,33 @@ function printer(id, status) {
   };
 }
 
+// controls of the printer page (base.py CAPABILITIES, set in the Bambu and Moonraker adapters)
+const CONTROLS = {
+  temp_control: true,
+  fan_control: 'always',
+  speed_levels: 4,
+  jog: true,
+  filament_load: true,
+  timelapses: true,
+  experimental: null,
+};
+const KLIPPER_CONTROLS = { ...CONTROLS, gcode_console: 'log', macros: true, filament_unload: 'slot' };
+const BAMBU_CONTROLS = { ...CONTROLS, gcode_console: 'send', macros: false, filament_unload: 'current' };
+Object.assign(CAPS.snapmaker_u1, KLIPPER_CONTROLS);
+Object.assign(CAPS.bambu_p1s, BAMBU_CONTROLS);
+Object.assign(CAPS.bambu_x1c, BAMBU_CONTROLS);
+// a Klipper printer without a filament changer Klipper reports (lanes can be set by hand)
+CAPS.klipper = {
+  ...CAPS.snapmaker_u1,
+  bed_size: null,
+  tool_offset: false,
+  can_remap: false,
+  bed_level_option: false,
+  timelapse_option: false,
+  manual_lanes: true,
+  filament_system: null,
+};
+
 function refilled(p, now) {
   const r = { from: '4', to: '3' };
   Object.assign(p.state, { refills: [r] }, now ? { stage: 'refilling', refill: r } : {});

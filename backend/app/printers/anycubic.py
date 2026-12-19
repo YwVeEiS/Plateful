@@ -350,6 +350,8 @@ def ams_settings(mapping: list[int], tools: list[dict], colors: list[str], types
 
 class AnycubicAdapter(Adapter):
     protocol = "anycubic"
+    # LAN Mode: temperatures, light, speed and fans (fans and speed only during a print, see control())
+    CAPS = {"temp_control": True, "fan_control": "printing", "speed_levels": 3, "experimental": "anycubic"}
 
     def __init__(self, printer, on_change):
         super().__init__(printer, on_change)
