@@ -1,0 +1,40 @@
+// Rahmen der App: Navigation, gemeinsame Knöpfe, Über.
+export default {
+  app: {
+    tagline: '3D-Druck, so einfach wie es sein sollte.',
+  },
+  nav: {
+    printers: 'Drucker',
+    print: 'Drucken',
+    library: 'Bibliothek',
+    more: 'Mehr',
+  },
+  common: {
+    save: 'Sichern',
+    saved: 'Gesichert',
+    cancel: 'Abbrechen',
+    done: 'Fertig',
+    next: 'Weiter',
+    back: 'Zurück',
+    close: 'Schließen',
+    delete: 'Löschen',
+    copy: 'Kopieren',
+    copied: 'Kopiert',
+    share: 'Teilen',
+    loading: 'Lädt …',
+    retry: 'Nochmal versuchen',
+    optional: 'optional',
+    soon: 'bald',
+    show: 'Anzeigen',
+    hide: 'Verbergen',
+  },
+  about: {
+    title: 'Über Plateful',
+    text: 'Slicer im Browser und Steuerung für deine 3D-Drucker. Gesliced wird auf deinem eigenen Server mit OrcaSlicer.',
+    version_app: 'App',
+    version_server: 'Server',
+    source: 'Quellcode',
+    server: 'Verbunden mit',
+    change_server: 'Server wechseln',
+  },
+};

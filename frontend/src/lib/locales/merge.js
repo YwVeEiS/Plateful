@@ -1,6 +1,7 @@
-// Texts per area: locales/<lang>/<area>.js export a part of the dictionary ({ area: { key: 'text' } }),
-// which is mixed into de.js / en.js. New features add their own files instead of editing de.js / en.js,
-// so parallel branches don't collide. A part may add keys to an existing area, never overwrite one.
+// Texts per area: locales/<lang>/<area>.js (or <topic>/<area>.js, e.g. calib/retraction.js) export a part of
+// the dictionary ({ area: { key: 'text' } }); de.js / en.js only collect them. A new feature adds its own file,
+// named after what it is about (never numbered), in both languages with the same keys, so parallel branches
+// don't collide. A part may add keys to an existing area, never overwrite one.
 
 function isObj(v) {
   return v && typeof v === 'object' && !Array.isArray(v);
@@ -20,7 +21,7 @@ function mergeInto(target, part, where) {
   return target;
 }
 
-/** base: de.js / en.js; parts: { 'file name': dictionary part } (as from import.meta.glob). */
+/** base: dictionary to start from ({} in de.js / en.js); parts: { 'file name': dictionary part } (as from import.meta.glob). */
 export function mergeAreas(base, parts) {
   let out = { ...base };
   for (const name of Object.keys(parts).sort()) {

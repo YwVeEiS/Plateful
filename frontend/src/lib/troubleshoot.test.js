@@ -1,10 +1,8 @@
 // "Print failed" help: catalogue complete in de/en, same problems as the backend rules, texts for every rule.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync, readdirSync } from 'node:fs';
-import baseDe from './locales/de.js';
-import baseEn from './locales/en.js';
-import { mergeAreas } from './locales/merge.js';
+import { readFileSync, existsSync } from 'node:fs';
+import { dictionary } from './locales/node.js';
 import {
   PROBLEMS,
   problemsBody,
@@ -16,16 +14,9 @@ import {
   image,
 } from './troubleshoot.js';
 
-async function dict(base, lang) {
-  const parts = {};
-  for (const f of readdirSync(new URL(`./locales/${lang}/`, import.meta.url)).filter((x) => x.endsWith('.js'))) {
-    parts[f] = (await import(`./locales/${lang}/${f}`)).default;
-  }
-  return mergeAreas(base, parts);
-}
 const lookup = (o, key) => key.split('.').reduce((a, k) => (a == null ? a : a[k]), o);
-const de = await dict(baseDe, 'de');
-const en = await dict(baseEn, 'en');
+const de = await dictionary('de');
+const en = await dictionary('en');
 const backend = readFileSync(new URL('../../../backend/app/troubleshoot.py', import.meta.url), 'utf8');
 
 test('Problem-IDs wie im Backend (PROBLEMS) und mit Bild', () => {
