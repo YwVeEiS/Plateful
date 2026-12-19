@@ -28,7 +28,7 @@ from . import samples, store, tuning, userprofiles
 from .auth import current_user, iso, now_utc
 from .db import get_db, row, rows, transaction
 from .engine import catalog, slicer
-from .engine.profiles import first_value
+from .engine.profiles import PROFILE_ERRORS, first_value
 
 log = logging.getLogger("plateful.troubleshoot")
 router = APIRouter(prefix="/api", tags=["troubleshoot"])
@@ -112,7 +112,7 @@ def enclosed(model_id: str | None) -> bool:
     try:
         m = catalog.model(model_id)
         name = f"{m.get('label') or ''} {m.get('machine') or ''}".lower()
-    except Exception:  # noqa: BLE001 – unknown or removed model
+    except PROFILE_ERRORS:  # unknown or removed model
         name = str(model_id or "").lower()
     name = name.replace("_", " ")
     return any(w in name for w in ENCLOSED)
@@ -126,7 +126,7 @@ def _profiles(conn, params: dict, model_id: str, fi: int) -> tuple[dict, dict, d
     process, filament, machine = {}, {}, {}
     try:
         lib = slicer.library()
-    except Exception:  # noqa: BLE001 – engine not installed
+    except PROFILE_ERRORS:  # engine not installed
         lib = None
     profiles = params.get("profiles") or {}
     system = params.get("system_profiles") or {}
@@ -139,7 +139,7 @@ def _profiles(conn, params: dict, model_id: str, fi: int) -> tuple[dict, dict, d
             name = (system.get("filaments") or {}).get(str(fi)) or (names[fi] if fi < len(names) else None)
             if name:
                 filament = lib.flat("filament", name)
-    except Exception:  # noqa: BLE001 – profile deleted since
+    except (*PROFILE_ERRORS, HTTPException):  # profile deleted since
         filament = {}
     try:
         own = profiles.get("process") or {}
@@ -152,13 +152,13 @@ def _profiles(conn, params: dict, model_id: str, fi: int) -> tuple[dict, dict, d
             )
             if name:
                 process = lib.flat("process", name)
-    except Exception:  # noqa: BLE001
+    except (*PROFILE_ERRORS, HTTPException):
         process = {}
     try:
         if lib:
             m = catalog.model(model_id)
             machine = m.get("machine_flat") or lib.flat("machine", m["machine"], m.get("vendor"))
-    except Exception:  # noqa: BLE001
+    except PROFILE_ERRORS:
         machine = {}
     return process, filament, machine
 

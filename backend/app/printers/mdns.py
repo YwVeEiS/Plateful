@@ -171,7 +171,7 @@ async def _check(svc: dict) -> dict | None:
             return await moonraker.probe(svc["host"], svc["port"] or 7125)
         port = None if svc["port"] in (80, 0) else svc["port"]
         return await prusalink.probe(svc["host"], None, port, timeout=2)
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 – any announced host: whatever it does means "not a printer"
         return None
 
 

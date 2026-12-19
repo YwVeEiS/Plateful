@@ -20,7 +20,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from . import db, hooks
+from . import db, hooks, net
 from .auth import current_user
 from .db import get_app_settings, get_db, row, rows
 from .live import hub
@@ -78,8 +78,7 @@ class Spoolman:
 
     async def _req(self, method: str, path: str, **kw):
         try:
-            async with httpx.AsyncClient(timeout=TIMEOUT) as c:
-                r = await c.request(method, self.base + path, **kw)
+            r = await net.client().request(method, self.base + path, timeout=TIMEOUT, **kw)
         except httpx.HTTPError:
             raise SpoolmanError("spoolman_unreachable") from None
         if r.status_code == 404:
@@ -323,7 +322,7 @@ async def sync_printer(printer_id: int, tools: list[dict]) -> None:
                 if caps["spool_link"] and t.get("spool_id") != s["id"]:
                     try:
                         await manager.adapters[printer_id].link_spool(idx, s["id"])
-                    except Exception as e:  # noqa: BLE001
+                    except Exception as e:  # noqa: BLE001 – adapter call (any connection error): link next sync
                         log.warning("SET_SPOOL_ID %s/%s: %s", printer_id, idx, e)
                 links[idx] = s["id"]
                 continue
@@ -580,7 +579,8 @@ async def assign_spool(body: AssignIn, user: dict = Depends(current_user), conn:
     if manager.capabilities(body.printer_id)["spool_link"]:
         try:
             await a.link_spool(body.tool, body.spool_id)
-        except Exception:  # noqa: BLE001
+        except Exception as e:  # noqa: BLE001 – adapter call: any connection error means the printer is not there
+            log.warning("Link spool %s/%s: %s", body.printer_id, body.tool, e)
             raise HTTPException(502, {"code": "printer_offline"}) from None
     settings = dict(r.get("settings") or {})
     manual = dict(settings.get("spools") or {})

@@ -32,7 +32,7 @@ from . import config, db, hooks, push, store, troubleshoot, tuning
 from .auth import current_user, iso, now_utc
 from .db import get_db, row, rows, transaction
 from .engine import calib, catalog, files3d, slicer
-from .engine.profiles import first_value
+from .engine.profiles import PROFILE_ERRORS, first_value
 from .printers import slots
 from .printers.manager import load_row, manager
 
@@ -314,7 +314,7 @@ def list_tests(
     prow = cur["printer"]
     try:
         m, machine = _machine(prow["model"])
-    except Exception as e:  # noqa: BLE001
+    except PROFILE_ERRORS as e:
         raise HTTPException(503, {"code": "profile_missing", "detail": str(e)}) from None
     fl = catalog.gcode_flavor(m, machine)
     bowden = calib.is_bowden(machine)
@@ -414,7 +414,7 @@ async def create_calibration(
     prow = cur["printer"]
     try:
         m, machine = _machine(prow["model"])
-    except Exception as e:  # noqa: BLE001
+    except PROFILE_ERRORS as e:
         raise HTTPException(503, {"code": "profile_missing", "detail": str(e)}) from None
     fl = catalog.gcode_flavor(m, machine)
     try:

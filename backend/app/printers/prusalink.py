@@ -16,9 +16,13 @@ from urllib.parse import quote
 
 import httpx
 
+from ..background import LogThrottle, stop_task
 from .base import Adapter, PrinterError, empty_state
 
 log = logging.getLogger("plateful.prusalink")
+_errors = LogThrottle(log)
+# printer off, network gone, wrong password: expected, logged in one line
+_UNREACHABLE = (httpx.HTTPError, OSError, TimeoutError, ValueError, PrinterError)
 
 USER = "maker"
 UPLOAD_DIR = "plateful"
@@ -70,14 +74,10 @@ class PrusaLinkAdapter(Adapter):
         self.task = asyncio.create_task(self._loop(), name=f"prusalink-{self.id}")
 
     async def stop(self) -> None:
-        if self.task:
-            self.task.cancel()
-            try:
-                await self.task
-            except (asyncio.CancelledError, Exception):  # noqa: BLE001
-                pass
-        if self.client:
-            await self.client.aclose()
+        await stop_task(self.task)
+        c, self.client = self.client, None
+        if c is not None:
+            await c.aclose()
 
     async def _discover(self) -> None:
         """Once per connection: nozzle and the storage to upload to."""
@@ -116,7 +116,9 @@ class PrusaLinkAdapter(Adapter):
                 self._fails = 0
             except asyncio.CancelledError:
                 raise
-            except Exception as e:  # noqa: BLE001 – printer off, network gone, wrong password
+            except Exception as e:  # noqa: BLE001 – printer off, network gone, wrong password; keep polling
+                if not isinstance(e, _UNREACHABLE):
+                    _errors.exception(f"{self.id}:poll", "PrusaLink %s: polling", self.printer.get("host"))
                 self._fails += 1
                 if self._fails >= 2 and self.state["status"] != "offline":
                     log.info("PrusaLink %s not reachable: %s", self.printer.get("host"), e)

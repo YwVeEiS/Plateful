@@ -39,7 +39,7 @@ class Hub:
         for fn in list(self.listeners):
             try:
                 await fn(msg)
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001 – boundary: a listener must not stop the broadcast
                 log.exception("live listener")
         targets = [ws for ws, user in list(self.clients.items()) if visible(msg, user)]
         if not targets:
@@ -76,7 +76,7 @@ _closing: set[asyncio.Task] = set()
 async def _close(ws: WebSocket) -> None:
     try:
         await asyncio.wait_for(ws.close(code=1013), SEND_TIMEOUT)
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 – the connection is already gone or hangs: nothing left to close
         pass
 
 

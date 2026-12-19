@@ -27,11 +27,15 @@ from collections.abc import AsyncIterator
 
 import httpx
 
+from .background import LogThrottle, stop_task
+
 log = logging.getLogger("plateful.cameras")
 
 IDLE_STOP = 20.0
 SNAPSHOT_EVERY = 1.0
 FRAME_TIMEOUT = 10.0
+SNAP_TIMEOUT = httpx.Timeout(8, connect=4)  # one still image
+STREAM_TIMEOUT = httpx.Timeout(15, connect=5)  # MJPEG stream: longest gap between two chunks
 MAX_FRAME = 8_000_000
 VIDEO_FPS = 8  # frames per second ffmpeg makes from a video stream (decoding costs the same, encoding is cheap)
 VIDEO_WIDTH = 1280  # wider video is scaled down (smaller frames for phones, less JPEG work)
@@ -78,6 +82,11 @@ class CameraError(Exception):
     pass
 
 
+# Camera off, unreachable or sending garbage: expected, logged in one line (anything else also with a traceback)
+_UNREACHABLE = (CameraError, httpx.HTTPError, OSError, TimeoutError, asyncio.IncompleteReadError)
+_errors = LogThrottle(log)
+
+
 class Feed:
     def __init__(self, key: str, source: dict) -> None:
         self.key = key
@@ -92,6 +101,12 @@ class Feed:
         self._task: asyncio.Task | None = None
         self._once = asyncio.Lock()
         self.no_stream = False  # the printer's MJPEG stream didn't work: poll the still image instead
+        self._http: httpx.AsyncClient | None = None  # one connection pool per camera, closed in stop()
+
+    def _client(self) -> httpx.AsyncClient:
+        if self._http is None or self._http.is_closed:
+            self._http = httpx.AsyncClient(timeout=SNAP_TIMEOUT)
+        return self._http
 
     # --- Abnehmer --------------------------------------------------------------------
     def _ensure(self) -> None:
@@ -125,8 +140,7 @@ class Feed:
             if self.frame and time.monotonic() - self.ts <= max_age:
                 return self.frame
             try:
-                async with httpx.AsyncClient(timeout=httpx.Timeout(8, connect=4)) as c:
-                    r = await c.get(self.source["url"])
+                r = await self._client().get(self.source["url"], timeout=SNAP_TIMEOUT)
             except httpx.HTTPError:
                 raise CameraError("camera_unavailable") from None
             if r.status_code != 200 or r.content[:2] != SOI:
@@ -170,12 +184,10 @@ class Feed:
         return self.viewers <= 0 and time.monotonic() - self.last_use > IDLE_STOP
 
     async def stop(self) -> None:
-        if self._task:
-            self._task.cancel()
-            try:
-                await self._task
-            except (asyncio.CancelledError, Exception):  # noqa: BLE001
-                pass
+        await stop_task(self._task)
+        c, self._http = self._http, None
+        if c is not None:
+            await c.aclose()
 
     # --- Quelle ----------------------------------------------------------------------
     async def _publish(self, data: bytes) -> None:
@@ -210,21 +222,23 @@ class Feed:
                 await self._fail("camera_unavailable")
         except asyncio.CancelledError:
             raise
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:  # noqa: BLE001 – task boundary: viewers get "camera_unavailable" and retry
+            if not isinstance(e, _UNREACHABLE):
+                _errors.exception(self.key, "Camera %s", self.key)
             log.info("Camera %s: %s", self.key, e)
             await self._fail("camera_unavailable")
 
     async def _run_snapshot(self) -> None:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(8, connect=4)) as c:
-            while not self.idle():
-                t0 = time.monotonic()
-                r = await c.get(self.source["url"])
-                if r.status_code == 200 and r.content[:2] == SOI:
-                    await self._publish(r.content)
-                else:
-                    await self._fail("camera_unavailable")
-                    return
-                await asyncio.sleep(max(0.05, SNAPSHOT_EVERY - (time.monotonic() - t0)))
+        c = self._client()
+        while not self.idle():
+            t0 = time.monotonic()
+            r = await c.get(self.source["url"], timeout=SNAP_TIMEOUT)
+            if r.status_code == 200 and r.content[:2] == SOI:
+                await self._publish(r.content)
+            else:
+                await self._fail("camera_unavailable")
+                return
+            await asyncio.sleep(max(0.05, SNAPSHOT_EVERY - (time.monotonic() - t0)))
 
     async def _run_bambu(self) -> None:
         host, code = self.source["host"], self.source.get("code") or ""
@@ -253,25 +267,22 @@ class Feed:
         url = self.source["stream_url"] if snapshot_kind else self.source["url"]
         seq0 = self.seq
         try:
-            async with httpx.AsyncClient(timeout=httpx.Timeout(15, connect=5)) as c:
-                async with c.stream("GET", url) as r:
-                    multipart = r.headers.get("content-type", "").lower().startswith("multipart/")
-                    if r.status_code != 200 or (snapshot_kind and not multipart):
-                        if snapshot_kind:
-                            log.info(
-                                "Camera %s: no MJPEG stream (%s), polling the still image", self.key, r.status_code
-                            )
-                            self.no_stream = True
-                            return False
-                        await self._fail("camera_unavailable")
-                        return True
-                    split = JpegSplitter()
-                    async for chunk in r.aiter_bytes():
-                        for frame in split.feed(chunk):
-                            await self._publish(frame)
-                        if self.idle():
-                            break
+            async with self._client().stream("GET", url, timeout=STREAM_TIMEOUT) as r:
+                multipart = r.headers.get("content-type", "").lower().startswith("multipart/")
+                if r.status_code != 200 or (snapshot_kind and not multipart):
+                    if snapshot_kind:
+                        log.info("Camera %s: no MJPEG stream (%s), polling the still image", self.key, r.status_code)
+                        self.no_stream = True
+                        return False
+                    await self._fail("camera_unavailable")
                     return True
+                split = JpegSplitter()
+                async for chunk in r.aiter_bytes():
+                    for frame in split.feed(chunk):
+                        await self._publish(frame)
+                    if self.idle():
+                        break
+                return True
         except httpx.HTTPError:
             if snapshot_kind and self.seq == seq0:  # not a single frame: no stream at this address
                 self.no_stream = True

@@ -128,7 +128,7 @@ def _cleanup_once() -> None:
         n = cleanup_slices(conn)
         if n:
             log.info("Cleaned up: %d old slice folders", n)
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 – housekeeping must not stop the cleanup loop
         log.exception("Cleanup")
     finally:
         conn.close()

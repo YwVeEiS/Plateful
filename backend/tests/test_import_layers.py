@@ -1,6 +1,7 @@
 """Direction of the imports between the backend modules (code audit E2), see app/hooks.py:
 
-    infrastructure (config, db, auth, settings_schema, live, hooks)  ←  engine/, printers/ (adapters, manager)  ←  services
+    infrastructure (config, db, auth, settings_schema, live, hooks, net, background)
+    ←  engine/, printers/ (adapters, manager)  ←  services
     ←  printing, importer, dispatch, orders, printers/api, main
 
 No module-level import cycles, no imports of app modules inside functions (they hid the cycles), engine and
@@ -12,7 +13,17 @@ import ast
 from pathlib import Path
 
 APP = Path(__file__).resolve().parents[1] / "app"
-INFRA = {"app", "app.config", "app.db", "app.auth", "app.settings_schema", "app.live", "app.hooks"}
+INFRA = {
+    "app",
+    "app.config",
+    "app.db",
+    "app.auth",
+    "app.settings_schema",
+    "app.live",
+    "app.hooks",
+    "app.net",
+    "app.background",
+}
 TOP = {"app.printing", "app.importer", "app.dispatch", "app.orders", "app.printers.api", "app.main"}
 
 

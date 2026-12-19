@@ -164,7 +164,7 @@ class BambuAdapter(Adapter):
         try:
             c.connect_async(self.printer["host"], 8883, keepalive=30)
             c.loop_start()
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:  # noqa: BLE001 – paho (socket, TLS, bad host): logged, paho keeps reconnecting
             log.warning("Bambu %s: %s", self.printer["host"], e)
         self._task = asyncio.create_task(self._pump(), name=f"bambu-{self.id}")
 
@@ -175,7 +175,7 @@ class BambuAdapter(Adapter):
             try:
                 self.client.disconnect()
                 self.client.loop_stop()
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001 – paho while shutting down (socket, thread state): nothing left to do
                 pass
 
     def _topic(self, kind: str) -> str:
@@ -414,7 +414,7 @@ class BambuAdapter(Adapter):
         path = Path(path)
         try:
             await asyncio.to_thread(ftps_upload, self.printer["host"], self.printer["access_code"], path, remote_name)
-        except Exception as e:  # noqa: BLE001
+        except ftplib.all_errors as e:
             raise PrinterError("upload_failed", str(e)) from None
         if start:
             with zipfile.ZipFile(path) as z:
@@ -654,7 +654,7 @@ def ftps_upload(host: str, code: str, path: Path, remote_name: str) -> None:
     finally:
         try:
             f.quit()
-        except Exception:  # noqa: BLE001
+        except ftplib.all_errors:
             f.close()
 
 
@@ -669,7 +669,7 @@ def _ftps(host: str, code: str) -> _ImplicitFTPS:
 def _quit(f) -> None:
     try:
         f.quit()
-    except Exception:  # noqa: BLE001
+    except ftplib.all_errors:
         f.close()
 
 
@@ -838,7 +838,7 @@ async def probe(host: str, serial: str, code: str, timeout: float = 8, client_fa
     c.on_connect, c.on_message, c.on_disconnect = on_connect, on_message, on_disconnect
     try:
         await asyncio.to_thread(c.connect, host, 8883, 20)
-    except Exception as e:  # noqa: BLE001
+    except (OSError, ValueError) as e:  # socket/TLS errors; ValueError: paho rejects the host
         raise _probe_error(e) from None
     c.loop_start()
     try:

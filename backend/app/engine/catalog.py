@@ -10,7 +10,7 @@ import re
 
 from . import machines, scene
 from .library import library
-from .profiles import Library, ProfileError, first_value
+from .profiles import PROFILE_ERRORS, Library, ProfileError, first_value
 
 # Build plates as Plateful calls them → Orca name (`curr_bed_type`)
 PLATES = {
@@ -165,11 +165,11 @@ def capabilities(model_id: str | None) -> dict:
     out = {"bed_size": None, "gcode_flavor": None, "auto_flow_dynamics": False, "tool_offset": False}
     try:
         m = model(model_id)
-    except Exception:  # noqa: BLE001  (unknown model, imported profile gone, …)
+    except PROFILE_ERRORS:  # unknown model, imported profile gone, …
         return out
     try:
         flat = machine_flat(m)
-    except Exception:  # noqa: BLE001  (missing or broken profiles: no bed size, flavor by protocol)
+    except PROFILE_ERRORS:  # missing or broken profiles: no bed size, flavor by protocol
         flat = None
     out["bed_size"] = list(scene.bed_size(flat)) if flat else None
     out["gcode_flavor"] = gcode_flavor(m, flat)
@@ -662,7 +662,7 @@ def _filaments_named(lib: Library, names: list[str]) -> list[dict]:
         for name in names:
             try:
                 d = lib.flat("filament", name)
-            except Exception:  # noqa: BLE001
+            except PROFILE_ERRORS:
                 continue
             out.append(
                 {
@@ -688,7 +688,7 @@ def _filaments_for(lib: Library, machine: str, machine_flat: dict | None = None)
         for name in names:
             try:
                 d = lib.flat("filament", name)
-            except Exception:  # noqa: BLE001 – skip broken profiles
+            except PROFILE_ERRORS:  # skip broken profiles
                 continue
             out.append(
                 {

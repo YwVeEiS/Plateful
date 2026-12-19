@@ -123,7 +123,7 @@ async def prusa_scan() -> list[dict]:
     async def probe(host, port):
         try:
             return await prusalink.probe(host, None, None, timeout=2)
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001 – any host on the network: whatever it does means "not a printer"
             return None
 
     return await _scan(80, probe)
@@ -159,7 +159,7 @@ async def anycubic_scan() -> list[dict]:
     async def probe(host, port):
         try:
             return await anycubic.probe(host, timeout=2)
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001 – any host on the network: whatever it does means "not a printer"
             return None
 
     return await _scan(anycubic.INFO_PORT, probe)

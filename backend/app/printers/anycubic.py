@@ -31,16 +31,22 @@ import ssl
 import string
 import time
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
 import paho.mqtt.client as mqtt
 
+from ..background import LogThrottle, stop_task
 from . import aes
 from .base import BUSY, Adapter, PrinterError, empty_state
 
 log = logging.getLogger("plateful.anycubic")
+_errors = LogThrottle(log)
+# printer off, network gone: expected, logged in one line
+_UNREACHABLE = (httpx.HTTPError, OSError, TimeoutError, ValueError)
 
 INFO_PORT = 18910
 CAMERA_PORT = 18088
@@ -158,6 +164,16 @@ def _http(timeout: float = 8) -> httpx.AsyncClient:
     return httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=4), follow_redirects=False)
 
 
+@asynccontextmanager
+async def _using(client: httpx.AsyncClient | None) -> AsyncIterator[httpx.AsyncClient]:
+    """The adapter's client, or a short-lived one for a single call (discovery, adding a printer)."""
+    if client is not None:
+        yield client
+        return
+    async with _http() as c:
+        yield c
+
+
 def _int(v) -> int | None:
     if isinstance(v, bool):
         return None
@@ -215,11 +231,11 @@ def decrypt_login(info_b64: str, token: str, iv_source: str) -> dict:
     return data
 
 
-async def fetch_info(host: str, timeout: float = 6) -> dict | None:
+async def fetch_info(host: str, timeout: float = 6, client: httpx.AsyncClient | None = None) -> dict | None:
     """The printer's discovery document, or None if nothing Anycubic-like answers."""
-    async with _http(timeout) as c:
+    async with _using(client) as c:
         try:
-            r = await c.get(f"http://{host}:{INFO_PORT}/info")
+            r = await c.get(f"http://{host}:{INFO_PORT}/info", timeout=httpx.Timeout(timeout, connect=4))
         except httpx.HTTPError:
             return None
     if r.status_code != 200:
@@ -233,9 +249,9 @@ async def fetch_info(host: str, timeout: float = 6) -> dict | None:
     return info
 
 
-async def handshake(host: str) -> dict:
+async def handshake(host: str, client: httpx.AsyncClient | None = None) -> dict:
     """Sign-in for the broker: {host, port, username, password, device_id, model_id, serial, name}."""
-    info = await fetch_info(host)
+    info = await fetch_info(host, client=client)
     if info is None:
         raise PrinterError("printer_unreachable")
     if info.get("ctrlType") == "cloud":
@@ -250,9 +266,9 @@ async def handshake(host: str) -> dict:
     if not url:
         raise PrinterError("printer_not_supported", "bad control URL")
     url += ("&" if "?" in url else "?") + f"ts={ts}&nonce={nonce}&sign={sign(token, ts, nonce)}&did={did}"
-    async with _http() as c:
+    async with _using(client) as c:
         try:
-            r = await c.post(url)
+            r = await c.post(url, timeout=httpx.Timeout(8, connect=4))
         except httpx.HTTPError as e:
             raise PrinterError("printer_unreachable", type(e).__name__) from None
     try:
@@ -367,20 +383,20 @@ class AnycubicAdapter(Adapter):
         self._last_msg = 0.0
         self._start_wait: asyncio.Future | None = None
         self._video_wait: asyncio.Future | None = None
+        self.http: httpx.AsyncClient | None = None  # handshake and upload over HTTP; MQTT has its own client
 
     # --- connection --------------------------------------------------------------------
     async def start(self) -> None:
         self.loop = asyncio.get_running_loop()
+        self.http = _http()
         self._task = asyncio.create_task(self._run(), name=f"anycubic-{self.id}")
 
     async def stop(self) -> None:
-        if self._task:
-            self._task.cancel()
-            try:
-                await self._task
-            except (asyncio.CancelledError, Exception):  # noqa: BLE001
-                pass
+        await stop_task(self._task)
         self._disconnect()
+        c, self.http = self.http, None
+        if c is not None:
+            await c.aclose()
 
     def _disconnect(self) -> None:
         c, self.client = self.client, None
@@ -389,7 +405,7 @@ class AnycubicAdapter(Adapter):
             try:
                 c.disconnect()
                 c.loop_stop()
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001 – paho while shutting down (socket, thread state): nothing left to do
                 pass
 
     async def _run(self) -> None:
@@ -404,7 +420,9 @@ class AnycubicAdapter(Adapter):
                 if self.state["status"] != "offline" or self.state.get("error") != e.code:
                     log.info("Anycubic %s: %s %s", self.printer.get("host"), e.code, e.detail)
                     await self._changed({**empty_state(), "error": e.code if e.code == "lan_mode_off" else None})
-            except Exception as e:  # noqa: BLE001 – printer off, network gone
+            except Exception as e:  # noqa: BLE001 – printer off, network gone; the loop must keep reconnecting
+                if not isinstance(e, _UNREACHABLE):
+                    _errors.exception(f"{self.id}:session", "Anycubic %s: session", self.printer.get("host"))
                 if self.state["status"] != "offline":
                     log.info("Anycubic %s not reachable: %s", self.printer.get("host"), type(e).__name__)
                     await self._changed(empty_state())
@@ -413,7 +431,7 @@ class AnycubicAdapter(Adapter):
             delay = min(60.0, delay * 2)
 
     async def _session(self) -> None:
-        self.login = await handshake(self.printer["host"])
+        self.login = await handshake(self.printer["host"], self.http)
         c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"plateful-{uuid.uuid4().hex[:12]}")
         c.username_pw_set(self.login["username"], self.login["password"])
         c.tls_set_context(_tls())
@@ -786,19 +804,20 @@ class AnycubicAdapter(Adapter):
         return stored
 
     async def upload(self, path: Path, name: str) -> str:
-        info = await fetch_info(self.printer["host"])  # the upload URL carries a fresh token
+        info = await fetch_info(self.printer["host"], client=self.http)  # the upload URL carries a fresh token
         url = _on_host(self.printer["host"], (info or {}).get("fileUploadurl"), INFO_PORT)
         if not url:
             raise PrinterError("upload_failed", "the printer gave no upload address")
         size = path.stat().st_size
         try:
-            async with _http(900) as c:
+            async with _using(self.http) as c:
                 with open(path, "rb") as fh:
                     r = await c.post(
                         url,
                         data={"filename": name},
                         files={"gcode": (name, fh, "application/octet-stream")},
                         headers={"X-File-Length": str(size)},
+                        timeout=httpx.Timeout(900, connect=4),
                     )
         except httpx.HTTPError as e:
             raise PrinterError("upload_failed", type(e).__name__) from None  # the URL holds the token: not logged
