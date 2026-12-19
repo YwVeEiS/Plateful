@@ -275,7 +275,14 @@
 
   {#if status !== 'offline'}
     <div class="temps">
-      {#each temps as x (x.key)}<span><small>{x.label}</small>{x.text}</span>{/each}
+      {#each temps as x (x.key)}
+        <span data-temp={x.key}>
+          <small>
+            {#if x.color !== undefined}<i class="dot" class:none={!x.color} style:background={x.color}
+              ></i>{/if}{x.label}
+          </small>{x.text}
+        </span>
+      {/each}
     </div>
 
     {#if tools.length}
@@ -674,9 +681,22 @@
     flex-direction: column;
   }
   .temps small {
+    display: flex;
+    align-items: center;
+    gap: 5px;
     font-size: 12px;
     font-weight: 500;
     color: var(--text-2);
+  }
+  .temps .dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    flex: none;
+    box-shadow: inset 0 0 0 1px var(--separator);
+  }
+  .temps .dot.none {
+    background: transparent;
   }
   .tools {
     display: flex;

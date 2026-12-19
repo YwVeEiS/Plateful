@@ -128,7 +128,19 @@ function printer(id, status) {
       layers: 240,
       job_file: `${LONG}.gcode`,
       job_name: LONG,
-      temps: { nozzle: [{ cur: 215, target: 215 }], bed: { cur: 60, target: 60 } },
+      // the U1 (toolchanger): four nozzles, tool 2 in use and the idle ones warm, so the card has to pick one
+      temps: {
+        nozzle:
+          id === 1
+            ? [
+                { cur: 150, target: 0 },
+                { cur: 215, target: 215 },
+                { cur: 170, target: 170 },
+                { cur: 25, target: 0 },
+              ]
+            : [{ cur: 215, target: 215 }],
+        bed: { cur: 60, target: 60 },
+      },
       tools: [tool(0, '#FF3B30'), tool(1, '#34C759'), tool(2, '#007AFF'), tool(3, '#FFFFFF')],
       error: status === 'error' ? LONG : null,
       message: status === 'error' ? LONG : null,
@@ -136,7 +148,7 @@ function printer(id, status) {
       light: true,
       speed: 2,
       fans: { part: 1 },
-      active_tool: 0,
+      active_tool: id === 1 ? 1 : 0,
       skipped_objects: [],
       current_object: null,
       nozzle: null,
