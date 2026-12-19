@@ -1,10 +1,9 @@
-// German and English must have the same keys and placeholders, also in the area files locales/<lang>/*.js.
+// German and English must have the same keys and placeholders, in every area file locales/<lang>/**/*.js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync } from 'node:fs';
-import baseDe from './locales/de.js';
-import baseEn from './locales/en.js';
+import { readFileSync } from 'node:fs';
 import { mergeAreas } from './locales/merge.js';
+import { areaFiles, areaParts } from './locales/node.js';
 
 function flatten(obj, prefix = '') {
   return Object.entries(obj).flatMap(([k, v]) =>
@@ -12,21 +11,10 @@ function flatten(obj, prefix = '') {
   );
 }
 
-// like import.meta.glob('./locales/<lang>/*.js') in i18n.svelte.js
-const areaFiles = (lang) =>
-  readdirSync(new URL(`./locales/${lang}/`, import.meta.url))
-    .filter((f) => f.endsWith('.js'))
-    .sort();
-async function areas(lang) {
-  const out = {};
-  for (const f of areaFiles(lang)) out[`./locales/${lang}/${f}`] = (await import(`./locales/${lang}/${f}`)).default;
-  return out;
-}
-
-const partsDe = await areas('de');
-const partsEn = await areas('en');
-const D = Object.fromEntries(flatten(mergeAreas(baseDe, partsDe)));
-const E = Object.fromEntries(flatten(mergeAreas(baseEn, partsEn)));
+const partsDe = await areaParts('de');
+const partsEn = await areaParts('en');
+const D = Object.fromEntries(flatten(mergeAreas({}, partsDe)));
+const E = Object.fromEntries(flatten(mergeAreas({}, partsEn)));
 const vars = (s) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
 
 test('gleiche Schlüssel', () => {
@@ -37,20 +25,48 @@ test('gleiche Platzhalter', () => {
   for (const k of Object.keys(D)) assert.deepEqual(vars(E[k] ?? ''), vars(D[k]), k);
 });
 
+test('keine leeren Texte', () => {
+  for (const [lang, dict] of Object.entries({ de: D, en: E })) {
+    for (const [k, v] of Object.entries(dict)) {
+      assert.equal(typeof v, 'string', `${lang}: ${k}`);
+      assert.ok(v.trim(), `${lang}: ${k} ist leer`);
+    }
+  }
+});
+
 test('Bereichsdateien gibt es in beiden Sprachen', () => {
   assert.deepEqual(areaFiles('en'), areaFiles('de'));
 });
 
+test('Bereichsdateien sind nach Inhalt benannt, nicht nummeriert', () => {
+  for (const f of areaFiles('de')) assert.doesNotMatch(f, /\d\.js$/, f);
+});
+
 test('jede Bereichsdatei hat dieselben Schlüssel in beiden Sprachen', () => {
   for (const f of areaFiles('de')) {
-    const d = flatten(partsDe[`./locales/de/${f}`])
+    const d = flatten(partsDe[`./de/${f}`])
       .map(([k]) => k)
       .sort();
-    const e = flatten(partsEn[`./locales/en/${f}`])
+    const e = flatten(partsEn[`./en/${f}`])
       .map(([k]) => k)
       .sort();
     assert.ok(d.length, `${f} ist leer`);
     assert.deepEqual(e, d, f);
+  }
+});
+
+// mergeAreas stops at the first clash; this lists all of them with both files
+test('kein Bereich überschreibt einen Schlüssel eines anderen', () => {
+  for (const [lang, parts] of Object.entries({ de: partsDe, en: partsEn })) {
+    const where = {}; // text key → file
+    for (const [file, part] of Object.entries(parts)) {
+      for (const [k] of flatten(part)) (where[k] ??= []).push(file);
+    }
+    const keys = Object.keys(where);
+    const twice = keys.filter((k) => where[k].length > 1).map((k) => `${k}: ${where[k].join(', ')}`);
+    const textAndArea = keys.filter((k) => keys.some((o) => o.startsWith(`${k}.`)));
+    assert.deepEqual(twice, [], lang);
+    assert.deepEqual(textAndArea, [], lang);
   }
 });
 
@@ -63,17 +79,16 @@ test('Einmischen: ergänzt Bereiche, überschreibt nichts', () => {
   assert.throws(() => mergeAreas(base, { './de/a.js': { a: 'kein Bereich' } }), /defined twice: a/);
 });
 
-// i18n.svelte.js loads one chunk per language (locales/messages-<lang>.js, built with import.meta.glob, so only as text here)
-test('jede Sprache hat ihr Paket und einen Lader', async () => {
-  const { readFileSync } = await import('node:fs');
+// i18n.svelte.js loads one chunk per language (locales/<lang>.js, built with import.meta.glob, so only as text here)
+test('jede Sprache hat ihre Sammelstelle und einen Lader', () => {
   const read = (f) => readFileSync(new URL(f, import.meta.url), 'utf8');
   const i18n = read('./i18n.svelte.js');
   const langs = JSON.parse(i18n.match(/LANGUAGES = (\[[^\]]*\])/)[1].replace(/'/g, '"'));
   assert.deepEqual(langs, ['de', 'en']);
-  const bundle = (lang) => read(`./locales/messages-${lang}.js`).replace(/^\/\/.*\n/gm, '');
+  const code = (lang) => read(`./locales/${lang}.js`).replace(/^\/\/.*\n/gm, '');
   for (const lang of langs) {
-    assert.match(i18n, new RegExp(`${lang}: \\(\\) => import\\('\\./locales/messages-${lang}\\.js'\\)`), lang);
-    assert.equal(bundle(lang).replaceAll(`/${lang}`, '/LANG'), bundle('de').replaceAll('/de', '/LANG'), lang);
-    assert.match(bundle(lang), new RegExp(`import\\.meta\\.glob\\('\\./${lang}/\\*\\.js', \\{ eager: true`));
+    assert.match(i18n, new RegExp(`${lang}: \\(\\) => import\\('\\./locales/${lang}\\.js'\\)`), lang);
+    assert.equal(code(lang).replaceAll(`/${lang}/`, '/LANG/'), code('de').replaceAll('/de/', '/LANG/'), lang);
+    assert.match(code(lang), new RegExp(`import\\.meta\\.glob\\('\\./${lang}/\\*\\*/\\*\\.js', \\{ eager: true`));
   }
 });

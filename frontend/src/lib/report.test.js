@@ -1,22 +1,13 @@
 // "What does this message mean?" (B2): view of the explain items, texts complete in de/en.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
-import baseDe from './locales/de.js';
-import baseEn from './locales/en.js';
-import { mergeAreas } from './locales/merge.js';
+import { readFileSync } from 'node:fs';
+import { dictionary } from './locales/node.js';
 import { TOPICS, KLIPPER, reportView, heaterName, codeText } from './report.js';
 
-async function dict(base, lang) {
-  const parts = {};
-  for (const f of readdirSync(new URL(`./locales/${lang}/`, import.meta.url)).filter((x) => x.endsWith('.js'))) {
-    parts[f] = (await import(`./locales/${lang}/${f}`)).default;
-  }
-  return mergeAreas(base, parts);
-}
 const lookup = (o, key) => key.split('.').reduce((a, k) => (a == null ? a : a[k]), o);
-const de = await dict(baseDe, 'de');
-const en = await dict(baseEn, 'en');
+const de = await dictionary('de');
+const en = await dictionary('en');
 const tr = (d) => (key, vars) => {
   let s = lookup(d, key);
   if (typeof s !== 'string') return key;

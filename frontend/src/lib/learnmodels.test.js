@@ -1,22 +1,13 @@
 // Learning models (B9): picker groups, links, and texts for every model the backend marks with learn=True.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
-import baseDe from './locales/de.js';
-import baseEn from './locales/en.js';
-import { mergeAreas } from './locales/merge.js';
+import { readFileSync } from 'node:fs';
+import { dictionary } from './locales/node.js';
 import { sampleGroups, watchKey, checkKey, nextKey, nextHref } from './learnmodels.js';
 
-async function dict(base, lang) {
-  const parts = {};
-  for (const f of readdirSync(new URL(`./locales/${lang}/`, import.meta.url)).filter((x) => x.endsWith('.js'))) {
-    parts[f] = (await import(`./locales/${lang}/${f}`)).default;
-  }
-  return mergeAreas(base, parts);
-}
 const lookup = (o, key) => key.split('.').reduce((a, k) => (a == null ? a : a[k]), o);
-const de = await dict(baseDe, 'de');
-const en = await dict(baseEn, 'en');
+const de = await dictionary('de');
+const en = await dictionary('en');
 
 const backend = readFileSync(new URL('../../../backend/app/samples.py', import.meta.url), 'utf8');
 const catalog = backend.match(/^CATALOG = \(([\s\S]*?)\n\)/m)[1];
