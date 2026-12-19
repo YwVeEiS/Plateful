@@ -18,34 +18,39 @@ from __future__ import annotations
 
 import configparser
 
+from .types import JSON, Tool
+
+# officiall_filas_list.cfg: "types" | "colors" | "vendors" → number → value
+Filas = dict[str, dict[int, str]]
+
 FILAS_URL = "/server/files/config/officiall_filas_list.cfg"
 LANES_PER_BOX = 4
 MAX_BOXES = 4
 MAX_TOOLS = 16  # value_t0 … value_t15
 
 
-def _int(v, default: int = 0) -> int:
+def _int(v: object, default: int = 0) -> int:
     try:
         return int(str(v).strip().strip("'\""))
     except (TypeError, ValueError):
         return default
 
 
-def box_count(variables: dict) -> int:
+def box_count(variables: JSON) -> int:
     """Number of boxes in use; 0 = no box, switched off or not a QIDI printer."""
     if not isinstance(variables, dict) or _int(variables.get("enable_box")) != 1:
         return 0
     return max(0, min(MAX_BOXES, _int(variables.get("box_count"))))
 
 
-def parse_filas(text: str) -> dict:
+def parse_filas(text: str) -> Filas:
     """officiall_filas_list.cfg → {"types": {n: "PLA"}, "colors": {n: "#RRGGBB"}, "vendors": {n: "QIDI"}}."""
     cp = configparser.ConfigParser(interpolation=None, strict=False)
     try:
         cp.read_string(text)
     except configparser.Error:
         return {}
-    out: dict[str, dict[int, str]] = {"types": {}, "colors": {}, "vendors": {}}
+    out: Filas = {"types": {}, "colors": {}, "vendors": {}}
     for name in cp.sections():
         if name.startswith("fila") and name[4:].isdigit():
             t = cp[name].get("type") or cp[name].get("filament")
@@ -69,9 +74,9 @@ def label(i: int) -> str:
     return f"{i // LANES_PER_BOX + 1}{'ABCD'[i % LANES_PER_BOX]}"
 
 
-def tools(variables: dict, filas: dict) -> list[dict]:
+def tools(variables: JSON, filas: Filas) -> list[Tool]:
     """One tool per lane, in the form of the adapters' state["tools"]."""
-    out = []
+    out: list[Tool] = []
     types, colors, vendors = (filas.get(k) or {} for k in ("types", "colors", "vendors"))
     for i in range(box_count(variables) * LANES_PER_BOX):
         state = variables.get(f"slot{i}")

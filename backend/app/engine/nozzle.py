@@ -9,6 +9,8 @@ supported by this Orca version (no ``nozzle_volume_type``).
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
+from typing import Any
 
 from . import catalog, machines
 from .profiles import ProfileError, first_value
@@ -25,7 +27,7 @@ def _num(v) -> float | None:
         return None
 
 
-def effective_type(settings: dict | None, state: dict | None) -> str | None:
+def effective_type(settings: dict | None, state: Mapping[str, Any] | None) -> str | None:
     """Nozzle type for slicing: the printer setting, else what the printer reports, else None (= profile)."""
     t = (settings or {}).get("nozzle_type")
     if t in HRC:

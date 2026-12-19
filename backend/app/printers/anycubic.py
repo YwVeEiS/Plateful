@@ -34,6 +34,7 @@ import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
@@ -41,7 +42,8 @@ import paho.mqtt.client as mqtt
 
 from ..background import LogThrottle, stop_task
 from . import aes
-from .base import BUSY, Adapter, PrinterError, empty_state
+from .base import BUSY, Adapter, OnChange, PrinterError, empty_state
+from .types import JSON, Camera, JobOptions, PrinterState, Status, Tool
 
 log = logging.getLogger("plateful.anycubic")
 _errors = LogThrottle(log)
@@ -80,10 +82,10 @@ MODELS = {
 }
 ENCLOSED = ("20025", "20029")  # chamber temperature, chamber light
 NO_CAMERA = ("20021", "20022", "20023")
-ACE_MODELS = {40001: "ACE Pro", 40002: "ACE 2"}
+ACE_MODELS: dict[int | None, str] = {40001: "ACE Pro", 40002: "ACE 2"}
 
 # project.state → (status, stage)
-JOB_STATES = {
+JOB_STATES: dict[str, tuple[Status, str | None]] = {
     "init": ("preparing", "working"),
     "downloading": ("preparing", "working"),
     "checking": ("preparing", "working"),
@@ -149,7 +151,7 @@ SAFE_NAME = re.compile(r"[^A-Za-z0-9 ._()+\-]")
 
 
 class LanModeOff(PrinterError):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__("lan_mode_off")
 
 
@@ -174,7 +176,7 @@ async def _using(client: httpx.AsyncClient | None) -> AsyncIterator[httpx.AsyncC
         yield c
 
 
-def _int(v) -> int | None:
+def _int(v: Any) -> int | None:
     if isinstance(v, bool):
         return None
     if isinstance(v, int):
@@ -186,7 +188,7 @@ def _int(v) -> int | None:
     return None
 
 
-def _hex(rgb) -> str | None:
+def _hex(rgb: Any) -> str | None:
     if isinstance(rgb, list) and len(rgb) >= 3 and all(isinstance(x, int) for x in rgb[:3]):
         return "#" + "".join(f"{max(0, min(255, x)):02X}" for x in rgb[:3])
     return None
@@ -200,7 +202,7 @@ def _rgb(color: str | None) -> list[int]:
         return [255, 255, 255]
 
 
-def _on_host(host: str, supplied, default_port: int) -> str | None:
+def _on_host(host: str, supplied: Any, default_port: int) -> str | None:
     """A URL the printer gave, moved to the host we talk to: only port, path and query are taken from it
     (a device answering at the address must not send Plateful elsewhere)."""
     if not isinstance(supplied, str) or not supplied:
@@ -219,7 +221,7 @@ def sign(token: str, ts: int, nonce: str) -> str:
     return hashlib.md5((first + str(ts) + nonce).encode()).hexdigest()
 
 
-def decrypt_login(info_b64: str, token: str, iv_source: str) -> dict:
+def decrypt_login(info_b64: str, token: str, iv_source: str) -> JSON:
     iv = iv_source.encode()[:16].ljust(16, b"\0")
     try:
         plain = aes.decrypt_cbc(base64.b64decode(info_b64), token[16:32].encode(), iv)
@@ -231,7 +233,7 @@ def decrypt_login(info_b64: str, token: str, iv_source: str) -> dict:
     return data
 
 
-async def fetch_info(host: str, timeout: float = 6, client: httpx.AsyncClient | None = None) -> dict | None:
+async def fetch_info(host: str, timeout: float = 6, client: httpx.AsyncClient | None = None) -> JSON | None:
     """The printer's discovery document, or None if nothing Anycubic-like answers."""
     async with _using(client) as c:
         try:
@@ -249,7 +251,7 @@ async def fetch_info(host: str, timeout: float = 6, client: httpx.AsyncClient | 
     return info
 
 
-async def handshake(host: str, client: httpx.AsyncClient | None = None) -> dict:
+async def handshake(host: str, client: httpx.AsyncClient | None = None) -> JSON:
     """Sign-in for the broker: {host, port, username, password, device_id, model_id, serial, name}."""
     info = await fetch_info(host, client=client)
     if info is None:
@@ -294,7 +296,7 @@ async def handshake(host: str, client: httpx.AsyncClient | None = None) -> dict:
     }
 
 
-def model_for(model_id) -> str | None:
+def model_for(model_id: Any) -> str | None:
     """Machine profile for a model id (the ones Orca has, the S1 Max from Plateful's extra profiles)."""
     name = {"20024": "Anycubic Kobra 3", "20025": "Anycubic Kobra S1", "20029": "Anycubic Kobra S1 Max"}.get(
         str(model_id)
@@ -302,7 +304,7 @@ def model_for(model_id) -> str | None:
     return f"orca:{name} 0.4 nozzle" if name else None
 
 
-async def probe(host: str, timeout: float = 4) -> dict | None:
+async def probe(host: str, timeout: float = 4) -> JSON | None:
     """Is there an Anycubic printer at host? Raises LanModeOff when it is one with LAN Mode off."""
     info = await fetch_info(host, timeout)
     if info is None or "modelId" not in info:
@@ -342,15 +344,15 @@ def gcode_filaments(path: Path) -> tuple[list[str], list[str]]:
     return colors, types
 
 
-def ams_settings(mapping: list[int], tools: list[dict], colors: list[str], types: list[str]) -> dict:
+def ams_settings(mapping: list[int], tools: list[Tool], colors: list[str], types: list[str]) -> JSON:
     """print/start's filament mapping: one entry per used filament, ams_index = ACE slot (box*4 + slot)."""
     used = [(i, m) for i, m in enumerate(mapping) if m is not None and m >= 0]
     if not used or all(m == EXTERNAL_SPOOL for _, m in used):
         return {"use_ams": False, "ams_box_mapping": []}
     by_index = {t["index"]: t for t in tools}
-    out = []
+    out: list[JSON] = []
     for i, m in used:
-        t = by_index.get(m) or {}
+        t: Tool | JSON = by_index.get(m) or {}
         paint = colors[i] if i < len(colors) and colors[i] else t.get("color")
         out.append(
             {
@@ -369,20 +371,20 @@ class AnycubicAdapter(Adapter):
     # LAN Mode: temperatures, light, speed and fans (fans and speed only during a print, see control())
     CAPS = {"temp_control": True, "fan_control": "printing", "speed_levels": 3, "experimental": "anycubic"}
 
-    def __init__(self, printer, on_change):
+    def __init__(self, printer: JSON, on_change: OnChange) -> None:
         super().__init__(printer, on_change)
         self.loop: asyncio.AbstractEventLoop | None = None
         self.client: mqtt.Client | None = None
-        self.login: dict | None = None
+        self.login: JSON | None = None
         self.connected = False
-        self.raw: dict = {}  # last data per report type
-        self.boxes: dict[int, dict] = {}  # ACE units by id, slots merged by index
+        self.raw: JSON = {}  # last data per report type
+        self.boxes: dict[int, JSON] = {}  # ACE units by id, slots merged by index
         self.reason: int | None = None  # last code the printer gave with a print report
-        self._inbox: asyncio.Queue = asyncio.Queue()
-        self._task: asyncio.Task | None = None
+        self._inbox: asyncio.Queue[tuple[str | None, bytes]] = asyncio.Queue()
+        self._task: asyncio.Task[None] | None = None
         self._last_msg = 0.0
-        self._start_wait: asyncio.Future | None = None
-        self._video_wait: asyncio.Future | None = None
+        self._start_wait: asyncio.Future[Any] | None = None
+        self._video_wait: asyncio.Future[Any] | None = None
         self.http: httpx.AsyncClient | None = None  # handshake and upload over HTTP; MQTT has its own client
 
     # --- connection --------------------------------------------------------------------
@@ -465,20 +467,21 @@ class AnycubicAdapter(Adapter):
             if time.monotonic() - self._last_msg > STALE_AFTER:
                 raise ConnectionError("no reports")
 
-    def _on_connect(self, c, userdata, flags, rc, props=None):
+    def _on_connect(self, c: mqtt.Client, userdata: object, flags: object, rc: object, props: object = None) -> None:
         if getattr(rc, "is_failure", False) or (isinstance(rc, int) and rc != 0):
             self._post("__disconnect__", b"")
             return
         self.connected = True
-        c.subscribe(f"{PREFIX}/printer/public/{self.login['model_id']}/{self.login['device_id']}/#")
+        login = self.login or {}
+        c.subscribe(f"{PREFIX}/printer/public/{login['model_id']}/{login['device_id']}/#")
         self._post("__connected__", b"")
 
-    def _on_disconnect(self, *args):
+    def _on_disconnect(self, *args: object) -> None:
         if self.connected:
             self.connected = False
             self._post("__disconnect__", b"")
 
-    def _on_message(self, c, userdata, msg):
+    def _on_message(self, c: mqtt.Client, userdata: object, msg: mqtt.MQTTMessage) -> None:
         self._post(msg.topic, msg.payload)
 
     def _post(self, topic: str, payload: bytes) -> None:
@@ -486,7 +489,7 @@ class AnycubicAdapter(Adapter):
             self.loop.call_soon_threadsafe(self._inbox.put_nowait, (topic, payload))
 
     # --- messages ------------------------------------------------------------------------
-    def publish(self, mtype: str, action: str, data) -> None:
+    def publish(self, mtype: str, action: str, data: Any) -> None:
         if not self.client or not self.connected or not self.login:
             raise PrinterError("printer_offline")
         body = {
@@ -513,7 +516,7 @@ class AnycubicAdapter(Adapter):
         if topic == "__connected__":
             return True
         try:
-            obj = json.loads(payload)
+            obj: Any = json.loads(payload)
         except (ValueError, TypeError):
             return False
         if not isinstance(obj, dict) or topic.endswith("/response"):
@@ -555,7 +558,7 @@ class AnycubicAdapter(Adapter):
             return bool(boxes)
         if mtype == "light":
             if isinstance(data, dict):
-                lights = data.get("lights") if isinstance(data.get("lights"), list) else [data]
+                lights: Any = data.get("lights") if isinstance(data.get("lights"), list) else [data]
                 if action == "control" and code not in (None, 200):
                     return False  # a refused command: keep the last real reading
                 for li in lights:
@@ -573,8 +576,10 @@ class AnycubicAdapter(Adapter):
             return True
         return False
 
-    def _merge_box(self, b: dict) -> None:
+    def _merge_box(self, b: JSON) -> None:
         bid = _int(b["id"])
+        if bid is None:  # the caller only passes boxes with an id
+            return
         box = self.boxes.setdefault(bid, {"id": bid, "slots": {}})
         for k, v in b.items():
             if k == "slots" and isinstance(v, list):
@@ -589,7 +594,7 @@ class AnycubicAdapter(Adapter):
     def model_id(self) -> str:
         return (self.login or {}).get("model_id") or ""
 
-    def normalize(self) -> dict:
+    def normalize(self) -> PrinterState:
         st = empty_state()
         if not self.connected:
             return st
@@ -657,8 +662,9 @@ class AnycubicAdapter(Adapter):
         st["tools"], st["active_tool"] = self._tools()
         return st
 
-    def _tools(self) -> tuple[list[dict], int | None]:
-        tools, active = [], None
+    def _tools(self) -> tuple[list[Tool], int | None]:
+        tools: list[Tool] = []
+        active: int | None = None
         for pos, bid in enumerate(sorted(self.boxes)):
             box = self.boxes[bid]
             unit = ACE_MODELS.get(_int(box.get("model_id")), "ACE")
@@ -714,7 +720,7 @@ class AnycubicAdapter(Adapter):
         return tools, active
 
     # --- camera ------------------------------------------------------------------------------
-    def camera(self) -> dict | None:
+    def camera(self) -> Camera | None:
         if self.model_id() in NO_CAMERA or (self.raw.get("peripherie") or {}).get("camera") == 0:
             return None
         url = (
@@ -753,7 +759,7 @@ class AnycubicAdapter(Adapter):
         self.publish("print", "stop" if action == "cancel" else action, {"taskid": "-1"})
         self.poll()
 
-    async def control(self, kind: str, args: dict) -> None:
+    async def control(self, kind: str, args: JSON) -> None:
         if kind == "light":
             on = bool(args.get("on"))
             self.publish("light", "control", {"type": 2, "status": 1 if on else 0, "brightness": 100 if on else 0})
@@ -780,16 +786,16 @@ class AnycubicAdapter(Adapter):
                 level = int(args.get("level") or 2)
                 settings = {"print_speed_mode": max(1, min(3, level))}
             else:
-                key = {"part": "fan_speed_pct", "aux": "aux_fan_speed_pct"}.get(args.get("name"))
-                if not key:
+                fan_key = {"part": "fan_speed_pct", "aux": "aux_fan_speed_pct"}.get(args.get("name") or "")
+                if not fan_key:
                     raise PrinterError("invalid_action")
-                settings = {key: int(round(max(0.0, min(1.0, float(args.get("speed") or 0))) * 100))}
+                settings = {fan_key: int(round(max(0.0, min(1.0, float(args.get("speed") or 0))) * 100))}
             self.publish("print", "update", {"taskid": "-1", "settings": settings})
         else:
             raise PrinterError("not_supported")
         self.poll()
 
-    async def send_job(self, path, remote_name: str, mapping: list[int], start: bool, options: dict) -> str:
+    async def send_job(self, path: Path, remote_name: str, mapping: list[int], start: bool, options: JobOptions) -> str:
         if not self.connected:
             raise PrinterError("printer_offline")
         path = Path(path)
@@ -833,7 +839,7 @@ class AnycubicAdapter(Adapter):
         kept = (answer.get("data") or {}).get("gcode") if isinstance(answer.get("data"), dict) else None
         return kept if isinstance(kept, str) and not SAFE_NAME.search(kept) and kept.endswith(".gcode") else name
 
-    def start_messages(self, name: str, path: Path, settings: dict, options: dict) -> list[dict]:
+    def start_messages(self, name: str, path: Path, settings: JSON, options: JobOptions) -> list[JSON]:
         """The start in two shapes: the short one confirmed on a Kobra S1 (firmware 2.7.2.7) first; the longer one
         anycubic_ha_local sends on an S1 Max only if the printer turns the first down as invalid (10110)."""
         short = {
@@ -866,7 +872,7 @@ class AnycubicAdapter(Adapter):
         }
         return [short, long]
 
-    async def start_print(self, name: str, path: Path, settings: dict, options: dict) -> None:
+    async def start_print(self, name: str, path: Path, settings: JSON, options: JobOptions) -> None:
         shapes = await asyncio.to_thread(self.start_messages, name, path, settings, options)
         for n, data in enumerate(shapes):
             self._start_wait = asyncio.get_running_loop().create_future()

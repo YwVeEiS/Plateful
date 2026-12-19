@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import json
 import shutil
+from collections.abc import Mapping
+from typing import Any
 
 from fastapi import APIRouter
 
@@ -12,13 +14,14 @@ from .. import config, db, hooks
 from ..db import rows
 from ..printers.base import BUSY
 from ..printers.manager import manager
+from ..printers.types import PrinterState
 from . import jobs
 from .common import _now, _slice_tasks, log
 
 router = APIRouter(prefix="/api", tags=["printing"])
 
 
-async def on_printer_change(printer_id: int, prev: dict, cur: dict) -> None:
+async def on_printer_change(printer_id: int, prev: Mapping[str, Any], cur: PrinterState) -> None:
     conn = db.connect()
     changed = []
     ended: list[tuple[int, float]] = []  # (job, printed share) for the usage
@@ -63,7 +66,7 @@ async def on_printer_change(printer_id: int, prev: dict, cur: dict) -> None:
         await hooks.run(hooks.job_ended, jid, sid, part, what="job_ended")  # stats, spools
 
 
-async def _jobs_updated(printer_id: int, prev: dict, cur: dict) -> None:
+async def _jobs_updated(printer_id: int, prev: Mapping[str, Any], cur: PrinterState) -> None:
     await hooks.run(hooks.jobs_updated, printer_id, prev, cur, what="jobs_updated")  # calibration, maintenance
 
 

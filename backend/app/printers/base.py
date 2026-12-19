@@ -1,6 +1,7 @@
 """Common shape for all printer connections.
 
-Each adapter holds a connection to the printer and delivers a uniform state:
+Each adapter holds a connection to the printer and delivers a uniform state (types.PrinterState, the tools are
+types.Tool):
 
     status     offline | idle | preparing | printing | paused | finished | error
     stage      step before the print (heating_bed, leveling, …) or None
@@ -22,22 +23,28 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Awaitable, Callable
+from pathlib import Path
+from typing import Any
 
 from .. import db
 from . import slots
+from .types import JSON, Camera, Capabilities, JobOptions, PrinterState, Tool
+
+# called with the printer id whenever the state changed (Manager._on_change)
+OnChange = Callable[[int], Awaitable[None]]
 
 STATUSES = ("offline", "idle", "preparing", "printing", "paused", "finished", "error")
 
 
 class PrinterError(Exception):
-    def __init__(self, code: str, detail: str = "", **extra):
+    def __init__(self, code: str, detail: str = "", **extra: Any) -> None:
         super().__init__(f"{code}: {detail}")
         self.code = code
         self.detail = detail
         self.extra = extra
 
 
-def empty_state() -> dict:
+def empty_state() -> PrinterState:
     return {
         "status": "offline",
         "stage": None,
@@ -68,7 +75,7 @@ def empty_state() -> dict:
 # Each adapter overrides the defaults in CAPS (before the printer is connected) and in capabilities() (what the
 # connected printer reports). The model's own (bed size, G-code flavor, …) come from catalog.capabilities();
 # manager.capabilities_for() puts both together, /api/printers and /api/catalog deliver them.
-CAPABILITIES: dict = {
+CAPABILITIES: Capabilities = {
     "can_remap": False,  # takes another filament → slot assignment at the start, without new G-code
     "bed_level_option": False,  # start option: level the bed (switch when preparing a print)
     "timelapse_option": False,  # start option: record a timelapse
@@ -99,27 +106,28 @@ BUSY = ("printing", "paused", "preparing")
 
 class Adapter:
     protocol = ""
-    CAPS: dict = {}  # this kind of printer's values that differ from CAPABILITIES
+    CAPS: Capabilities = {}  # this kind of printer's values that differ from CAPABILITIES
 
     @classmethod
-    def static_capabilities(cls, printer: dict) -> dict:
+    def static_capabilities(cls, printer: JSON) -> Capabilities:
         """Capabilities from the printer's settings alone (protocol, model), before it's connected."""
         return {**CAPABILITIES, **cls.CAPS}
 
-    def capabilities(self, printer: dict | None = None) -> dict:
+    def capabilities(self, printer: JSON | None = None) -> Capabilities:
         """Capabilities of the connected printer: the static ones plus what it reported (e.g. a QIDI Box).
         `printer`: the settings to take the static ones from, if not the current (e.g. a model being changed)."""
         return self.static_capabilities(printer or self.printer)
 
-    def __init__(self, printer: dict, on_change: Callable[[int], Awaitable[None]]) -> None:
+    def __init__(self, printer: JSON, on_change: OnChange) -> None:
         self.printer = printer
         self.on_change = on_change
         self.state = empty_state()
-        self.reported_tools: list[dict] = []  # tools as the printer reports them, before the entries from slots.py
+        self.reported_tools: list[Tool] = []  # tools as the printer reports them, before the entries from slots.py
 
     @property
     def id(self) -> int:
-        return self.printer["id"]
+        printer_id: int = self.printer["id"]
+        return printer_id
 
     async def start(self) -> None:  # connect, start the loop
         raise NotImplementedError
@@ -127,7 +135,7 @@ class Adapter:
     async def stop(self) -> None:
         raise NotImplementedError
 
-    async def _changed(self, new: dict) -> None:
+    async def _changed(self, new: PrinterState) -> None:
         new["updated"] = time.time()
         self.reported_tools = new.get("tools") or []
         new["tools"] = self.apply_slots(self.reported_tools)
@@ -137,7 +145,7 @@ class Adapter:
         if any(old.get(k) != new.get(k) for k in keys):
             await self.on_change(self.id)
 
-    def apply_slots(self, tools: list[dict]) -> list[dict]:
+    def apply_slots(self, tools: list[Tool]) -> list[Tool]:
         """Apply the filament set by hand (slots.py); drop entries the printer contradicts and save that."""
         settings = self.printer.get("settings")
         if not isinstance(settings, dict) or not settings.get("slots"):
@@ -160,12 +168,12 @@ class Adapter:
         """After the entries changed: apply them to the current state right away."""
         await self._changed({**self.state, "tools": self.reported_tools})
 
-    async def set_filament(self, index: int, entry: dict, info: dict) -> None:
+    async def set_filament(self, index: int, entry: JSON, info: JSON) -> None:
         """Write the filament of a slot to the printer (entry from slots.py, info: temp_min/max, bambu_id)."""
         raise PrinterError("not_supported")
 
     # --- Aktionen --------------------------------------------------------------
-    async def send_job(self, path, remote_name: str, mapping: list[int], start: bool, options: dict) -> str:
+    async def send_job(self, path: Path, remote_name: str, mapping: list[int], start: bool, options: JobOptions) -> str:
         """Transfer the file and (if start) print. mapping[i] = tool/slot for filament i (-1 = unused).
         Returns the file name under which the printer reports the job."""
         raise NotImplementedError
@@ -173,7 +181,7 @@ class Adapter:
     async def command(self, action: str) -> None:  # pause | resume | cancel
         raise NotImplementedError
 
-    async def control(self, kind: str, args: dict) -> None:
+    async def control(self, kind: str, args: JSON) -> None:
         """Steuerbefehl: light{on}, temp{heater, index, target}, speed{level}, fan{name, speed},
         home{}, move{axis, dist}, filament{action, tool}, gcode{script}, macro{name}."""
         raise PrinterError("not_supported")
@@ -182,7 +190,7 @@ class Adapter:
         """Skip objects of the running print (ids from engine/objects.py)."""
         raise PrinterError("not_supported")
 
-    def printer_objects(self) -> list[dict]:
+    def printer_objects(self) -> list[JSON]:
         """Objects of the running print as the printer knows them (Klipper), else empty: then the slice's."""
         return []
 
@@ -190,15 +198,15 @@ class Adapter:
         """Link a spool at the printer (only where the printer books usage itself, e.g. U1 with SpoolLink)."""
         return None
 
-    async def macros(self) -> list[dict]:
+    async def macros(self) -> list[JSON]:
         return []
 
     # --- Timelapse (files on the printer) ---
-    async def timelapses(self) -> list[dict]:
+    async def timelapses(self) -> list[JSON]:
         """[{"name", "size", "modified" (Unix time), "thumb": name of the preview image or None}]"""
         raise PrinterError("not_supported")
 
-    async def timelapse_fetch(self, name: str, dest) -> None:
+    async def timelapse_fetch(self, name: str, dest: Path) -> None:
         """Download a video to `dest` (Path)."""
         raise PrinterError("not_supported")
 
@@ -208,11 +216,11 @@ class Adapter:
     async def timelapse_delete(self, name: str, thumb: str | None) -> None:
         raise PrinterError("not_supported")
 
-    async def console(self) -> list[dict]:
+    async def console(self) -> list[JSON]:
         """Last lines of the console: [{"time", "type": command|response, "text"}]."""
         return []
 
-    def camera(self) -> dict | None:
+    def camera(self) -> Camera | None:
         """Built-in camera: {"kind": "snapshot"|"bambu", ...} or None."""
         return None
 
