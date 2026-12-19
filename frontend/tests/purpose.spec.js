@@ -2,7 +2,7 @@
 // and ironing, outdoors suggests ASA), changing a value by hand turns the chip off, ⓘ at quality, supports,
 // brim, strength and build plate opens a sheet. German and English, light and dark, 320 px and desktop.
 import { test, expect } from '@playwright/test';
-import { answer, cubeStl } from './fixtures/api.js';
+import { answer, cubeStl, CAPS } from './fixtures/api.js';
 
 const printer = {
   id: 3,
@@ -15,6 +15,7 @@ const printer = {
   settings: { plate: 'textured' },
   plate_clear: true,
   power_w_default: 120,
+  capabilities: CAPS.bambu_p1s,
   cameras: [],
   state: {
     status: 'idle',

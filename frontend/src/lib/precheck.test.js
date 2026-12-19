@@ -20,8 +20,8 @@ import {
 import { materialKey, bedFit, betterBed, enclosed, MATERIALS } from './materials.js';
 
 const PLATES = ['textured', 'smooth', 'shimmer', 'supertack', 'cool', 'engineering'];
-const bambu = { protocol: 'bambu', enclosed: true, plates: PLATES };
-const u1 = { protocol: 'moonraker', enclosed: false, plates: ['textured', 'smooth', 'shimmer'] };
+const bambu = { filamentSystem: 'ams', enclosed: true, plates: PLATES };
+const u1 = { filamentSystem: 'toolchanger', enclosed: false, plates: ['textured', 'smooth', 'shimmer'] };
 const slot = (index, label, extra = {}) => ({ index, label, ...extra });
 const fil = (type, tool = null, i = 0) => ({ i, type, tool });
 const ids = (xs) => xs.map((x) => x.id);
@@ -249,7 +249,7 @@ test('precheck: all together, nothing for a plain PLA print', () => {
 });
 
 test('lanes set by hand: filament n has to come from lane n', () => {
-  const klipper = { protocol: 'moonraker', enclosed: false, plates: ['textured'], fixedLanes: true };
+  const klipper = { filamentSystem: null, enclosed: false, plates: ['textured'], fixedLanes: true };
   const ok = [fil('PLA', slot(0, '1'), 0), fil('PLA', slot(1, '2'), 1)];
   assert.deepEqual(checkLanes({ printer: klipper, filaments: ok }), []);
   const swapped = [fil('PLA', slot(1, '2'), 0), fil('PLA', slot(0, '1'), 1)];
