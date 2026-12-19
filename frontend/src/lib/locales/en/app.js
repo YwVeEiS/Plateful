@@ -1,0 +1,40 @@
+// App frame: navigation, shared buttons, about.
+export default {
+  app: {
+    tagline: '3D printing, as easy as it should be.',
+  },
+  nav: {
+    printers: 'Printers',
+    print: 'Print',
+    library: 'Library',
+    more: 'More',
+  },
+  common: {
+    save: 'Save',
+    saved: 'Saved',
+    cancel: 'Cancel',
+    done: 'Done',
+    next: 'Next',
+    back: 'Back',
+    close: 'Close',
+    delete: 'Delete',
+    copy: 'Copy',
+    copied: 'Copied',
+    share: 'Share',
+    loading: 'Loading …',
+    retry: 'Try again',
+    optional: 'optional',
+    soon: 'soon',
+    show: 'Show',
+    hide: 'Hide',
+  },
+  about: {
+    title: 'About Plateful',
+    text: 'A browser slicer and control center for your 3D printers. Slicing runs on your own server with OrcaSlicer.',
+    version_app: 'App',
+    version_server: 'Server',
+    source: 'Source code',
+    server: 'Connected to',
+    change_server: 'Change server',
+  },
+};

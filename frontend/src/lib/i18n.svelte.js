@@ -1,11 +1,11 @@
 // Translations: t('area.key', {placeholder}). If a text is missing in English, the German one applies.
-// Only the active language is loaded (one chunk per language, locales/messages-<lang>.js); German as the
+// Only the active language is loaded (one chunk per language, locales/<lang>.js); German as the
 // fallback only once a key is missing. main.js waits for the first language before the app starts.
 import { reloadOnce } from './lazy.svelte.js';
 
 const loaders = {
-  de: () => import('./locales/messages-de.js'),
-  en: () => import('./locales/messages-en.js'),
+  de: () => import('./locales/de.js'),
+  en: () => import('./locales/en.js'),
 };
 export const LANGUAGES = ['de', 'en'];
 const FALLBACK = 'de';

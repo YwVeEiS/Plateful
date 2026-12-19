@@ -6,9 +6,8 @@
   import Segmented from '../../components/Segmented.svelte';
   import AccentPicker from '../../components/AccentPicker.svelte';
   import { t, detect } from '../../lib/i18n.svelte.js';
-  import { session, setSetting } from '../../lib/session.svelte.js';
+  import { session, setting, setSetting } from '../../lib/session.svelte.js';
 
-  const s = $derived(session.user.settings);
   const themes = $derived([
     { value: 'auto', label: t('appearance.theme_auto') },
     { value: 'light', label: t('appearance.theme_light') },
@@ -26,7 +25,7 @@
     <div class="pad">
       <Segmented
         options={themes}
-        value={s.theme}
+        value={setting('theme')}
         label={t('appearance.theme')}
         onchange={(v) => setSetting('theme', v)}
       />
@@ -35,7 +34,7 @@
 
   <List header={t('appearance.accent')}>
     <AccentPicker
-      value={s.accent}
+      value={setting('accent')}
       allowDefault
       defaultAccent={session.app.accent}
       onchange={(v) => setSetting('accent', v)}
@@ -46,7 +45,7 @@
     {#each languages as [code, label] (code)}
       <Row title={label} onclick={() => setSetting('language', code)}>
         {#snippet trailing()}
-          {#if s.language === code}<span class="check"><Icon name="check" size={20} stroke={2.4} /></span>{/if}
+          {#if setting('language') === code}<span class="check"><Icon name="check" size={20} stroke={2.4} /></span>{/if}
         {/snippet}
       </Row>
     {/each}

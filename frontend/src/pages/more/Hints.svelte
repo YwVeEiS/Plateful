@@ -7,7 +7,7 @@
   import Switch from '../../components/Switch.svelte';
   import { t } from '../../lib/i18n.svelte.js';
   import { toast } from '../../lib/ui.svelte.js';
-  import { session, setSetting } from '../../lib/session.svelte.js';
+  import { session, setting, setSetting } from '../../lib/session.svelte.js';
   import { hintPrefs, isExpert } from '../../lib/hints.js';
 
   const s = $derived(session.user.settings);
@@ -48,7 +48,7 @@
       <Row title={t('appearance.firstlayer_on')}>
         {#snippet trailing()}
           <Switch
-            checked={!!s.first_layer}
+            checked={setting('first_layer')}
             label={t('appearance.firstlayer_on')}
             onchange={(v) => setSetting('first_layer', v)}
           />
