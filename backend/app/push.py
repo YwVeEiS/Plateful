@@ -179,6 +179,7 @@ async def test_action(body: TestActionIn, user: dict = Depends(current_user)):
 
 
 def _send_one(sub: dict, payload: str) -> int:
+    import requests  # comes with pywebpush
     from pywebpush import WebPushException, webpush  # optional: not on the device (requirements-device.txt)
 
     try:
@@ -195,8 +196,11 @@ def _send_one(sub: dict, payload: str) -> int:
         code = e.response.status_code if e.response is not None else 0
         log.info("Push an %s…: %s", sub["endpoint"][:40], code or e)
         return code
-    except Exception as e:  # noqa: BLE001
+    except (requests.RequestException, ValueError, TypeError) as e:  # push service unreachable, broken subscription
         log.info("Push: %s", e)
+        return 0
+    except Exception:  # noqa: BLE001 – one recipient must not stop the others
+        log.exception("Push")
         return 0
 
 

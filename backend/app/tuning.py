@@ -15,6 +15,7 @@ from fastapi import HTTPException
 from . import userprofiles
 from .db import row, rows, transaction
 from .engine import catalog, slicer
+from .engine.profiles import PROFILE_ERRORS
 from .printers import slots
 from .printers.manager import load_row, manager
 
@@ -60,7 +61,7 @@ def slot_profile(conn, printer_id: int, index: int) -> dict:
             out = {"ref": {"name": name}, "name": name, "own": False}
     except HTTPException:
         raise
-    except Exception as e:  # noqa: BLE001 – profiles missing (engine not installed)
+    except PROFILE_ERRORS as e:  # profiles missing (engine not installed)
         raise HTTPException(503, {"code": "profile_missing", "detail": str(e)}) from None
     material = str(tool.get("type") or userprofiles.first_value(flat.get("filament_type")) or "PLA").upper()
     return {**out, "flat": flat, "tool": tool, "material": material, "printer": prow}

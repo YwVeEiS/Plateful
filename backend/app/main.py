@@ -27,6 +27,7 @@ from . import (
     importer,
     live,
     maintenance,
+    net,
     onboarding,
     orders,
     printing,
@@ -76,6 +77,7 @@ async def lifespan(app: FastAPI):
         detector.cancel()
     await relay.stop()
     await manager.stop()
+    await net.close()
 
 
 app = FastAPI(

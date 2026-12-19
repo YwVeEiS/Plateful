@@ -89,7 +89,7 @@ class Manager:
         self.adapters[row["id"]] = a
         try:
             await a.start()
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001 – boundary: one printer must not stop the others from starting
             log.exception("Printer %s doesn't start", row["id"])
 
     async def reload(self, printer_id: int) -> None:
@@ -192,7 +192,7 @@ class Manager:
                 for fn in self.listeners:
                     try:
                         await fn(printer_id, prev, cur)
-                    except Exception:  # noqa: BLE001
+                    except Exception:  # noqa: BLE001 – boundary: a listener must not stop the state update
                         log.exception("Queue: error on state change")
             self._prev[printer_id] = dict(cur)
             sig = tuple(
@@ -204,7 +204,7 @@ class Manager:
                 for fn in self.tool_listeners:
                     try:
                         await fn(printer_id, cur.get("tools") or [])
-                    except Exception:  # noqa: BLE001
+                    except Exception:  # noqa: BLE001 – boundary: a listener must not stop the state update
                         log.exception("Spools: error on tool change")
         # send throttled (temperatures change all the time)
         now = time.monotonic()

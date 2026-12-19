@@ -29,7 +29,7 @@ from . import config, db, hooks, printing, push
 from .auth import iso, now_utc
 from .db import row, rows
 from .engine import catalog, nozzle, scene
-from .engine.profiles import first_value
+from .engine.profiles import PROFILE_ERRORS, first_value
 from .live import hub
 from .printers import matching
 from .printers.manager import manager
@@ -78,7 +78,7 @@ def bed_of(model_id: str) -> tuple[float, float, float | None] | None:
         except (TypeError, ValueError):
             h = None
         return w, d, h
-    except Exception:  # noqa: BLE001 – engine missing: don't block the queue on it
+    except PROFILE_ERRORS:  # engine or profile missing: don't block the queue on it
         return None
 
 
@@ -89,7 +89,7 @@ def hard_nozzle(model_id: str, settings: dict, state: dict) -> bool:
         return t == "hardened_steel"
     try:
         return nozzle.machine_hrc(_machine(model_id), None) >= 40
-    except Exception:  # noqa: BLE001
+    except PROFILE_ERRORS:
         return False
 
 
@@ -212,7 +212,7 @@ async def _runner() -> None:
         await asyncio.sleep(0.3)
         try:
             await run()
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001 – task boundary: the queue runner must survive one bad run
             log.exception("Queue across printers")
         if not _again:
             break
@@ -277,7 +277,7 @@ def _warm_machines() -> None:
     for prow in list(manager.rows.values()):
         try:
             _machine(prow["model"])
-        except Exception:  # noqa: BLE001 – engine missing: bed_of() handles it
+        except PROFILE_ERRORS:  # engine missing: bed_of() handles it
             pass
 
 
@@ -370,7 +370,7 @@ async def _slice_for(order: dict, pid: int, mapping: list[int]) -> None:
             code = e.detail.get("code", "slice_failed") if isinstance(e.detail, dict) else "slice_failed"
             log.warning("Order %s on printer %s: %s", order["id"], pid, code)
             set_order(conn, order["id"], status="failed", reason=code)
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001 – any other error fails this order, not the whole queue
             log.exception("Order %s", order["id"])
             set_order(conn, order["id"], status="failed", reason="slice_failed")
     finally:

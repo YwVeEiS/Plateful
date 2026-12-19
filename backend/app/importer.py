@@ -32,7 +32,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from . import config
+from . import config, net
 from .auth import current_user
 from .db import get_db, row
 from .engine import files3d
@@ -70,9 +70,34 @@ def site_lang(lang: str | None) -> str:
     return code if code in SITE_LANGS else DEFAULT_LANG
 
 
-def _client(lang: str | None = None, **kw) -> httpx.AsyncClient:
-    headers = {"User-Agent": UA, "Accept-Language": site_lang(lang)}
-    return httpx.AsyncClient(timeout=TIMEOUT, headers=headers, **kw)
+class _Session:
+    """Requests of one import through the shared app client (net.client()): its own headers and timeout, no own
+    connection pool. Never follows redirects by itself (_download checks every target)."""
+
+    def __init__(self, headers: dict) -> None:
+        self.headers = httpx.Headers(headers)
+
+    def _kw(self, headers: dict | None, kw: dict) -> dict:
+        return {"headers": {**self.headers, **(headers or {})}, "timeout": TIMEOUT, "follow_redirects": False, **kw}
+
+    async def request(self, method: str, url: str, *, headers: dict | None = None, **kw) -> httpx.Response:
+        return await net.client().request(method, url, **self._kw(headers, kw))
+
+    async def get(self, url: str, *, headers: dict | None = None, **kw) -> httpx.Response:
+        return await net.client().get(url, **self._kw(headers, kw))
+
+    def stream(self, method: str, url: str, *, headers: dict | None = None, **kw):
+        return net.client().stream(method, url, **self._kw(headers, kw))
+
+    async def __aenter__(self) -> _Session:
+        return self
+
+    async def __aexit__(self, *exc) -> None:
+        return None
+
+
+def _client(lang: str | None = None) -> _Session:
+    return _Session({"User-Agent": UA, "Accept-Language": site_lang(lang)})
 
 
 class ImportError_(Exception):
@@ -130,7 +155,7 @@ async def _check_url(url: str) -> None:
         raise ImportError_("link_private")
 
 
-async def _get_json(client: httpx.AsyncClient, method: str, url: str, **kw) -> dict:
+async def _get_json(client: _Session, method: str, url: str, **kw) -> dict:
     try:
         r = await client.request(method, url, **kw)
     except httpx.HTTPError:
@@ -161,7 +186,7 @@ def _filename(resp: httpx.Response, url: str) -> str:
     return Path(name.replace("\\", "/")).name[:200] or "model"
 
 
-async def _download(client: httpx.AsyncClient, url: str, dest: Path, headers: dict | None = None) -> str:
+async def _download(client: _Session, url: str, dest: Path, headers: dict | None = None) -> str:
     """Downloads url to dest (limit MAX_UPLOAD_MB), follows redirects itself and checks every target.
     Returns the file name."""
     limit = config.MAX_UPLOAD_MB * 1024 * 1024
@@ -200,7 +225,7 @@ def _wanted(name: str) -> bool:
     return ext in MODEL_EXT or ext == ".zip"
 
 
-async def _printables(client: httpx.AsyncClient, pid: str) -> dict:
+async def _printables(client: _Session, pid: str) -> dict:
     q = (
         "query($id: ID!) { print(id: $id) { id name slug image { filePath } user { publicUsername } "
         "license { name } stls { id name fileSize } otherFiles { id name fileSize } } }"
@@ -227,7 +252,7 @@ async def _printables(client: httpx.AsyncClient, pid: str) -> dict:
     }
 
 
-async def _makerworld(client: httpx.AsyncClient, did: str, has_token: bool, link: str) -> dict:
+async def _makerworld(client: _Session, did: str, has_token: bool, link: str) -> dict:
     d = await _get_json(client, "GET", f"{MAKERWORLD_API}/design/{did}")
     if not d.get("id"):
         raise ImportError_("link_not_found", 404)
@@ -372,7 +397,7 @@ def _extract(path: Path, entry: int, dest: Path) -> str:
 
 
 async def _fetch_source(ref: str, url: str, token: str | None, dest: Path, lang: str | None = None) -> str:
-    async with _client(lang, follow_redirects=False) as client:
+    async with _client(lang) as client:
         if ref.startswith("printables:"):
             _, pid, fid, kind = (ref.split(":") + ["", "", "", ""])[:4]
             if not (pid.isdigit() and fid.isdigit() and kind in ("stl", "other")):
@@ -593,8 +618,9 @@ async def set_makerworld(body: TokenIn, user: dict = Depends(current_user), conn
         if not re.fullmatch(r"[\x21-\x7e]{20,4000}", token):
             raise HTTPException(400, {"code": "makerworld_token_rejected"})
         try:
-            async with httpx.AsyncClient(timeout=TIMEOUT, headers={"User-Agent": UA}) as client:
-                r = await client.get(BAMBU_PROFILE, headers={"Authorization": f"Bearer {token}"})
+            r = await net.client().get(
+                BAMBU_PROFILE, headers={"User-Agent": UA, "Authorization": f"Bearer {token}"}, timeout=TIMEOUT
+            )
         except httpx.HTTPError:
             raise HTTPException(502, {"code": "link_unreachable"}) from None
         if r.status_code != 200:

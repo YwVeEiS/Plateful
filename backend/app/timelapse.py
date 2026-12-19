@@ -208,7 +208,7 @@ async def prepare(printer_id: int, name: str, user: dict = Depends(current_user)
         except PrinterError as e:
             _errors[key] = e.code
             log.warning("Timelapse %s/%s: %s %s", printer_id, name, e.code, e.detail)
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001 – task boundary: the UI shows "timelapse_failed"
             _errors[key] = "timelapse_failed"
             log.exception("Timelapse %s/%s", printer_id, name)
 
@@ -470,7 +470,8 @@ async def archive(printer_id: int, it: dict, job: dict | None) -> int:
             if it.get("thumb"):
                 try:
                     data = await manager.adapters[printer_id].timelapse_thumb(it["thumb"])
-                except Exception:  # noqa: BLE001
+                except Exception as e:  # noqa: BLE001 – adapter call (any connection error): a frame of the video instead
+                    log.info("Timelapse %s/%s: no thumbnail from the printer (%s)", printer_id, name, e)
                     data = None
             if data:
                 thumb.write_bytes(data)
@@ -561,7 +562,7 @@ async def archive_after_print(printer_id: int, ended: float) -> int | None:
         return None
     try:
         items = await manager.adapters[printer_id].timelapses()
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001 – adapter call (any connection error): try again after the next print
         log.info("Timelapse gallery: list of printer %s not available (%s)", printer_id, e)
         return None
     it = pick_video(items, _known(printer_id), job, ended)
@@ -573,7 +574,7 @@ async def archive_after_print(printer_id: int, ended: float) -> int | None:
     _archiving[key] = asyncio.current_task()
     try:
         return await archive(printer_id, it, job)
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 – called after each print: a failed copy must not disturb the rest
         log.exception("Timelapse gallery: copy of %s/%s", printer_id, it["name"])
         return None
 
@@ -777,7 +778,7 @@ async def gallery_import(body: GalleryImport, user: dict = Depends(current_user)
         except PrinterError as e:
             _archive_errors[key] = e.code
             log.warning("Timelapse gallery %s/%s: %s %s", pid, name, e.code, e.detail)
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001 – task boundary: the UI shows "timelapse_failed"
             _archive_errors[key] = "timelapse_failed"
             log.exception("Timelapse gallery %s/%s", pid, name)
 

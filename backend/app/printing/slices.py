@@ -29,6 +29,7 @@ from ..auth import current_user
 from ..db import get_db, row, rows, transaction
 from ..engine import catalog, device, layers, nozzle, scene, slicer
 from ..engine.catalog import filament_profiles
+from ..engine.profiles import PROFILE_ERRORS
 from ..live import hub
 from ..printers.manager import load_row, manager
 from ..store import (
@@ -168,7 +169,7 @@ def advanced_fields(
             filament = lib.flat("filament", name)
     except HTTPException:
         raise
-    except Exception as e:  # noqa: BLE001 – profiles missing (e.g. engine not installed)
+    except PROFILE_ERRORS as e:  # profiles missing (e.g. engine not installed)
         raise HTTPException(503, {"code": "profile_missing", "detail": str(e)}) from None
     return {
         "fields": catalog.ADVANCED,
@@ -670,7 +671,7 @@ async def _run_slice(
                 )
         try:
             await run_then(sid)
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001 – the slice is done; a failed follow-up start must not mark it failed
             log.exception("Slice %s: start after slicing", sid)
     except asyncio.CancelledError:
         shutil.rmtree(job.workdir, ignore_errors=True)
@@ -683,7 +684,7 @@ async def _run_slice(
             await _set_slice(
                 i, status="failed", error=json.dumps({"code": e.code, "detail": e.detail[:500]}), finished_at=_now()
             )
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001 – task boundary: any other error marks the slice failed
         log.exception("Slice %s", sid)
         for i in [sid, *others]:
             await _set_slice(

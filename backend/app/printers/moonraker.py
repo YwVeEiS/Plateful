@@ -27,10 +27,18 @@ from urllib.parse import quote
 import httpx
 import websockets
 
+from ..background import LogThrottle, stop_task
 from . import qidibox, slots
 from .base import SPEED_LEVELS, Adapter, PrinterError, empty_state
 
 log = logging.getLogger("plateful.moonraker")
+_errors = LogThrottle(log)
+
+# The printer is off, unreachable or answered nonsense: expected, logged in one line. Anything else in the polling
+# loop is a bug and also gets a (throttled) traceback.
+_UNREACHABLE = (httpx.HTTPError, OSError, TimeoutError, ValueError, websockets.WebSocketException)
+# A single optional query (nozzle, camera, metadata, macros, console) failed or came back in an unexpected shape
+_ANSWER_ERRORS = (httpx.HTTPError, ValueError, TypeError, KeyError, IndexError, AttributeError)
 
 STATUS = {
     "standby": "idle",
@@ -202,14 +210,10 @@ class MoonrakerAdapter(Adapter):
         self.task = asyncio.create_task(self._loop(), name=f"moonraker-{self.id}")
 
     async def stop(self) -> None:
-        if self.task:
-            self.task.cancel()
-            try:
-                await self.task
-            except (asyncio.CancelledError, Exception):  # noqa: BLE001
-                pass
-        if self.client:
-            await self.client.aclose()
+        await stop_task(self.task)
+        c, self.client = self.client, None
+        if c is not None:
+            await c.aclose()
 
     async def _discover(self) -> None:
         """Once per connection: which extruders, fans, lights, camera does the printer have?"""
@@ -235,7 +239,7 @@ class MoonrakerAdapter(Adapter):
             ) or {}
             nd = ext.get("nozzle_diameter")
             self._nozzle = f"{float(nd):g}" if nd not in (None, "") else None
-        except Exception:  # noqa: BLE001
+        except _ANSWER_ERRORS:
             self._nozzle = None
         extra = self._extruders + self._leds + list(self._fans.values())
         if "exclude_object" in objs:
@@ -259,7 +263,7 @@ class MoonrakerAdapter(Adapter):
                     "flip_v": cams[0].get("flip_vertical", False),
                     "rotation": cams[0].get("rotation", 0),
                 }
-        except Exception:  # noqa: BLE001
+        except _ANSWER_ERRORS:
             self._camera = None
 
     def camera(self) -> dict | None:
@@ -284,7 +288,9 @@ class MoonrakerAdapter(Adapter):
                 self._fails = 0
             except asyncio.CancelledError:
                 raise
-            except Exception as e:  # noqa: BLE001 – printer off, network gone
+            except Exception as e:  # noqa: BLE001 – printer off, network gone; the loop must keep polling
+                if not isinstance(e, _UNREACHABLE):
+                    _errors.exception(f"{self.id}:poll", "Klipper %s: polling", self.printer.get("host"))
                 self._fails += 1
                 if self._fails >= 2 and self.state["status"] != "offline":
                     log.info("Klipper %s not reachable: %s", self.printer.get("host"), e)
@@ -348,7 +354,9 @@ class MoonrakerAdapter(Adapter):
         except _Resubscribe as e:
             log.info("Klipper %s: %s, discovering again", self.printer.get("host"), e)
             self._objects = None
-        except Exception as e:  # noqa: BLE001 – no socket, refused, dropped, timeout
+        except Exception as e:  # noqa: BLE001 – no socket, refused, dropped, timeout; falls back to polling
+            if not isinstance(e, _UNREACHABLE):
+                _errors.exception(f"{self.id}:ws", "Klipper %s: WebSocket", self.printer.get("host"))
             log.info(
                 "Klipper %s: WebSocket %s: %s",
                 self.printer.get("host"),
@@ -409,7 +417,7 @@ class MoonrakerAdapter(Adapter):
             try:
                 r = await self.client.get("/server/files/metadata", params={"filename": filename})
                 self._meta[filename] = r.json().get("result", {}) if r.status_code == 200 else {}
-            except Exception:  # noqa: BLE001
+            except _ANSWER_ERRORS:
                 return {}
         return self._meta[filename]
 
@@ -850,7 +858,7 @@ class MoonrakerAdapter(Adapter):
                 d = (settings.get(f"gcode_macro {n.lower()}") or {}).get("description") or ""
                 if d and d != "G-Code macro":
                     desc[n] = d
-        except Exception:  # noqa: BLE001
+        except _ANSWER_ERRORS:
             pass
         return [{"name": n, "description": desc.get(n, "")} for n in sorted(names)]
 
@@ -860,7 +868,7 @@ class MoonrakerAdapter(Adapter):
         try:
             r = await self.client.get("/server/gcode_store", params={"count": 150})
             items = r.json().get("result", {}).get("gcode_store", [])
-        except Exception:  # noqa: BLE001
+        except _ANSWER_ERRORS:
             return []
         return [
             {"time": i.get("time"), "type": i.get("type"), "text": i.get("message", "")}
@@ -994,6 +1002,7 @@ def _at(lst, i):
 async def probe(host: str, port: int = 7125, timeout: float = 3) -> dict | None:
     """Is there a Moonraker at host:port? Returns a model suggestion and the name."""
     try:
+        # own short-lived client: one host per call (network scan, adding a printer), nothing to reuse
         async with httpx.AsyncClient(base_url=f"http://{host}:{port}", timeout=timeout) as c:
             r = await c.get("/printer/info")
             if r.status_code != 200:

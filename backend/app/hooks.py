@@ -31,5 +31,5 @@ async def run(hooks: list, *args, what: str = "") -> None:
     for fn in list(hooks):
         try:
             await fn(*args)
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001 – boundary: one hook must not stop the others
             log.exception("Hook %s %s", what, getattr(fn, "__qualname__", fn))

@@ -32,6 +32,20 @@ class ProfileError(Exception):
     pass
 
 
+# What reading a printer/filament/process profile can raise when it is missing or broken: unknown model id
+# (KeyError), missing profile folder or reference (ProfileError), unreadable file (OSError) or values of the wrong
+# type in the JSON. Callers that fall back to "no profile" catch these, not every Exception.
+PROFILE_ERRORS: tuple[type[Exception], ...] = (
+    ProfileError,
+    KeyError,
+    IndexError,
+    TypeError,
+    ValueError,
+    AttributeError,
+    OSError,
+)
+
+
 class Library:
     """All profiles of a profile folder, by kind and name. Read on first access.
     extra: a folder with the same layout (vendor/machine/…) whose profiles Plateful ships itself, e.g. a

@@ -174,7 +174,7 @@ async def _short_spools(conn, s: dict) -> list[dict]:
     """Spools that may run out according to Spoolman (for the warning after starting)."""
     try:
         return (await stats.estimate(conn, s))["short"]
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 – only a warning after the start; Spoolman errors must not stop it
         log.exception("Slice %s: cost", s["id"])
         return []
 
@@ -214,7 +214,7 @@ async def _send(job_id: int, start: bool) -> None:
             error=json.dumps({"code": e.code, "detail": e.detail[:300]}),
             finished_at=_now(),
         )
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001 – task boundary: any other error marks the job failed
         log.exception("Job %s", job_id)
         _set_job(
             conn,
