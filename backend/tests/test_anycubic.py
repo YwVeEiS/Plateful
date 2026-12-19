@@ -119,8 +119,11 @@ def test_aes_matches_fips197():
     )
     data, iv = os.urandom(70), os.urandom(16)
     assert aes.decrypt_cbc(aes.encrypt_cbc(data, key, iv), key, iv) == data
+    # A wrong key gives random padding, which is valid about once in 256 tries with random data.
+    # Fixed input whose wrong-key decryption is known to have bad padding keeps this deterministic.
+    fixed, zero_iv = bytes(range(70)), bytes(16)
     with pytest.raises(ValueError):
-        aes.decrypt_cbc(aes.encrypt_cbc(data, key, iv), bytes(16), iv)
+        aes.decrypt_cbc(aes.encrypt_cbc(fixed, key, zero_iv), bytes(16), zero_iv)
 
 
 def test_handshake_stays_on_the_given_host(fake):
