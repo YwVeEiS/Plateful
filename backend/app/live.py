@@ -99,10 +99,18 @@ async def live(ws: WebSocket):
         await ws.send_json({"type": "hello", "version": current_version()})
         while True:
             try:
-                msg = await asyncio.wait_for(ws.receive_text(), timeout=HEARTBEAT)
-                if msg == "ping":
-                    await ws.send_text("pong")
+                msg: str | None = await asyncio.wait_for(ws.receive_text(), timeout=HEARTBEAT)
             except TimeoutError:
+                msg = None
+            if ws not in hub.clients:
+                # the hub dropped this client (too slow, e.g. Wi-Fi gone for a moment) and gets no more events
+                # to it. Without this the connection could live on after the network is back, answering pings
+                # and sending heartbeats but no printer state: end it, the web app reconnects and loads fresh.
+                await _close(ws)
+                return
+            if msg == "ping":
+                await ws.send_text("pong")
+            elif msg is None:
                 await ws.send_json({"type": "heartbeat"})
     except WebSocketDisconnect:
         pass

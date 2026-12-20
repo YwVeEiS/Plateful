@@ -161,3 +161,36 @@ def test_wishes_on_live_only_on_status_change(client, admin, counted, monkeypatc
     assert len(counted["connect"]) == 1
     asyncio.run(wishes.on_live({"type": "job", "job": {"id": jid, "status": "done"}}))
     assert len(counted["connect"]) == 2
+
+
+# --- A client the hub dropped doesn't live on as a connection without events ---------------------------------
+
+
+def test_dropped_client_connection_ends(client, admin):
+    """The hub drops a client whose sends time out (Wi-Fi gone for a moment). Its close may not get through then;
+    if the network comes back, the old connection must not go on answering pings without ever getting printer
+    events again: the server ends it at the next message, so the web app reconnects and loads fresh."""
+    from starlette.websockets import WebSocketDisconnect
+
+    with client.websocket_connect("/ws") as ws:
+        assert ws.receive_json()["type"] == "hello"
+        ws.send_text("ping")
+        assert ws.receive_text() == "pong"
+        assert len(live.hub.clients) == 1
+        live.hub.clients.clear()  # what Hub.drop does when the close doesn't get through
+        ws.send_text("ping")
+        with pytest.raises(WebSocketDisconnect):
+            ws.receive_text()
+
+
+def test_heartbeat_ends_dropped_client_without_messages(client, admin, monkeypatch):
+    """Same without anything from the client: at the next heartbeat the connection ends instead."""
+    from starlette.websockets import WebSocketDisconnect
+
+    monkeypatch.setattr(live, "HEARTBEAT", 0.2)
+    with client.websocket_connect("/ws") as ws:
+        assert ws.receive_json()["type"] == "hello"
+        assert ws.receive_json()["type"] == "heartbeat"
+        live.hub.clients.clear()
+        with pytest.raises(WebSocketDisconnect):
+            ws.receive_text()

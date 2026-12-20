@@ -412,3 +412,47 @@ def test_active_tool_follows_the_toolhead_extruder(monkeypatch):
             await fake.stop()
 
     asyncio.run(run())
+
+
+def test_hanging_socket_after_wifi_drop_goes_offline_and_comes_back(monkeypatch):
+    """Wi-Fi gone: the socket doesn't close, it just goes silent (no pongs), and HTTP fails. The keepalive gives
+    the socket up, the printer goes offline; once the network is back it is found again without a restart."""
+    _fast_backoff(monkeypatch)
+    monkeypatch.setattr(moonraker, "WS_PING_INTERVAL", 0.2)
+    monkeypatch.setattr(moonraker, "WS_PING_TIMEOUT", 0.2)
+
+    async def run():
+        fake = FakeMoonraker()
+        await fake.start()
+        http = fake.http
+
+        async def no_network(_req):
+            raise httpx.ConnectError("No route to host")
+
+        a, _ = await _adapter(fake, interval=0.05)
+        try:
+            assert await _until(lambda: a.link == "ws" and a.state["status"] == "idle")
+            # network gone: the open socket hangs (nothing read, so no pong), new attempts and HTTP fail
+            frozen = list(fake.conns)
+            for ws in frozen:
+                ws.transport.pause_reading()
+            fake.ws_enabled = False
+            fake.http = no_network
+            old = a.client
+            a.client = httpx.AsyncClient(transport=httpx.MockTransport(lambda r: fake.http(r)), base_url="http://fake")
+            await old.aclose()
+            assert await _until(lambda: a.state["status"] == "offline", timeout=8)
+            await asyncio.sleep(0.3)
+            assert a.state["status"] == "offline"
+            # network back
+            fake.http = http
+            fake.ws_enabled = True
+            assert await _until(lambda: a.link == "ws" and a.state["status"] == "idle", timeout=8)
+            assert fake.lists >= 2  # discovered again after being offline
+            for ws in frozen:
+                ws.transport.abort()  # the server side of the dead connection (else stop() waits for it)
+        finally:
+            await a.stop()
+            await fake.stop()
+
+    asyncio.run(run())
