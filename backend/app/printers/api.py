@@ -235,6 +235,7 @@ class PrinterPatch(BaseModel):
     power_w: int | None = Field(default=None, ge=0, le=3000)  # power while printing, 0 = model default
     auto_start: bool | None = None  # queue across printers: start the next fitting order once the plate is clear
     lanes: int | None = Field(default=None, ge=0, le=16)  # Klipper: filament lanes set by hand, 0 = automatic
+    adaptive_mesh: bool | None = None  # Klipper: probe the bed only where the first layer lies (engine/bedmesh.py)
 
 
 @router.patch("/printers/{printer_id}")
@@ -283,6 +284,13 @@ async def patch_printer(
             settings["auto_start"] = True
         else:
             settings.pop("auto_start", None)
+    if body.adaptive_mesh is not None and body.adaptive_mesh != (settings.get("adaptive_mesh", True) is not False):
+        if user["role"] != "admin":
+            raise HTTPException(403, {"code": "admin_only"})
+        if body.adaptive_mesh:  # on is the default: only "off" is stored
+            settings.pop("adaptive_mesh", None)
+        else:
+            settings["adaptive_mesh"] = False
     lanes_changed = body.lanes is not None and body.lanes != settings.get("lanes", 0)
     if lanes_changed:
         if user["role"] != "admin":

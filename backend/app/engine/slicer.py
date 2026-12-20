@@ -20,7 +20,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from .. import config
-from . import calib, catalog, files3d, gcode, nozzle, scene, sinking
+from . import bedmesh, calib, catalog, files3d, gcode, nozzle, scene, sinking
 from .library import EXTRA_PROFILES, library  # noqa: F401  (slicer.library() is used all over)
 from .profiles import Library, ProfileError
 
@@ -76,6 +76,7 @@ class SliceJob:
     process_name: str | None = None  # Orca process profile picked by the user instead of the quality
     nozzle_type: str | None = None  # brass / stainless_steel / hardened_steel (engine/nozzle.py), None = profile
     calib: dict | None = None  # calibration test (engine/calib.py apply): {"kind", "params"}
+    adaptive_mesh: bool = True  # Klipper: BED_MESH_CALIBRATE only over the first layer (engine/bedmesh.py)
 
 
 _HEX = re.compile(r"#[0-9A-Fa-f]{6}")
@@ -656,6 +657,8 @@ def collect(job: SliceJob, code: int | None = 0, logtext: str = "", secs: float 
         thumb = files3d.plate_thumbnail(job.source, job.plate)
     if m["output"] == "gcode":
         pngs = [thumb] if thumb else [gcode.solid_png(300, 300)]
+        if job.adaptive_mesh:
+            data = bedmesh.adapt(data, _bed_box(job.model_id))
         out = job.workdir / "print.gcode"
         out.write_bytes(gcode.insert_thumbnails(data, pngs))
     else:
@@ -683,6 +686,12 @@ def collect(job: SliceJob, code: int | None = 0, logtext: str = "", secs: float 
         "has_thumbnail": bool(thumb),
         **_warnings(job, res3mf, plate_no, logtext),
     }
+
+
+def _bed_box(model_id: str) -> bedmesh.Box | None:
+    """The bed from the model's profile, for G-code without printable_area."""
+    size = catalog.capabilities(model_id).get("bed_size")
+    return (0.0, 0.0, float(size[0]), float(size[1])) if size else None
 
 
 _MODEL_ID = re.compile(r'(<metadata key="printer_model_id" value=")([^"]*)(")')

@@ -44,6 +44,7 @@ export const DEFAULT_CAPS = {
   gcode_flavor: null,
   auto_flow_dynamics: false,
   tool_offset: false,
+  bed_mesh: false,
 };
 
 /** The printer's capabilities (connected state included), defaults where the backend says nothing.

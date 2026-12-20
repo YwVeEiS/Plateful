@@ -30,6 +30,9 @@
   let ntype = $state('');
   let noz = $state(null); // GET /printers/:id/nozzle
   let power = $state(''); // own power while printing in W, '' = model default
+  let adaptiveMesh = $state(true); // Klipper: probe the bed only where the first layer lies
+  // the start G-code probes the bed with BED_MESH_CALIBRATE (catalog.capabilities of the model)
+  const canMesh = $derived(!!printer && modelCaps(printer, model, store.catalog).bed_mesh);
   let autoStart = $state(false); // queue across printers: start the next fitting order once the plate is clear
   let lanes = $state(''); // Klipper: filament lanes set by hand, '' = automatic (lib/lanes.js)
   // Klipper with a filament changer Klipper doesn't report; not the U1: it reports its slots itself
@@ -73,6 +76,7 @@
       ntype = printer.settings?.nozzle_type || '';
       power = printer.settings?.power_w ? String(printer.settings.power_w) : '';
       autoStart = !!printer.settings?.auto_start;
+      adaptiveMesh = printer.settings?.adaptive_mesh !== false;
       lanes = printer.settings?.lanes ? String(printer.settings.lanes) : '';
       noz = null;
       get(`/printers/${printer.id}/nozzle`)
@@ -108,6 +112,7 @@
       }
       if (w !== (printer.settings?.power_w || 0)) body.power_w = w;
       if (autoStart !== !!printer.settings?.auto_start) body.auto_start = autoStart;
+      if (canMesh && adaptiveMesh !== (printer.settings?.adaptive_mesh !== false)) body.adaptive_mesh = adaptiveMesh;
       if (canLanes) {
         const n = lanes.trim() ? Number(lanes.trim()) : 0;
         if (!Number.isInteger(n) || n < 0 || n > 16) {
@@ -185,6 +190,13 @@
           <p class="lbl">{t('qidi.lanes_box')}</p>
         {:else if canLanes}
           <Field label={t('printers.lanes')} hint={t('printers.lanes_hint')} bind:value={lanes} inputmode="numeric" />
+        {/if}
+        {#if canMesh}
+          <List footer={t('printers.adaptive_mesh_hint')}>
+            <Row title={t('printers.adaptive_mesh')}>
+              {#snippet trailing()}<Switch bind:checked={adaptiveMesh} label={t('printers.adaptive_mesh')} />{/snippet}
+            </Row>
+          </List>
         {/if}
         <List footer={t('auto_start.hint')}>
           <Row title={t('auto_start.title')}>
