@@ -1,15 +1,35 @@
 // Live channel to the backend (WebSocket /ws).
 // If the server reports a different version than this app, it reloads once (new version installed).
-// If the connection drops (e.g. because the backend reloads), it reconnects with a growing pause.
+// If the connection drops (e.g. because the backend reloads) or hangs (Wi-Fi gone), it reconnects (liveconn.js);
+// the hello after reconnecting makes the stores load fresh (printers.svelte.js).
 import { appVersion } from './session.svelte.js';
+import { createLiveConnection } from './liveconn.js';
 
 export const live = $state({ connected: false, everConnected: false, offlineSince: null, updating: false });
 
 const listeners = new Set();
-let ws = null;
-let retry = 0;
-let timer = null;
-let wanted = false;
+const conn = createLiveConnection({
+  url: () => `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws`,
+  onOpen() {
+    live.connected = true;
+    live.everConnected = true;
+    live.offlineSince = null;
+  },
+  onMessage(data) {
+    let msg;
+    try {
+      msg = JSON.parse(data);
+    } catch {
+      return;
+    }
+    if (msg.type === 'hello') checkVersion(msg.version);
+    for (const fn of listeners) fn(msg);
+  },
+  onDown() {
+    live.connected = false;
+    live.offlineSince ??= Date.now();
+  },
+});
 
 export function onLive(fn) {
   listeners.add(fn);
@@ -17,44 +37,11 @@ export function onLive(fn) {
 }
 
 export function connectLive() {
-  wanted = true;
-  if (ws) return;
-  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  ws = new WebSocket(`${proto}//${location.host}/ws`);
-  ws.onopen = () => {
-    retry = 0;
-    live.connected = true;
-    live.everConnected = true;
-    live.offlineSince = null;
-  };
-  ws.onmessage = (ev) => {
-    if (ev.data === 'pong') return;
-    let msg;
-    try {
-      msg = JSON.parse(ev.data);
-    } catch {
-      return;
-    }
-    if (msg.type === 'hello') checkVersion(msg.version);
-    for (const fn of listeners) fn(msg);
-  };
-  ws.onclose = (ev) => {
-    ws = null;
-    live.connected = false;
-    live.offlineSince ??= Date.now();
-    if (!wanted || ev.code === 4401) return; // abgemeldet
-    const delay = Math.min(1000 * 2 ** retry, 15000);
-    retry += 1;
-    clearTimeout(timer);
-    timer = setTimeout(connectLive, delay);
-  };
+  conn.connect();
 }
 
 export function disconnectLive() {
-  wanted = false;
-  clearTimeout(timer);
-  ws?.close();
-  ws = null;
+  conn.disconnect();
   live.connected = false;
 }
 
@@ -74,9 +61,7 @@ function checkVersion(serverVersion) {
 
 // app comes back from the background: reconnect right away instead of waiting for the timer
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && wanted && !ws) {
-    clearTimeout(timer);
-    retry = 0;
-    connectLive();
-  }
+  if (document.visibilityState === 'visible') conn.resume();
 });
+// network is back (Wi-Fi again, other network): the old socket rarely notices by itself
+window.addEventListener('online', () => conn.renew());

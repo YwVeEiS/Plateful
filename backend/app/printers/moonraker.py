@@ -87,6 +87,8 @@ REFILL_DECIDE_S = 45  # paused on runout with action IDLE this long: the printer
 # counts as good (backoff starts from the minimum again)
 WS_BACKOFF_MIN, WS_BACKOFF_MAX, WS_STABLE_S = 5.0, 300.0, 60.0
 WS_OPEN_TIMEOUT = 5
+# keepalive: a socket that stopped answering (Wi-Fi gone, printer off without closing) is closed after about 20 s
+WS_PING_INTERVAL, WS_PING_TIMEOUT = 10.0, 10.0
 WS_MAX_SIZE = 16 << 20  # exclude_object polygons of a full plate can be large
 KLIPPY_GONE = ("notify_klippy_disconnected", "notify_klippy_shutdown", "notify_klippy_ready")
 
@@ -335,8 +337,8 @@ class MoonrakerAdapter(Adapter):
             async with websockets.connect(
                 self._ws_url(),
                 open_timeout=WS_OPEN_TIMEOUT,
-                ping_interval=10,
-                ping_timeout=10,
+                ping_interval=WS_PING_INTERVAL,
+                ping_timeout=WS_PING_TIMEOUT,
                 close_timeout=2,
                 max_size=WS_MAX_SIZE,
             ) as ws:
