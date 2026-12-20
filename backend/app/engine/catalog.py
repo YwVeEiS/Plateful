@@ -161,8 +161,10 @@ def capabilities(model_id: str | None) -> dict:
     gcode_flavor        see gcode_flavor(), None for unknown models
     auto_flow_dynamics  measures flow dynamics itself at the start (X1 lidar), see auto_flow_dynamics()
     tool_offset         toolchanger: after a hotend swap the tool offset is calibrated anew (maintenance)
+    bed_mesh            the start G-code probes the bed with BED_MESH_CALIBRATE (Klipper): Plateful can limit it
+                        to the first layer (engine/bedmesh.py, printer setting adaptive_mesh)
     """
-    out = {"bed_size": None, "gcode_flavor": None, "auto_flow_dynamics": False, "tool_offset": False}
+    out = {"bed_size": None, "gcode_flavor": None, "auto_flow_dynamics": False, "tool_offset": False, "bed_mesh": False}
     try:
         m = model(model_id)
     except PROFILE_ERRORS:  # unknown model, imported profile gone, …
@@ -175,6 +177,9 @@ def capabilities(model_id: str | None) -> dict:
     out["gcode_flavor"] = gcode_flavor(m, flat)
     out["auto_flow_dynamics"] = auto_flow_dynamics(model_id)
     out["tool_offset"] = bool(m.get("toolchanger"))
+    out["bed_mesh"] = flat is not None and "BED_MESH_CALIBRATE" in str(
+        first_value(flat.get("machine_start_gcode")) or ""
+    )
     return out
 
 

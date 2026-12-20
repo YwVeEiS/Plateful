@@ -27,7 +27,13 @@ def test_model_capabilities():
     assert u1["gcode_flavor"] == "klipper" and p1s["gcode_flavor"] == "bambu"
     assert x1c["auto_flow_dynamics"] and not p1s["auto_flow_dynamics"]
     unknown = catalog.capabilities("nope")
-    assert unknown == {"bed_size": None, "gcode_flavor": None, "auto_flow_dynamics": False, "tool_offset": False}
+    assert unknown == {
+        "bed_size": None,
+        "gcode_flavor": None,
+        "auto_flow_dynamics": False,
+        "tool_offset": False,
+        "bed_mesh": False,
+    }
 
 
 def test_bed_size_from_the_profile(monkeypatch):
@@ -36,6 +42,18 @@ def test_bed_size_from_the_profile(monkeypatch):
     monkeypatch.setattr(catalog, "machine_flat", lambda m: flat)
     caps = catalog.capabilities("test_marlin")
     assert caps["bed_size"] == [300.0, 250.0] and caps["gcode_flavor"] == "marlin"
+
+
+def test_bed_mesh_from_the_start_gcode(monkeypatch):
+    flats = {
+        "snapmaker_u1": {"machine_start_gcode": "G28\nBED_MESH_CALIBRATE PROBE_COUNT=11,11 Z_OFFSET=-0.07\n"},
+        "bambu_p1s": {"machine_start_gcode": ["G28\nG29 A X{first_layer_print_min[0]}\n"]},
+    }
+    monkeypatch.setattr(
+        catalog, "machine_flat", lambda m: flats["snapmaker_u1" if m["vendor"] == "Snapmaker" else "bambu_p1s"]
+    )
+    assert catalog.capabilities("snapmaker_u1")["bed_mesh"]
+    assert not catalog.capabilities("bambu_p1s")["bed_mesh"]
 
 
 def test_adapter_capabilities_per_protocol():

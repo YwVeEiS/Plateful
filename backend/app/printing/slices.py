@@ -589,6 +589,7 @@ def _prepare_slice(
         process_name=process_name,
         nozzle_type=nozzle.effective_type(prow["settings"], state),
         calib=test["calib"] if test else None,
+        adaptive_mesh=prow["settings"].get("adaptive_mesh", True) is not False,
     )
     more_jobs = [(i, dataclasses.replace(job, workdir=config.SLICES_DIR / str(i), edit=e)) for i, e in more]
     group = slice_group(sid, body.plate, extras, copies)

@@ -109,6 +109,7 @@
  * @property {string | null} gcode_flavor
  * @property {boolean} auto_flow_dynamics
  * @property {boolean} tool_offset
+ * @property {boolean} bed_mesh
  */
 
 /**
