@@ -15,6 +15,7 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Message;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -71,6 +72,9 @@ public class MainActivity extends Activity {
     /** Shared files that are uploaded as soon as the web app is open (main thread only) */
     private final List<Share.Item> pending = new ArrayList<>();
     private boolean uploading;
+    /** Time of the last back press that only showed the exit hint (0 = none) */
+    private long backHintAt;
+    private Toast backHint;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -332,17 +336,30 @@ public class MainActivity extends Activity {
             if (!mwLogin.back()) closeMakerWorldLogin();
             return;
         }
-        // back to the start page: show the server choice there, otherwise it forwards again right away
+        // the start page would only forward again: like other apps, back once more to leave
+        // (the server choice stays under More → About and on the sign-in page)
         WebBackForwardList h = web.copyBackForwardList();
         int i = h.getCurrentIndex();
         String cur = web.getUrl();
-        if (i > 0 && cur != null && !cur.startsWith(ORIGIN) && h.getItemAtIndex(i - 1).getUrl().startsWith(ORIGIN + "/")) {
-            web.loadUrl(ORIGIN + "/index.html?change=1");
-        } else if (web.canGoBack()) {
+        boolean prevIsStart = i > 0 && cur != null && !cur.startsWith(ORIGIN)
+                && h.getItemAtIndex(i - 1).getUrl().startsWith(ORIGIN + "/");
+        if (!prevIsStart && web.canGoBack()) {
+            backHintAt = 0;
             web.goBack();
-        } else {
-            super.onBackPressed();
+            return;
         }
+        long now = SystemClock.uptimeMillis();
+        if (backHintAt != 0 && now - backHintAt < 2000) {
+            backHintAt = 0;
+            if (backHint != null) backHint.cancel();
+            super.onBackPressed();
+            return;
+        }
+        backHintAt = now;
+        if (backHint != null) backHint.cancel();
+        backHint = Toast.makeText(this, Notices.de(this) ? "Zum Beenden nochmal zurück" : "Press back again to exit",
+                Toast.LENGTH_SHORT);
+        backHint.show();
     }
 
     // --- MakerWorld sign-in ---
