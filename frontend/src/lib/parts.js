@@ -3,7 +3,8 @@
 // A part is described in bed orientation (size, offset from the object's centre when added) and brought into the
 // object's coordinates with `base` (bed → object, recorded when added). If the object is rotated later,
 // the part rotates with it.
-// For the backend: {"<src>": {parts: [{kind, name, mesh: gzip+Base64 Float32 triangles, settings}], ranges: [...]}}
+// For the backend: {"<src>": {parts: [{kind, name, mesh: gzip+Base64 Float32 triangles, settings}], ranges: [...],
+// adaptive?: {quality}}} (adaptive layer height, lib/adaptive.js)
 
 export const KINDS = ['modifier', 'negative', 'part'];
 export const SHAPES = ['box', 'cylinder', 'sphere', 'text'];
@@ -125,7 +126,7 @@ export function clampBottom(THREE, g, place) {
 export async function payload(THREE, map, placeOf = () => null) {
   const out = {};
   for (const [src, spec] of map) {
-    if (!spec.parts.length && !spec.ranges.length) continue;
+    if (!spec.parts.length && !spec.ranges.length && !spec.adaptive) continue;
     const parts = [];
     for (const p of spec.parts) {
       const g = await partGeometry(THREE, p);
@@ -142,7 +143,7 @@ export async function payload(THREE, map, placeOf = () => null) {
       if (flat !== g) flat.dispose();
     }
     const ranges = spec.ranges.map((r) => ({ min_z: r.min_z, max_z: r.max_z, settings: { ...r.settings } }));
-    out[String(src)] = { parts, ranges };
+    out[String(src)] = { parts, ranges, ...(spec.adaptive ? { adaptive: { ...spec.adaptive } } : {}) };
   }
   return Object.keys(out).length ? out : null;
 }
@@ -159,7 +160,7 @@ function settingsFor(p) {
 export function partsKey(map) {
   const o = [];
   for (const [src, spec] of map) {
-    if (spec.parts.length || spec.ranges.length) o.push([src, spec]);
+    if (spec.parts.length || spec.ranges.length || spec.adaptive) o.push([src, spec]);
   }
   return o.length ? JSON.stringify(o) : '';
 }

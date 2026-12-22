@@ -23,7 +23,7 @@ import zlib
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from . import files3d
+from . import adaptive, files3d
 
 MAX_ITEMS = 100
 MAX_SCALE = 50.0
@@ -686,7 +686,8 @@ def write_mesh_3mf(
 
 
 # --- Parts (M7): modifiers, negative parts, text, height ranges ----------------------------------
-# Input from the web app: {"<src>": {"parts": [...], "ranges": [...]}} per source (applies to all copies).
+# Input from the web app: {"<src>": {"parts": [...], "ranges": [...], "adaptive": {"quality"}}} per source (applies
+# to all copies); "adaptive" = adaptive layer height, written at slice time (engine/adaptive.py).
 # Part: {"kind": "modifier"|"negative"|"part", "name", "mesh": base64 Float32 (9 numbers per triangle, object coordinates),
 #        "settings": {…}}. Height range: {"min_z", "max_z" (mm above the bottom), "settings": {…}}.
 # Orca takes this from Metadata/model_settings.config (<part subtype=…>) and Metadata/layer_config_ranges.xml
@@ -820,8 +821,12 @@ def clean_parts(raw, n_sources: int) -> dict[int, dict] | None:
             st = _settings(r.get("settings"), RANGE_SETTINGS)
             if st:
                 cr.append({"min_z": lo, "max_z": hi, "settings": st})
-        if cp or cr:
-            out[src] = {"parts": cp, "ranges": cr}
+        try:
+            ad = adaptive.clean(val.get("adaptive"))  # adaptive layer height (engine/adaptive.py)
+        except (TypeError, ValueError):
+            raise EditError("parts_invalid") from None
+        if cp or cr or ad:
+            out[src] = {"parts": cp, "ranges": cr, "adaptive": ad}
     if total > MAX_PART_FLOATS * 3:
         raise EditError("parts_too_big")
     return out or None
@@ -1005,6 +1010,8 @@ def parts_project(src: Path, dst: Path, parts: dict[int, dict], objects: list[st
                 continue
             obj = m.group(0)
             plist = spec["parts"]
+            if not plist and not spec["ranges"]:
+                continue  # only adaptive layer height: written later (engine/adaptive.py)
             if "<components>" in obj:
                 uses_path = "p:path=" in obj
                 comps = []

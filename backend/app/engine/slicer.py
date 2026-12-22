@@ -20,7 +20,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from .. import config
-from . import bedmesh, calib, catalog, files3d, gcode, nozzle, scene, sinking
+from . import adaptive, bedmesh, calib, catalog, files3d, gcode, nozzle, scene, sinking
 from .library import EXTRA_PROFILES, library  # noqa: F401  (slicer.library() is used all over)
 from .profiles import Library, ProfileError
 
@@ -160,6 +160,7 @@ def build_command(job: SliceJob) -> list[str]:
         _flatten_sinking(inp, w)
     cmd = _base_command(job, ext)
     fils: list[dict] = []
+    process: dict | None = None
     design = job.use_creator and job.creator_foreign and ext == ".3mf"
     if job.use_creator and ext == ".3mf" and not design:
         cmd += ["--load-settings", machine_p]
@@ -180,9 +181,66 @@ def build_command(job: SliceJob) -> list[str]:
         process_p = _write_json(w / "process.json", process)
         fil_paths = [_write_json(w / f"filament_{i + 1}.json", fd) for i, fd in enumerate(fils)]
         cmd += ["--load-settings", f"{machine_p};{process_p}", "--load-filaments", ";".join(fil_paths)]
+    if inp.suffix.lower() == ".3mf" and adaptive_wanted(job):
+        settings = {**machine, **(process if process is not None else files3d.project_values(inp))}
+        _apply_adaptive(job, inp, settings)
     cmd.append(str(inp))
     _nozzle_check(lib, job, machine, fils)
     return cmd
+
+
+def adaptive_wanted(job: SliceJob) -> dict[int, dict]:
+    """Sources with adaptive layer height (parts spec "adaptive", engine/adaptive.py)."""
+    return {src: spec for src, spec in (job.parts or {}).items() if spec.get("adaptive")}
+
+
+def _apply_adaptive(job: SliceJob, inp: Path, settings: dict) -> dict | None:
+    """Adaptive layer height into the finished input (after edit, parts and shrinkage, so the heights fit).
+    Height ranges with their own layer height keep it. With a prime tower all objects share one profile."""
+    srcs = adaptive_wanted(job)
+    try:
+        if job.source.suffix.lower() == ".3mf":
+            objects = scene.source_objects(job.source)
+        else:
+            with zipfile.ZipFile(inp) as z:
+                objects = [oid for oid, _ in adaptive.build_order(z)][:1]
+        wanted = {}
+        for src, spec in srcs.items():
+            if src < len(objects) and objects[src] and objects[src] not in wanted:
+                fixed = [
+                    (r["min_z"], r["max_z"], float(r["settings"]["layer_height"]))
+                    for r in spec["ranges"]
+                    if r["settings"].get("layer_height")
+                ]
+                wanted[objects[src]] = {**spec["adaptive"], "fixed": fixed}
+        tower = str(_first(settings.get("enable_prime_tower", "0"))).lower() in ("1", "true")
+        info = adaptive.apply(inp, wanted, adaptive.limits(settings), tower and len(job.filaments) > 1, job.workdir)
+    except (ValueError, KeyError, OSError, zipfile.BadZipFile):
+        log.exception("adaptive layer height failed")
+        return None
+    return info
+
+
+def adaptive_preview(job: SliceJob) -> dict:
+    """What slicing would write as adaptive layer height (without running Orca): per source its profile."""
+    job.workdir.mkdir(parents=True, exist_ok=True)
+    build_command(job)
+    try:
+        info = json.loads((job.workdir / adaptive.INFO_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"objects": {}}
+    if job.source.suffix.lower() == ".3mf":
+        objects = scene.source_objects(job.source)
+    else:
+        objects = [o["oid"] for o in info["objects"]][:1]
+    src_of = {oid: src for src, oid in reversed(list(enumerate(objects)))}
+    out: dict = {"limits": info["limits"], "shared": info["shared"], "objects": {}, "skipped": []}
+    for o in info["objects"]:
+        src = src_of.get(o["oid"])
+        if src is not None and o.get("profile") and src in adaptive_wanted(job):
+            out["objects"][str(src)] = {"height": o["height"], "profile": o["profile"]}
+    out["skipped"] = [src_of[s["oid"]] for s in info["skipped"] if s["oid"] in src_of]
+    return out
 
 
 def _machine_profile(lib: Library, m: dict, job: SliceJob) -> dict:
@@ -530,11 +588,18 @@ def _finish(job: SliceJob, cmd: list[str], code: int | None, logtext: str, secs:
 async def execute(cmd: list[str], workdir: Path, plate: int) -> tuple[int | None, str, list[str]]:
     """Run Orca, adjusted and once more on known errors. Also on the device (engine/device.py)."""
     inp = Path(cmd[-1])
-    clamped = single = False
+    clamped = single = shared = False
     while True:
         code, logtext = await _orca(cmd, workdir)
         if code == 0 or (workdir / "result.gcode.3mf").exists():
             break
+        # adaptive layer height: a prime tower is built after all (engine/adaptive.py), one profile for all
+        if not shared and "same variable layer height" in logtext and inp.parent == workdir:
+            shared = True
+            if await asyncio.to_thread(adaptive.share_written, inp, workdir):
+                log.info("adaptive layer height: one shared profile because of the prime tower")
+                _retry(workdir, logtext, "adaptive")
+                continue
         # project values out of range (Bambu Studio: -1 = "automatic"): adjust, once more
         if not clamped and inp.suffix.lower() == ".3mf" and inp.parent == workdir:
             clamped = True

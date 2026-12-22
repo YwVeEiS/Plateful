@@ -2,8 +2,9 @@
   // Parts and height ranges of the chosen object (lib/parts.js, commands through viewer.act to lib/editor.js)
   import { t } from '../lib/i18n.svelte.js';
   import { MAX_PARTS, MAX_RANGES } from '../lib/parts.js';
+  import AdaptivePanel from './AdaptivePanel.svelte';
 
-  let { viewer, info = {}, filaments = 1, mixes = 0 } = $props();
+  let { viewer, info = {}, filaments = 1, mixes = 0, adaptive = null } = $props();
 
   const target = $derived(info ? viewer?.act('partsTarget') : null);
   let open = $state(-1);
@@ -408,6 +409,7 @@
   >
     {t('parts.add_range')}
   </button>
+  <AdaptivePanel {viewer} {target} preview={adaptive} />
 {/if}
 
 <style>

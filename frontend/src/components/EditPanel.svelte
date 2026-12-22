@@ -16,6 +16,7 @@
     cutting = false,
     filaments = 1,
     mixes = 0,
+    adaptive = null, // () => preview of the adaptive layer height (lib/printsetup-send.js adaptivePreview)
   } = $props();
 
   let tool = $state(start); // rotate | size | place | copies | cut | parts (start: tab "More …" came from)
@@ -242,7 +243,7 @@
       <p class="hint">{t('edit.select_hint')}</p>
     {/if}
   {:else if tool === 'parts'}
-    <PartsPanel {viewer} {info} {filaments} {mixes} />
+    <PartsPanel {viewer} {info} {filaments} {mixes} {adaptive} />
   {:else if tool === 'cut'}
     {#if cutInfo && cutZ != null}
       <p class="hint">{t('cut.hint')}</p>

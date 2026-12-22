@@ -32,7 +32,7 @@ async function packPaint(d) {
 }
 
 /** What slicing and queueing share: the model as shown, paint, parts, mixes. */
-async function modelPayload(d) {
+async function modelPayload(d, { thumbnail = true } = {}) {
   const paint = await packPaint(d);
   const parts = d.partsKey ? await d.viewer?.act('partsPayload') : null;
   const base = baseFilament(d.baseFil, d.validMixes.length);
@@ -46,7 +46,7 @@ async function modelPayload(d) {
       advanced: d.advancedOn ? d.advanced : {},
       process_profile: d.processProfileId,
       filament_profiles: d.filProfileIds,
-      thumbnail: d.snapshotWanted() ? d.viewer?.snapshot(300) : null,
+      thumbnail: thumbnail && d.snapshotWanted() ? d.viewer?.snapshot(300) : null,
       // painted but not moved: send the current placement too (Plateful then writes the 3MF itself)
       // STL/OBJ always as shown (otherwise Orca turns it on its own)
       edit: d.edit ?? (paint || parts || base || d.file.ext !== '.3mf' ? d.viewer?.currentEdit() : null),
@@ -60,6 +60,21 @@ async function modelPayload(d) {
 }
 
 export const sendOpts = (d) => startOptions(d.caps, d.options);
+
+/** Adaptive layer height as slicing would write it: the slice request, nothing stored (components/AdaptivePanel.svelte). */
+export async function adaptivePreview(d) {
+  const { body } = await modelPayload(d, { thumbnail: false });
+  return post('/slices/adaptive', {
+    file_id: d.fileId,
+    printer_id: d.printerId,
+    plate: d.plate,
+    ...body,
+    process_name: d.processName,
+    filament_names: d.filNames,
+    plate_type: d.plateType,
+    mapping: d.mapping,
+  });
+}
 
 function sliceNow(d, then = null) {
   if (!d.canSlice || d.slicing) return;
