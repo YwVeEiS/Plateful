@@ -28,7 +28,17 @@ export function fitFactor({ w, d, h }, bed, margin = MARGIN, height = bed) {
   return f >= 1 ? 1 : Math.floor(f * 1000) / 1000;
 }
 
-import { payload, partGeometry, partMaterial, partsKey, maxExtruder, MAX_PARTS, MAX_RANGES } from './parts.js';
+import {
+  payload,
+  partGeometry,
+  partMaterial,
+  partMatrix,
+  partsKey,
+  maxExtruder,
+  MAX_PARTS,
+  MAX_RANGES,
+} from './parts.js';
+import { isKnown, RING_SETTINGS } from './holes.js';
 
 export function createEditor(
   THREE,
@@ -785,6 +795,66 @@ export function createEditor(
       rebuildGhosts(it.src);
       emit();
       return sp.parts.length - 1;
+    },
+    // the object the parts panel works on (for finding its holes, lib/holes.js)
+    partsObject() {
+      return (items[selected] ?? (items.length === 1 ? items[0] : null))?.obj ?? null;
+    },
+    // "Löcher verstärken": a ring modifier per found hole (lib/holes.js findHoles, bed coordinates) unless one
+    // is already there (same centre and axis). Returns {found, added, known, full}.
+    addHoleRings(holes, name = () => '') {
+      const it = items[selected] ?? (items.length === 1 ? items[0] : null);
+      const res = { found: holes.length, added: 0, known: 0, full: 0 };
+      if (!it) return res;
+      const sp = spec(it.src);
+      const om = it.obj.matrix;
+      const existing = sp.parts
+        .filter((p) => p.kind === 'modifier' && p.shape === 'cylinder')
+        .map((p) => {
+          const m = om.clone().multiply(partMatrix(THREE, p));
+          const c = new THREE.Vector3().applyMatrix4(m);
+          const d = new THREE.Vector3(0, 0, p.size[2]).applyMatrix4(m).sub(c);
+          return { center: c.toArray(), len: d.length(), dir: d.normalize().toArray() };
+        });
+      const turn = {
+        z: new THREE.Matrix4(),
+        x: new THREE.Matrix4().makeRotationY(Math.PI / 2), // cylinder axis Z → X
+        y: new THREE.Matrix4().makeRotationX(-Math.PI / 2), // Z → Y
+      };
+      const inv = om.clone().invert();
+      const added = [];
+      for (const h of holes) {
+        if (isKnown(h, existing)) {
+          res.known += 1;
+          continue;
+        }
+        if (sp.parts.length + added.length >= MAX_PARTS) {
+          res.full += 1;
+          continue;
+        }
+        const base = inv
+          .clone()
+          .multiply(new THREE.Matrix4().makeTranslation(...h.center))
+          .multiply(turn[h.axis]);
+        added.push({
+          kind: 'modifier',
+          shape: 'cylinder',
+          size: [...h.size],
+          off: [0, 0, 0],
+          rot: 0,
+          base: base.toArray().map((v) => Math.round(v * 1e6) / 1e6),
+          settings: { ...RING_SETTINGS },
+          text: '',
+          name: name(h),
+        });
+      }
+      res.added = added.length;
+      if (added.length) {
+        sp.parts = [...sp.parts, ...added];
+        rebuildGhosts(it.src);
+        emit();
+      }
+      return res;
     },
     updatePart(src, k, patch) {
       const sp = partsMap.get(src);

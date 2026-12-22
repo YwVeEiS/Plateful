@@ -204,6 +204,33 @@
     }
   }
 
+  /** "Löcher verstärken" (lib/holes.js): find the bores of the chosen object and put a ring modifier around
+   *  each that has none yet. Says what it did; returns {found, added, known, full} or null. */
+  export async function reinforceHoles() {
+    const ed = api?.editor;
+    const obj = ed?.partsObject();
+    if (!obj) return null;
+    try {
+      const THREE = await import('three');
+      const { trianglesOf } = await import('../lib/cut.js');
+      const { findHoles } = await import('../lib/holes.js');
+      await new Promise((r) => setTimeout(r, 0)); // let the button show that it works
+      if (!api || api.editor !== ed || ed.partsObject() !== obj) return null; // changed meanwhile
+      const holes = findHoles(trianglesOf(THREE, obj, api.root));
+      const fmt = (v) => v.toLocaleString(i18n.lang, { maximumFractionDigits: 1 });
+      const r = ed.addHoleRings(holes, (h) => t('holes.name', { d: fmt(h.d) }));
+      if (!r.found) toast(t('holes.none'));
+      else if (!r.added && !r.full) toast(t('holes.all_known', { n: r.found }));
+      else if (r.full) toast(t('holes.full', { n: r.added, left: r.full }), { ms: 5000 });
+      else toast(t('holes.added', { n: r.added }));
+      return r;
+    } catch (e) {
+      console.warn('holes', e);
+      toast(t('holes.failed'), { kind: 'error' });
+      return null;
+    }
+  }
+
   /** Show or hide the red overhang marks. */
   export function showOverhangs(on) {
     api?.overhangVisible(on);

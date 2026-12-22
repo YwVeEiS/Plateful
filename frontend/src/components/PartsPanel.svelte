@@ -21,6 +21,17 @@
     if (k >= 0) open = k;
   }
 
+  // "Löcher verstärken": rings around the found holes (ModelView.reinforceHoles, lib/holes.js)
+  let reinforcing = $state(false);
+  async function reinforce() {
+    reinforcing = true;
+    try {
+      await viewer?.reinforceHoles();
+    } finally {
+      reinforcing = false;
+    }
+  }
+
   function upd(k, patch) {
     viewer?.act('updatePart', target.src, k, patch);
   }
@@ -93,7 +104,9 @@
   }
 
   const label = (p) =>
-    p.shape === 'text' ? `${t('parts.text')} „${p.text}“` : `${t(`parts.${p.kind}`)} · ${t(`parts.${p.shape}`)}`;
+    p.shape === 'text'
+      ? `${t('parts.text')} „${p.text}“`
+      : p.name || `${t(`parts.${p.kind}`)} · ${t(`parts.${p.shape}`)}`;
   const fils = $derived(Array.from({ length: Math.max(1, filaments) }, (_, i) => i + 1));
   const mixOpts = $derived(Array.from({ length: mixes }, (_, i) => `m${i + 1}`));
   const choose = $derived(filaments > 1 || mixes > 0);
@@ -124,6 +137,10 @@
       {t('parts.add_text')}
     </button>
   </div>
+  <button type="button" class="chip" disabled={reinforcing || target.parts.length >= MAX_PARTS} onclick={reinforce}>
+    {reinforcing ? t('holes.busy') : t('holes.button')}
+  </button>
+  <p class="hint">{t('holes.hint')}</p>
   {#if target.parts.length >= MAX_PARTS}<p class="hint">{t('parts.too_many', { n: MAX_PARTS })}</p>{/if}
 
   {#each target.parts as p, k (k)}
