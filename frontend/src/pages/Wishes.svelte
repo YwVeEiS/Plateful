@@ -58,7 +58,8 @@
   const stem = (n) => (n || '').replace(/\.(stl|3mf|obj)$/i, '');
 
   function statusText(w) {
-    if (w.status === 'printing' && w.progress != null) return t('wishes.printing_pct', { pct: Math.round(w.progress * 100) });
+    if (w.status === 'printing' && w.progress != null)
+      return t('wishes.printing_pct', { pct: Math.round(w.progress * 100) });
     return t(`wishes.status.${w.status}`);
   }
 
@@ -115,7 +116,11 @@
   {#if error && !wishes}
     <EmptyState icon="wifi-off" title={errorText(error)} />
   {:else if wishes && !wishes.length}
-    <EmptyState icon="sparkles" title={t('wishes.empty_title')} text={admin ? t('wishes.empty_admin') : t('wishes.empty_text')}>
+    <EmptyState
+      icon="sparkles"
+      title={t('wishes.empty_title')}
+      text={admin ? t('wishes.empty_admin') : t('wishes.empty_text')}
+    >
       {#if !admin}
         <Button href="#/print">{t('wishes.new')}</Button>
       {/if}
@@ -131,14 +136,21 @@
                 {#if !w.file_id || noThumb[w.id]}
                   <Icon name="cube" size={30} stroke={1.4} />
                 {:else}
-                  <img src={`/api/files/${w.file_id}/thumb.png`} alt="" loading="lazy" onerror={() => (noThumb[w.id] = true)} />
+                  <img
+                    src={`/api/files/${w.file_id}/thumb.png`}
+                    alt=""
+                    loading="lazy"
+                    onerror={() => (noThumb[w.id] = true)}
+                  />
                 {/if}
               </span>
               <span class="text">
                 <span class="name"><Name name={stem(w.name)} /></span>
                 <span class="sub">
-                  {#if admin}{t('wishes.from', { name: w.from })} · {/if}{formatDate(w.created_at)}
-                  {#if w.copies > 1} · {t('wishes.copies_n', { n: w.copies })}{/if}
+                  {#if admin}{t('wishes.from', { name: w.from })} ·
+                  {/if}{formatDate(w.created_at)}
+                  {#if w.copies > 1}
+                    · {t('wishes.copies_n', { n: w.copies })}{/if}
                 </span>
                 <span class="colors">
                   {#if w.colors.length}
@@ -153,7 +165,13 @@
               <span class="status">{statusText(w)}</span>
             </div>
             {#if w.status === 'printing' && w.progress != null}
-              <div class="bar" role="progressbar" aria-valuenow={Math.round(w.progress * 100)} aria-valuemin="0" aria-valuemax="100">
+              <div
+                class="bar"
+                role="progressbar"
+                aria-valuenow={Math.round(w.progress * 100)}
+                aria-valuemin="0"
+                aria-valuemax="100"
+              >
                 <span style:width={`${Math.round(w.progress * 100)}%`}></span>
               </div>
             {/if}
@@ -168,11 +186,15 @@
                     {w.status === 'open' ? t('wishes.approve') : t('wishes.print')}
                   </Button>
                 {/if}
-                <Button size="sm" kind="secondary" onclick={() => ((declining = w), (declineNote = ''))}>{t('wishes.decline')}</Button>
+                <Button size="sm" kind="secondary" onclick={() => ((declining = w), (declineNote = ''))}>
+                  {t('wishes.decline')}
+                </Button>
               </div>
             {:else if !admin && w.status === 'open'}
               <div class="acts">
-                <Button size="sm" kind="secondary" busy={busy === w.id} onclick={() => takeBack(w)}>{t('wishes.take_back')}</Button>
+                <Button size="sm" kind="secondary" busy={busy === w.id} onclick={() => takeBack(w)}>
+                  {t('wishes.take_back')}
+                </Button>
               </div>
             {/if}
           </li>
@@ -182,13 +204,20 @@
   {/if}
 </Page>
 
-<Sheet open={!!declining} title={declining ? t('wishes.decline_title', { name: stem(declining.name) }) : ''} onclose={() => (declining = null)}>
+<Sheet
+  open={!!declining}
+  title={declining ? t('wishes.decline_title', { name: stem(declining.name) }) : ''}
+  onclose={() => (declining = null)}
+>
   <form onsubmit={decline}>
     <label class="label" for="decline-note">{t('wishes.decline_note')}</label>
-    <textarea id="decline-note" rows="3" maxlength="300" placeholder={t('wishes.decline_hint')} bind:value={declineNote}></textarea>
+    <textarea id="decline-note" rows="3" maxlength="300" placeholder={t('wishes.decline_hint')} bind:value={declineNote}
+    ></textarea>
   </form>
   {#snippet actions()}
-    <Button size="lg" full kind="danger" busy={!!declining && busy === declining.id} onclick={decline}>{t('wishes.decline')}</Button>
+    <Button size="lg" full kind="danger" busy={!!declining && busy === declining.id} onclick={decline}>
+      {t('wishes.decline')}
+    </Button>
   {/snippet}
 </Sheet>
 

@@ -36,7 +36,9 @@
 <Page title={t('printers.title')} subtitle={greeting} wide>
   {#snippet actions()}
     {#if session.user?.is_admin && store.printers.length}
-      <Button kind="plain" size="sm" onclick={() => (adding = true)} aria-label={t('printers.add')}><Icon name="plus" size={22} stroke={2.2} /></Button>
+      <Button kind="plain" size="sm" onclick={() => (adding = true)} aria-label={t('printers.add')}>
+        <Icon name="plus" size={22} stroke={2.2} />
+      </Button>
     {/if}
   {/snippet}
 
@@ -47,10 +49,16 @@
       <Button kind="secondary" onclick={loadPrinters}>{t('common.retry')}</Button>
     </EmptyState>
   {:else if !store.printers.length}
-    <EmptyState icon="printer" title={t('printers.empty_title')} text={session.user?.is_admin ? t('printers.empty_text') : t('printers.empty_text_user')}>
+    <EmptyState
+      icon="printer"
+      title={t('printers.empty_title')}
+      text={session.user?.is_admin ? t('printers.empty_text') : t('printers.empty_text_user')}
+    >
       {#if session.user?.is_admin}
         <Button href="#/setup"><Icon name="sparkles" size={18} stroke={2} />{t('printers.start_onboarding')}</Button>
-        <Button kind="plain" onclick={() => (adding = true)}><Icon name="search" size={18} stroke={2} />{t('printers.add')}</Button>
+        <Button kind="plain" onclick={() => (adding = true)}>
+          <Icon name="search" size={18} stroke={2} />{t('printers.add')}
+        </Button>
       {/if}
     </EmptyState>
   {:else}
@@ -58,7 +66,18 @@
     {#if orders.waiting || orders.ready}
       <a class="orders" href="#/queue">
         <Icon name="layers" size={18} stroke={2} />
-        <span>{[orders.waiting ? (orders.waiting === 1 ? t('printers.orders_waiting_one') : t('printers.orders_waiting', { n: orders.waiting })) : '', orders.ready ? t('printers.orders_ready', { n: orders.ready }) : ''].filter(Boolean).join(' · ')}</span>
+        <span>
+          {[
+            orders.waiting
+              ? orders.waiting === 1
+                ? t('printers.orders_waiting_one')
+                : t('printers.orders_waiting', { n: orders.waiting })
+              : '',
+            orders.ready ? t('printers.orders_ready', { n: orders.ready }) : '',
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+        </span>
         <Icon name="chevron-right" size={16} stroke={2.2} />
       </a>
     {/if}

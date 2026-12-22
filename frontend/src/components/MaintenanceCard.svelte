@@ -62,8 +62,9 @@
     pending = `done-${x.id}`;
     try {
       data = await post(`/printers/${printerId}/maintenance/${x.id}/done`, {});
-      toast(x.id === 'hotend' && x.tool_offset ? t('maint.hotend_offset_toast') : t('maint.done_toast'),
-        { ms: x.tool_offset ? 6000 : 2500 });
+      toast(x.id === 'hotend' && x.tool_offset ? t('maint.hotend_offset_toast') : t('maint.done_toast'), {
+        ms: x.tool_offset ? 6000 : 2500,
+      });
       open = null;
     } catch (e) {
       toast(errorText(e), { kind: 'error' });
@@ -94,7 +95,12 @@
           <span class="sub" class:due={x.due}>{subtitle(x)}</span>
         </button>
         {#snippet trailing()}
-          <Button kind={x.due ? 'secondary' : 'gray'} size="sm" busy={pending === `done-${x.id}`} onclick={() => done(x)}>
+          <Button
+            kind={x.due ? 'secondary' : 'gray'}
+            size="sm"
+            busy={pending === `done-${x.id}`}
+            onclick={() => done(x)}
+          >
             {t(x.unit ? 'maint.mark_done' : 'maint.mark_swapped')}
           </Button>
         {/snippet}
@@ -113,7 +119,9 @@
       <p class="text note">{t('maint.hotend_offset')}</p>
     {/if}
     {#if task.done_at}
-      <p class="text muted">{t(task.unit ? 'maint.last_done' : 'maint.last_swapped', { date: formatDate(task.done_at) })}</p>
+      <p class="text muted">
+        {t(task.unit ? 'maint.last_done' : 'maint.last_swapped', { date: formatDate(task.done_at) })}
+      </p>
     {/if}
     {#if task.unit && session.user?.is_admin}
       <form class="interval" onsubmit={(e) => (e.preventDefault(), saveInterval(Number(interval)))}>

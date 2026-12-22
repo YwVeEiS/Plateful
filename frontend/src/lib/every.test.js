@@ -67,11 +67,15 @@ test('a failing fn does not stop it', async () => {
   mock.timers.enable({ apis: ['setInterval'] });
   const doc = fakeDoc();
   let n = 0;
-  const stop = every(() => {
-    n++;
-    if (n === 1) throw new Error('x');
-    return Promise.reject(new Error('y'));
-  }, 1000, { doc });
+  const stop = every(
+    () => {
+      n++;
+      if (n === 1) throw new Error('x');
+      return Promise.reject(new Error('y'));
+    },
+    1000,
+    { doc },
+  );
   mock.timers.tick(2000);
   assert.equal(n, 3);
   stop();

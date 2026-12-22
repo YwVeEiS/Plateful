@@ -15,8 +15,24 @@
   // on itself. editFull: start tab of the full EditPanel ('' = closed, shown by the page), set by "More …".
   // multiPlate: project with several plates (only this one is printed after editing).
   let {
-    url, ext, bed = 256, colors = [], fallback = '', placeholder = '', sceneUrl = '', editing = $bindable(false), edit = null,
-    painting = false, paint = null, onready, onfail, onedit, onpaint, quick = false, editFull = $bindable(''), multiPlate = false,
+    url,
+    ext,
+    bed = 256,
+    colors = [],
+    fallback = '',
+    placeholder = '',
+    sceneUrl = '',
+    editing = $bindable(false),
+    edit = null,
+    painting = false,
+    paint = null,
+    onready,
+    onfail,
+    onedit,
+    onpaint,
+    quick = false,
+    editFull = $bindable(''),
+    multiPlate = false,
   } = $props();
 
   // state of the editor for the quick bar (the page gets the same events through onedit)
@@ -157,8 +173,12 @@
     const turn = idx.map((index, k) => ({ index, r: res[k]?.rotation })).filter((x) => x.r);
     if (turn.length) ed.turn(turn);
     const sum = (f) => res.reduce((a, x) => a + (x ? f(x) : 0), 0);
-    return { turned: turn.length, overhang: sum((x) => x.overhang), before: sum((x) => x.before),
-      steadier: res.some((x) => x?.steadier) };
+    return {
+      turned: turn.length,
+      overhang: sum((x) => x.overhang),
+      before: sum((x) => x.before),
+      steadier: res.some((x) => x?.steadier),
+    };
   }
 
   // the button ("Automatisch ausrichten"): turns and says what it did
@@ -171,7 +191,8 @@
       if (!r) return null;
       const cm = (mm2) => (Math.round(mm2 / 10) / 10).toLocaleString(i18n.lang);
       if (!r.turned) toast(t('orient.already'));
-      else if (r.before > r.overhang) toast(t('orient.done', { before: cm(r.before), after: cm(r.overhang) }), { ms: 4000 });
+      else if (r.before > r.overhang)
+        toast(t('orient.done', { before: cm(r.before), after: cm(r.overhang) }), { ms: 4000 });
       else toast(t('orient.steadier'), { ms: 4000 });
       return r;
     } catch (e) {
@@ -180,6 +201,33 @@
       return null;
     } finally {
       orienting = false;
+    }
+  }
+
+  /** "Löcher verstärken" (lib/holes.js): find the bores of the chosen object and put a ring modifier around
+   *  each that has none yet. Says what it did; returns {found, added, known, full} or null. */
+  export async function reinforceHoles() {
+    const ed = api?.editor;
+    const obj = ed?.partsObject();
+    if (!obj) return null;
+    try {
+      const THREE = await import('three');
+      const { trianglesOf } = await import('../lib/cut.js');
+      const { findHoles } = await import('../lib/holes.js');
+      await new Promise((r) => setTimeout(r, 0)); // let the button show that it works
+      if (!api || api.editor !== ed || ed.partsObject() !== obj) return null; // changed meanwhile
+      const holes = findHoles(trianglesOf(THREE, obj, api.root));
+      const fmt = (v) => v.toLocaleString(i18n.lang, { maximumFractionDigits: 1 });
+      const r = ed.addHoleRings(holes, (h) => t('holes.name', { d: fmt(h.d) }));
+      if (!r.found) toast(t('holes.none'));
+      else if (!r.added && !r.full) toast(t('holes.all_known', { n: r.found }));
+      else if (r.full) toast(t('holes.full', { n: r.added, left: r.full }), { ms: 5000 });
+      else toast(t('holes.added', { n: r.added }));
+      return r;
+    } catch (e) {
+      console.warn('holes', e);
+      toast(t('holes.failed'), { kind: 'error' });
+      return null;
     }
   }
 
@@ -206,7 +254,8 @@
   const filamentMats = [];
   function paintMaterials(list) {
     // painted meshes show vertex colours on a white material (lib/painter.js), the palette covers those
-    for (const { mat, n } of filamentMats) if (!mat.vertexColors) mat.color.set(list[n - 1] || list[0] || DEFAULT_COLOR);
+    for (const { mat, n } of filamentMats)
+      if (!mat.vertexColors) mat.color.set(list[n - 1] || list[0] || DEFAULT_COLOR);
   }
   $effect(() => {
     const list = colors;
@@ -223,17 +272,18 @@
       try {
         // code and model at the same time (no waterfall: import, then controls, then download)
         const get = (u) => fetch(u, { headers: { 'X-Plateful': '1' }, credentials: 'same-origin' });
-        const [THREE, { OrbitControls }, buf, sceneInfo, { createEditor, fromM12 }, { createPainter }] = await Promise.all([
-          import('three'),
-          import('three/examples/jsm/controls/OrbitControls.js'),
-          get(url).then((res) => {
-            if (!res.ok) throw new Error(`http ${res.status}`);
-            return res.arrayBuffer();
-          }),
-          sceneUrl ? get(sceneUrl).then((r2) => (r2.ok ? r2.json() : null)) : null,
-          import('../lib/editor.js'),
-          import('../lib/painter.js'),
-        ]);
+        const [THREE, { OrbitControls }, buf, sceneInfo, { createEditor, fromM12 }, { createPainter }] =
+          await Promise.all([
+            import('three'),
+            import('three/examples/jsm/controls/OrbitControls.js'),
+            get(url).then((res) => {
+              if (!res.ok) throw new Error(`http ${res.status}`);
+              return res.arrayBuffer();
+            }),
+            sceneUrl ? get(sceneUrl).then((r2) => (r2.ok ? r2.json() : null)) : null,
+            import('../lib/editor.js'),
+            import('../lib/painter.js'),
+          ]);
         if (disposed) return;
         const object = await parse(THREE, buf, ext, colors, sceneInfo);
         if (disposed) return;
@@ -256,7 +306,11 @@
 
   async function parse(THREE, buf, ext, colors, sceneInfo) {
     const material = (hex, n = 1) => {
-      const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color(hex || DEFAULT_COLOR), roughness: 0.62, metalness: 0.02 });
+      const mat = new THREE.MeshStandardMaterial({
+        color: new THREE.Color(hex || DEFAULT_COLOR),
+        roughness: 0.62,
+        metalness: 0.02,
+      });
       filamentMats.push({ mat, n });
       return mat;
     };
@@ -289,7 +343,9 @@
       if (!m.isMesh) return;
       n += 1;
       const mats = Array.isArray(m.material) ? m.material : [m.material];
-      const plain = mats.every((x) => !x || (x.color && x.color.getHexString() === 'ffffff' && !m.geometry.attributes.color));
+      const plain = mats.every(
+        (x) => !x || (x.color && x.color.getHexString() === 'ffffff' && !m.geometry.attributes.color),
+      );
       if (plain) m.material = material(colors[0]);
       else
         for (const x of mats) {
@@ -358,7 +414,12 @@
       root.position.set(-bed / 2, 0, bed / 2);
       root.updateMatrixWorld(true);
       editor = createEditor(THREE, {
-        root, bed, camera, dom: renderer.domElement, controls, ...placed,
+        root,
+        bed,
+        camera,
+        dom: renderer.domElement,
+        controls,
+        ...placed,
         accent: css0.getPropertyValue('--accent').trim(),
         onchange: (e) => {
           invalidate();
@@ -382,8 +443,14 @@
       // painting: STL/OBJ and 3MF through our own reader (mesh and triangle order as in the file)
       {
         painter = createPainter(THREE, {
-          sources: placed.sources, objects: () => editor.objects(), camera, dom: renderer.domElement, controls, root,
-          palette: colors, accent: css0.getPropertyValue('--accent').trim(),
+          sources: placed.sources,
+          objects: () => editor.objects(),
+          camera,
+          dom: renderer.domElement,
+          controls,
+          root,
+          palette: colors,
+          accent: css0.getPropertyValue('--accent').trim(),
           onchange: (e) => {
             invalidate();
             onpaint?.(e);
@@ -428,7 +495,12 @@
     grid.material.transparent = true;
     grid.material.opacity = 0.45;
     scene.add(grid);
-    const front = bedFront(THREE, { bed, accent: css.getPropertyValue('--accent').trim(), text: t('layers.front'), textColor: css.getPropertyValue('--text-2').trim() });
+    const front = bedFront(THREE, {
+      bed,
+      accent: css.getPropertyValue('--accent').trim(),
+      text: t('layers.front'),
+      textColor: css.getPropertyValue('--text-2').trim(),
+    });
     scene.add(front);
 
     scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f99, 1.6));
@@ -440,7 +512,7 @@
     scene.add(rim);
 
     const home = () => {
-      const d = radius / Math.tan((camera.fov * Math.PI) / 360) * 1.25;
+      const d = (radius / Math.tan((camera.fov * Math.PI) / 360)) * 1.25;
       camera.position.set(target.x + d * 0.62, target.y + d * 0.55, target.z + d * 0.75);
       camera.lookAt(target);
       controls.target.copy(target);
@@ -505,7 +577,11 @@
 
     // overhangs: red marks, drawn through the model so they show from above too
     const overhangMat = new THREE.MeshBasicMaterial({
-      color: 0xff3b30, transparent: true, opacity: 0.55, depthTest: false, side: THREE.DoubleSide,
+      color: 0xff3b30,
+      transparent: true,
+      opacity: 0.55,
+      depthTest: false,
+      side: THREE.DoubleSide,
     });
     let overhangs = null;
     let overhangOn = true;
@@ -610,9 +686,22 @@
 <svelte:window onkeydown={onKey} />
 
 {#if showQuick}
-  <QuickEdit bind:this={quickBar} act={(name, ...args) => api?.editor?.[name]?.(...args)} mode={() => api?.editor?.mode ?? 'move'}
-             info={quickInfo} outside={quickOutside} size={quickSize} changed={quickChanged} {bed} {multiPlate}
-             bind:editing bind:full={editFull} bind:tool={quickTool} onorient={autoOrient} {orienting} />
+  <QuickEdit
+    bind:this={quickBar}
+    act={(name, ...args) => api?.editor?.[name]?.(...args)}
+    mode={() => api?.editor?.mode ?? 'move'}
+    info={quickInfo}
+    outside={quickOutside}
+    size={quickSize}
+    changed={quickChanged}
+    {bed}
+    {multiPlate}
+    bind:editing
+    bind:full={editFull}
+    bind:tool={quickTool}
+    onorient={autoOrient}
+    {orienting}
+  />
 {/if}
 
 <div class="view" bind:this={box}>

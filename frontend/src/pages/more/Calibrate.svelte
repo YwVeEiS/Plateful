@@ -1,7 +1,7 @@
 <script>
   // Guided calibration (feature 3), More → Calibrate and "Calibrate" in the slot sheet (?printer=&tool=).
   // 1. printer and slot, 2. pick a test (temperature → flow → pressure advance → retraction → max volumetric
-  // speed → overhangs and bridges → fit), 3. the test itself (CalibRun:
+  // speed → overhangs and bridges → fit → shrinkage), 3. the test itself (CalibRun:
   // slice, print, evaluate, apply). Backend: calibration.py. The value goes into the slot's own filament profile.
   import Page from '../../components/Page.svelte';
   import List from '../../components/List.svelte';
@@ -20,8 +20,16 @@
   let { calibId = null } = $props();
 
   // values shown under "Now" (one per test)
-  const NOW = ['nozzle_temperature', 'filament_flow_ratio', 'pressure_advance', 'filament_retraction_length',
-    'filament_max_volumetric_speed'];
+  const NOW = [
+    'nozzle_temperature',
+    'filament_flow_ratio',
+    'pressure_advance',
+    'filament_retraction_length',
+    'filament_max_volumetric_speed',
+    'filament_shrink',
+  ];
+  // shrinkage matters for these (ABS, ASA, PA, PC …); PLA and PETG hardly shrink
+  const LOW_SHRINK = ['PLA', 'PETG', 'TPU'];
 
   if (!store.loaded) loadPrinters();
 
@@ -96,7 +104,9 @@
 
   // overhang and bridge limits (K3): "55° · 40 mm"
   function limitsText(l) {
-    return l ? `${formatValue('overhang_angle', l.overhang_angle)} · ${formatValue('bridge_length', l.bridge_length)}` : '–';
+    return l
+      ? `${formatValue('overhang_angle', l.overhang_angle)} · ${formatValue('bridge_length', l.bridge_length)}`
+      : '–';
   }
 
   function printerName(id) {
@@ -127,8 +137,13 @@
         <List header={t('calib.slot')}>
           <div class="chips">
             {#each tools as x (x.index)}
-              <button type="button" class="chip slotchip" class:on={x.index === tool} disabled={x.empty}
-                      onclick={() => (tool = x.index)}>
+              <button
+                type="button"
+                class="chip slotchip"
+                class:on={x.index === tool}
+                disabled={x.empty}
+                onclick={() => (tool = x.index)}
+              >
                 <span class="dot" style:background={x.color || 'var(--fill-2)'}></span>
                 <span>{toolLabel(x)} · {x.empty ? t('calib.slot_empty') : x.type || '?'}</span>
               </button>
@@ -139,7 +154,10 @@
 
       {#if info}
         <List header={t('calib.now')}>
-          <Row title={t('calib.profile')} subtitle={info.profile.own ? `${info.profile.name} · ${t('calib.own')}` : info.profile.name} />
+          <Row
+            title={t('calib.profile')}
+            subtitle={info.profile.own ? `${info.profile.name} · ${t('calib.own')}` : info.profile.name}
+          />
           {#each NOW as k (k)}
             <Row title={t(`calib.value.${k}`)}>
               {#snippet trailing()}<span class="val">{formatValue(k, info.values?.[k])}</span>{/snippet}
@@ -169,13 +187,22 @@
                   <p class="sub">{x.available ? t(`calib.explain.${x.kind}`) : t('calib.unavailable')}</p>
                   {#if x.available}
                     <p class="sub small">
-                      {t('calib.estimate', { min: x.minutes, g: x.grams })}{done(x.kind) ? ` · ${t('calib.done_once')}` : ''}
+                      {t('calib.estimate', { min: x.minutes, g: x.grams })}{done(x.kind)
+                        ? ` · ${t('calib.done_once')}`
+                        : ''}
                     </p>
                   {/if}
-                  {#if x.kind === 'pa' && info.printer.bambu}<p class="sub small">{t('calib.bambu_pa')}</p>{/if}
+                  {#if x.kind === 'pa' && info.printer.auto_flow}<p class="sub small">{t('calib.x1_pa')}</p>{/if}
                   {#if x.kind === 'retract' && !done('pa')}<p class="sub small">{t('calib.retract_after_pa')}</p>{/if}
-                  {#if x.kind === 'overhang' && info.overhang_limits}<p class="sub small">{t('calib.overhang_known', { v: limitsText(info.overhang_limits) })}</p>{/if}
-                  {#if x.kind === 'fit' && info.fit}<p class="sub small">{t('calib.fit_known', { v: clearance(info.fit.clearance) })}</p>{/if}
+                  {#if x.kind === 'overhang' && info.overhang_limits}<p class="sub small">
+                      {t('calib.overhang_known', { v: limitsText(info.overhang_limits) })}
+                    </p>{/if}
+                  {#if x.kind === 'shrink' && LOW_SHRINK.includes(String(info.material)
+                        .toUpperCase()
+                        .split(/[-\s]/)[0])}<p class="sub small">{t('calib.shrink_pla')}</p>{/if}
+                  {#if x.kind === 'fit' && info.fit}<p class="sub small">
+                      {t('calib.fit_known', { v: clearance(info.fit.clearance) })}
+                    </p>{/if}
                 </div>
               </div>
               {#if x.available}
@@ -188,16 +215,29 @@
                         <Switch bind:checked={adjust.flow.fine} label={t('calib.fine')} />
                       </label>
                     {:else if x.kind === 'temp'}
-                      <label class="line"><span>{t('calib.from')}</span>
-                        <input class="num" type="number" step="5" min="170" max="350" bind:value={adjust.temp.start} /> °C</label>
-                      <label class="line"><span>{t('calib.to')}</span>
-                        <input class="num" type="number" step="5" min="170" max="350" bind:value={adjust.temp.end} /> °C</label>
+                      <label class="line">
+                        <span>{t('calib.from')}</span>
+                        <input class="num" type="number" step="5" min="170" max="350" bind:value={adjust.temp.start} /> °C
+                      </label>
+                      <label class="line">
+                        <span>{t('calib.to')}</span>
+                        <input class="num" type="number" step="5" min="170" max="350" bind:value={adjust.temp.end} /> °C
+                      </label>
                     {:else}
                       {@const r = RANGE_INPUT[x.kind] ?? RANGE_INPUT.pa}
                       {#each [['from', 'start'], ['to', 'end'], ['step', 'step']] as [label, key] (key)}
-                        <label class="line"><span>{t(`calib.${label}`)}</span>
-                          <span class="numwrap"><input class="num" type="number" step={r.step} min="0"
-                            bind:value={adjust[x.kind][key]} />{#if r.unit}<small class="unit">{r.unit}</small>{/if}</span></label>
+                        <label class="line">
+                          <span>{t(`calib.${label}`)}</span>
+                          <span class="numwrap">
+                            <input
+                              class="num"
+                              type="number"
+                              step={r.step}
+                              min="0"
+                              bind:value={adjust[x.kind][key]}
+                            />{#if r.unit}<small class="unit">{r.unit}</small>{/if}
+                          </span>
+                        </label>
                       {/each}
                     {/if}
                   </div>
@@ -208,8 +248,14 @@
                       {t('calib.more')}
                     </Button>
                   {/if}
-                  <Button size="sm" busy={starting === x.kind} disabled={!!starting || info.tool.empty}
-                          onclick={() => start(x.kind)}>{t('calib.start')}</Button>
+                  <Button
+                    size="sm"
+                    busy={starting === x.kind}
+                    disabled={!!starting || info.tool.empty}
+                    onclick={() => start(x.kind)}
+                  >
+                    {t('calib.start')}
+                  </Button>
                 </div>
               {/if}
             </div>
@@ -224,8 +270,12 @@
       {#if open.length}
         <List header={t('calib.open')}>
           {#each open as c (c.id)}
-            <Row href={`#/more/calibrate/${c.id}`} title={`${t(`calib.kind.${c.kind}`)} · ${c.material}`}
-                 subtitle={`${printerName(c.printer_id)} · T${c.tool + 1}`} value={t(`calib.status.${c.status}`)} />
+            <Row
+              href={`#/more/calibrate/${c.id}`}
+              title={`${t(`calib.kind.${c.kind}`)} · ${c.material}`}
+              subtitle={`${printerName(c.printer_id)} · T${c.tool + 1}`}
+              value={t(`calib.status.${c.status}`)}
+            />
           {/each}
         </List>
       {/if}

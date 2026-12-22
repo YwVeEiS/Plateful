@@ -7,6 +7,7 @@
 - Plateful books the usage of the Bambus at the end of a job (grams from slicing, proportional on cancel).
 - Every job leaves its usage in `spool_usage` (statistics, costs), also on the U1.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -19,7 +20,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from . import db
+from . import db, hooks, net
 from .auth import current_user
 from .db import get_app_settings, get_db, row, rows
 from .live import hub
@@ -31,8 +32,18 @@ router = APIRouter(prefix="/api/spools", tags=["spools"])
 TIMEOUT = 8.0
 CACHE_SECS = 30
 VENDORS = {"Bambu": "Bambu Lab", "AC": "Anycubic", "Snapmaker": "Snapmaker", "SM": "Snapmaker"}
-DENSITY = {"PLA": 1.24, "PETG": 1.27, "ABS": 1.04, "ASA": 1.07, "TPU": 1.21, "PC": 1.20, "PA": 1.14,
-           "PET": 1.38, "PVA": 1.23, "HIPS": 1.04}
+DENSITY = {
+    "PLA": 1.24,
+    "PETG": 1.27,
+    "ABS": 1.04,
+    "ASA": 1.07,
+    "TPU": 1.21,
+    "PC": 1.20,
+    "PA": 1.14,
+    "PET": 1.38,
+    "PVA": 1.23,
+    "HIPS": 1.04,
+}
 DEFAULT_WEIGHT = 1000.0
 
 
@@ -67,8 +78,7 @@ class Spoolman:
 
     async def _req(self, method: str, path: str, **kw):
         try:
-            async with httpx.AsyncClient(timeout=TIMEOUT) as c:
-                r = await c.request(method, self.base + path, **kw)
+            r = await net.client().request(method, self.base + path, timeout=TIMEOUT, **kw)
         except httpx.HTTPError:
             raise SpoolmanError("spoolman_unreachable") from None
         if r.status_code == 404:
@@ -192,10 +202,16 @@ def loaded_where() -> dict[int, list[dict]]:
         for t in (p.get("state") or {}).get("tools") or []:
             sid = t.get("spool_id")
             if sid and not t.get("empty"):
-                out.setdefault(int(sid), []).append({"printer_id": p["id"], "printer": p["name"],
-                                                     "tool": t["index"], "label": t.get("label"),
-                                                     "card": bool(t.get("card_uid") or t.get("uuid"))})
-    for sid, places in out.items():
+                out.setdefault(int(sid), []).append(
+                    {
+                        "printer_id": p["id"],
+                        "printer": p["name"],
+                        "tool": t["index"],
+                        "label": t.get("label"),
+                        "card": bool(t.get("card_uid") or t.get("uuid")),
+                    }
+                )
+    for places in out.values():
         # A spool sits in one place only. If a printer reports it more than once (old assignment in the U1),
         # the slot that reads its chip wins.
         for pid in {x["printer_id"] for x in places}:
@@ -209,39 +225,56 @@ def loaded_where() -> dict[int, list[dict]]:
 
 # --- Create and link automatically -----------------------------------------------------
 
+
 def _hex(color: str | None) -> str | None:
     c = (color or "").lstrip("#").upper()
     return c[:6] if len(c) >= 6 else None
 
 
-async def _ensure_filament(sm: Spoolman, vendor: str, material: str, name: str, color: str | None,
-                           weight: float) -> dict:
+async def _ensure_filament(
+    sm: Spoolman, vendor: str, material: str, name: str, color: str | None, weight: float
+) -> dict:
     vendors = await sm.vendors()
     v = next((x for x in vendors if x["name"].lower() == vendor.lower()), None)
     if not v:
         v = await sm.create("vendor", {"name": vendor})
     for f in await sm.filaments():
-        if ((f.get("vendor") or {}).get("id") == v["id"] and (f.get("material") or "") == material
-                and (f.get("name") or "") == name and (f.get("color_hex") or "").upper() == (color or "")):
+        if (
+            (f.get("vendor") or {}).get("id") == v["id"]
+            and (f.get("material") or "") == material
+            and (f.get("name") or "") == name
+            and (f.get("color_hex") or "").upper() == (color or "")
+        ):
             return f
-    data = {"name": name, "vendor_id": v["id"], "material": material, "density": DENSITY.get(material.upper(), 1.24),
-            "diameter": 1.75, "weight": weight}
+    data = {
+        "name": name,
+        "vendor_id": v["id"],
+        "material": material,
+        "density": DENSITY.get(material.upper(), 1.24),
+        "diameter": 1.75,
+        "weight": weight,
+    }
     if color:
         data["color_hex"] = color
     return await sm.create("filament", data)
 
 
-async def create_for_tool(sm: Spoolman, tool: dict, uid: str, protocol: str) -> dict:
-    """Create a spool for a recognised tool (chip id in card_uids)."""
+async def create_for_tool(sm: Spoolman, tool: dict, uid: str, rfid_vendor: str | None = None) -> dict:
+    """Create a spool for a recognised tool (chip id in card_uids). rfid_vendor: capability of the printer,
+    the vendor of chip spools when the chip doesn't name one."""
     material = (tool.get("type") or "PLA").upper()
     sub = (tool.get("sub_type") or "").strip()
-    vendor = tool.get("vendor") or ("Bambu Lab" if protocol == "bambu" else "Unbekannt")
+    vendor = tool.get("vendor") or rfid_vendor or "Unbekannt"
     vendor = VENDORS.get(vendor, vendor)
     name = sub if sub and material.lower() in sub.lower() else f"{material} {sub}".strip()
     weight = float(tool.get("weight") or DEFAULT_WEIGHT)
     fil = await _ensure_filament(sm, vendor, material, name, _hex(tool.get("color")), weight)
-    data = {"filament_id": fil["id"], "initial_weight": weight, "extra": {"card_uids": json.dumps(uid)},
-            "comment": "created by Plateful"}
+    data = {
+        "filament_id": fil["id"],
+        "initial_weight": weight,
+        "extra": {"card_uids": json.dumps(uid)},
+        "comment": "created by Plateful",
+    }
     if isinstance(tool.get("remain"), int) and 0 <= tool["remain"] <= 100:
         data["remaining_weight"] = round(weight * tool["remain"] / 100, 1)
     spool = await sm.create("spool", data)
@@ -249,8 +282,9 @@ async def create_for_tool(sm: Spoolman, tool: dict, uid: str, protocol: str) -> 
     try:
         # Bambu reports the remaining amount itself (AMS), then nobody needs to check
         checked = "datetime('now')" if "remaining_weight" in data else "NULL"
-        conn.execute(f"INSERT OR REPLACE INTO spool_meta(spool_id, auto, checked_at) VALUES (?, 1, {checked})",
-                     (spool["id"],))
+        conn.execute(
+            f"INSERT OR REPLACE INTO spool_meta(spool_id, auto, checked_at) VALUES (?, 1, {checked})", (spool["id"],)
+        )
         conn.commit()
     finally:
         conn.close()
@@ -269,7 +303,7 @@ async def sync_printer(printer_id: int, tools: list[dict]) -> None:
     if not base or not row_:
         manager.spool_links.pop(printer_id, None)
         return
-    protocol = row_.get("protocol")
+    caps = manager.capabilities(printer_id)
     sm = Spoolman(base)
     async with _lock:
         spools = await all_spools()
@@ -283,12 +317,12 @@ async def sync_printer(printer_id: int, tools: list[dict]) -> None:
             if uid:
                 s = by_uid(spools, uid)
                 if not s:
-                    s = await create_for_tool(sm, t, uid, protocol)
+                    s = await create_for_tool(sm, t, uid, caps["rfid_vendor"])
                     spools = await all_spools(force=True)
-                if protocol == "moonraker" and t.get("spool_id") != s["id"]:
+                if caps["spool_link"] and t.get("spool_id") != s["id"]:
                     try:
                         await manager.adapters[printer_id].link_spool(idx, s["id"])
-                    except Exception as e:  # noqa: BLE001
+                    except Exception as e:  # noqa: BLE001 – adapter call (any connection error): link next sync
                         log.warning("SET_SPOOL_ID %s/%s: %s", printer_id, idx, e)
                 links[idx] = s["id"]
                 continue
@@ -325,6 +359,7 @@ async def sync_loop() -> None:
 
 # --- Usage per job ---------------------------------------------------------------------
 
+
 async def record_job(job_id: int, fraction: float) -> None:
     """Record the usage of a finished job; for the Bambus also book it in Spoolman."""
     fraction = max(0.0, min(1.0, fraction))
@@ -332,8 +367,12 @@ async def record_job(job_id: int, fraction: float) -> None:
     try:
         if conn.execute("SELECT 1 FROM spool_usage WHERE job_id = ?", (job_id,)).fetchone():
             return
-        j = row(conn.execute("SELECT j.*, s.result, s.params FROM jobs j JOIN slices s ON s.id = j.slice_id "
-                             "WHERE j.id = ?", (job_id,)))
+        j = row(
+            conn.execute(
+                "SELECT j.*, s.result, s.params FROM jobs j JOIN slices s ON s.id = j.slice_id WHERE j.id = ?",
+                (job_id,),
+            )
+        )
         if not j:
             return
         settings = get_app_settings(conn)
@@ -344,8 +383,7 @@ async def record_job(job_id: int, fraction: float) -> None:
     grams = result.get("grams") or []
     colors = result.get("colors") or (json.loads(j["params"] or "{}").get("colors") or [])
     pid = j["printer_id"]
-    row_ = manager.rows.get(pid) or {}
-    protocol = row_.get("protocol")
+    plateful_books = manager.capabilities(pid)["plateful_books_usage"]  # else the printer (or nobody) books
     adapter = manager.adapters.get(pid)
     tools = {t["index"]: t for t in ((adapter.state if adapter else {}) or {}).get("tools") or []}
     links = manager.spool_links.get(pid) or {}
@@ -370,10 +408,19 @@ async def record_job(job_id: int, fraction: float) -> None:
         cost = round(used * price_per_gram(spool, settings.get("price_per_kg") or 0), 3)
         material = ((spool or {}).get("filament") or {}).get("material") or t.get("type")
         color = public_spool(spool)["color"] if spool else (colors[i] if i < len(colors) else t.get("color"))
-        entries.append({"spool_id": int(sid) if sid else None, "tool": tool, "filament": i, "material": material,
-                        "color": color, "grams": used, "cost": cost})
+        entries.append(
+            {
+                "spool_id": int(sid) if sid else None,
+                "tool": tool,
+                "filament": i,
+                "material": material,
+                "color": color,
+                "grams": used,
+                "cost": cost,
+            }
+        )
     booked_ids = set()
-    if protocol == "bambu" and base:
+    if plateful_books and base:
         sm = Spoolman(base)
         for e in entries:
             if e["spool_id"]:
@@ -386,10 +433,22 @@ async def record_job(job_id: int, fraction: float) -> None:
     conn = db.connect()
     try:
         for e in entries:
-            conn.execute("INSERT INTO spool_usage(job_id, printer_id, spool_id, tool, filament, material, color, "
-                         "grams, cost, booked) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                         (job_id, pid, e["spool_id"], e["tool"], e["filament"], e["material"], e["color"],
-                          e["grams"], e["cost"], 1 if id(e) in booked_ids or protocol != "bambu" else 0))
+            conn.execute(
+                "INSERT INTO spool_usage(job_id, printer_id, spool_id, tool, filament, material, color, "
+                "grams, cost, booked) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (
+                    job_id,
+                    pid,
+                    e["spool_id"],
+                    e["tool"],
+                    e["filament"],
+                    e["material"],
+                    e["color"],
+                    e["grams"],
+                    e["cost"],
+                    1 if id(e) in booked_ids or not plateful_books else 0,
+                ),
+            )
         conn.commit()
     finally:
         conn.close()
@@ -399,6 +458,7 @@ async def record_job(job_id: int, fraction: float) -> None:
 
 # --- API ------------------------------------------------------------------------------------
 
+
 @router.get("")
 async def list_spools(user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
     settings = get_app_settings(conn)
@@ -407,8 +467,13 @@ async def list_spools(user: dict = Depends(current_user), conn: sqlite3.Connecti
     try:
         spools = await all_spools(force=True)
     except SpoolmanError as e:
-        return {"configured": True, "reachable": False, "error": e.code, "spools": [],
-                "currency": settings.get("currency")}
+        return {
+            "configured": True,
+            "reachable": False,
+            "error": e.code,
+            "spools": [],
+            "currency": settings.get("currency"),
+        }
     meta = _meta(conn)
     where = loaded_where()
     out = []
@@ -417,8 +482,14 @@ async def list_spools(user: dict = Depends(current_user), conn: sqlite3.Connecti
         p["loaded"] = where.get(s["id"], [])
         out.append(p)
     currency = await Spoolman(settings["spoolman_url"]).currency() or settings.get("currency")
-    return {"configured": True, "reachable": True, "spools": out, "currency": currency,
-            "spoolman_url": settings["spoolman_url"], "price_per_kg": settings.get("price_per_kg")}
+    return {
+        "configured": True,
+        "reachable": True,
+        "spools": out,
+        "currency": currency,
+        "spoolman_url": settings["spoolman_url"],
+        "price_per_kg": settings.get("price_per_kg"),
+    }
 
 
 class SpoolPatch(BaseModel):
@@ -431,16 +502,20 @@ class SpoolPatch(BaseModel):
 
 
 @router.patch("/{spool_id}")
-async def patch_spool(spool_id: int, body: SpoolPatch, user: dict = Depends(current_user),
-                      conn: sqlite3.Connection = Depends(get_db)):
+async def patch_spool(
+    spool_id: int, body: SpoolPatch, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)
+):
     data = body.model_dump(exclude_none=True)
     try:
         s = await Spoolman(spoolman_url(conn)).patch("spool", spool_id, data)
     except SpoolmanError as e:
         raise _http(e) from None
     if "remaining_weight" in data:
-        conn.execute("INSERT INTO spool_meta(spool_id, auto, checked_at) VALUES (?, 0, datetime('now')) "
-                     "ON CONFLICT(spool_id) DO UPDATE SET checked_at = datetime('now')", (spool_id,))
+        conn.execute(
+            "INSERT INTO spool_meta(spool_id, auto, checked_at) VALUES (?, 0, datetime('now')) "
+            "ON CONFLICT(spool_id) DO UPDATE SET checked_at = datetime('now')",
+            (spool_id,),
+        )
     _forget()
     await hub.broadcast({"type": "spools"})
     p = public_spool(s, _meta(conn).get(spool_id))
@@ -464,8 +539,9 @@ async def create_spool(body: SpoolIn, user: dict = Depends(current_user), conn: 
     try:
         sm = Spoolman(spoolman_url(conn))
         material = body.material.strip().upper()
-        fil = await _ensure_filament(sm, body.vendor.strip(), material, body.name.strip() or material,
-                                     _hex(body.color), body.weight)
+        fil = await _ensure_filament(
+            sm, body.vendor.strip(), material, body.name.strip() or material, _hex(body.color), body.weight
+        )
         data = {"filament_id": fil["id"], "initial_weight": body.weight}
         for k in ("remaining_weight", "price"):
             if getattr(body, k) is not None:
@@ -475,8 +551,9 @@ async def create_spool(body: SpoolIn, user: dict = Depends(current_user), conn: 
         s = await sm.create("spool", data)
     except SpoolmanError as e:
         raise _http(e) from None
-    conn.execute("INSERT OR REPLACE INTO spool_meta(spool_id, auto, checked_at) VALUES (?, 0, datetime('now'))",
-                 (s["id"],))
+    conn.execute(
+        "INSERT OR REPLACE INTO spool_meta(spool_id, auto, checked_at) VALUES (?, 0, datetime('now'))", (s["id"],)
+    )
     _forget()
     await hub.broadcast({"type": "spools"})
     return public_spool(s)
@@ -499,10 +576,11 @@ async def assign_spool(body: AssignIn, user: dict = Depends(current_user), conn:
     tool = next((t for t in (a.state or {}).get("tools") or [] if t["index"] == body.tool), None)
     if not tool:
         raise HTTPException(404, {"code": "tool_not_found"})
-    if r["protocol"] == "moonraker":
+    if manager.capabilities(body.printer_id)["spool_link"]:
         try:
             await a.link_spool(body.tool, body.spool_id)
-        except Exception:  # noqa: BLE001
+        except Exception as e:  # noqa: BLE001 – adapter call: any connection error means the printer is not there
+            log.warning("Link spool %s/%s: %s", body.printer_id, body.tool, e)
             raise HTTPException(502, {"code": "printer_offline"}) from None
     settings = dict(r.get("settings") or {})
     manual = dict(settings.get("spools") or {})
@@ -523,3 +601,10 @@ async def assign_spool(body: AssignIn, user: dict = Depends(current_user), conn:
     await manager._send(body.printer_id)
     await hub.broadcast({"type": "spools"})
     return {"ok": True}
+
+
+async def _on_job_ended(job_id: int, slice_id: int, share: float) -> None:
+    await record_job(job_id, share)
+
+
+hooks.job_ended.append(_on_job_ended)

@@ -1,4 +1,5 @@
 """Lean printer list for the Android home screen widget: name, status, progress, remaining time, preview."""
+
 from __future__ import annotations
 
 import re
@@ -30,9 +31,13 @@ def pretty_name(name: str | None) -> str | None:
 
 def _thumb_slice(conn: sqlite3.Connection, printer_id: int) -> int | None:
     """Slice of the current or last print whose preview image exists (same rule as /thumbnail.png)."""
-    j = row(conn.execute(
-        "SELECT slice_id FROM jobs WHERE printer_id = ? AND status IN ('printing', 'done') "
-        "ORDER BY COALESCE(started_at, created_at) DESC, id DESC LIMIT 1", (printer_id,)))
+    j = row(
+        conn.execute(
+            "SELECT slice_id FROM jobs WHERE printer_id = ? AND status IN ('printing', 'done') "
+            "ORDER BY COALESCE(started_at, created_at) DESC, id DESC LIMIT 1",
+            (printer_id,),
+        )
+    )
     if not j or not (config.SLICES_DIR / str(j["slice_id"]) / "thumb.png").exists():
         return None
     return j["slice_id"]
@@ -60,13 +65,15 @@ def printers_summary(user: dict = Depends(current_user), conn: sqlite3.Connectio
             progress = min(max(progress, 0.0), 1.0)
         remaining = _num(s.get("remaining"))
         sid = _thumb_slice(conn, p["id"]) if status in WITH_THUMB else None
-        out.append({
-            "id": p["id"],
-            "name": p["name"],
-            "status": status,
-            "progress": progress,
-            "remaining": remaining if remaining and remaining > 0 and status in BUSY else None,
-            "job_name": pretty_name(s.get("job_name") or s.get("job_file")) if status in WITH_THUMB else None,
-            "thumb_url": f"/api/printers/{p['id']}/thumbnail.png?v={sid}" if sid else None,
-        })
+        out.append(
+            {
+                "id": p["id"],
+                "name": p["name"],
+                "status": status,
+                "progress": progress,
+                "remaining": remaining if remaining and remaining > 0 and status in BUSY else None,
+                "job_name": pretty_name(s.get("job_name") or s.get("job_file")) if status in WITH_THUMB else None,
+                "thumb_url": f"/api/printers/{p['id']}/thumbnail.png?v={sid}" if sid else None,
+            }
+        )
     return {"printers": out, "busy": sum(1 for p in out if p["status"] in BUSY)}

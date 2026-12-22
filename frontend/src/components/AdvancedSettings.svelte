@@ -5,7 +5,17 @@
   import { t } from '../lib/i18n.svelte.js';
   import { get } from '../lib/api.js';
 
-  let { printerId, basic = {}, plateType = null, tool = 0, processProfile = null, filamentProfile = null, processName = null, filamentName = null, values = $bindable({}) } = $props();
+  let {
+    printerId,
+    basic = {},
+    plateType = null,
+    tool = 0,
+    processProfile = null,
+    filamentProfile = null,
+    processName = null,
+    filamentName = null,
+    values = $bindable({}),
+  } = $props();
 
   const GROUPS = ['quality', 'strength', 'speed', 'support', 'filament', 'other'];
   let fields = $state([]);
@@ -49,7 +59,13 @@
 {#if error}
   <p class="err">{t('adv.unavailable')}</p>
 {:else}
-  <FieldList groups={GROUPS} {fields} {defaults} bind:values footer={(g) => (g === 'filament' && filament ? t('adv.filament_from', { name: filament }) : '')} />
+  <FieldList
+    groups={GROUPS}
+    {fields}
+    {defaults}
+    bind:values
+    footer={(g) => (g === 'filament' && filament ? t('adv.filament_from', { name: filament }) : '')}
+  />
   {#if changed}
     <button class="reset-all" type="button" onclick={() => (values = {})}>{t('adv.reset_all', { n: changed })}</button>
   {/if}

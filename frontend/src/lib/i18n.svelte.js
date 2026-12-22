@@ -1,11 +1,11 @@
 // Translations: t('area.key', {placeholder}). If a text is missing in English, the German one applies.
-// Only the active language is loaded (one chunk per language, locales/messages-<lang>.js); German as the
+// Only the active language is loaded (one chunk per language, locales/<lang>.js); German as the
 // fallback only once a key is missing. main.js waits for the first language before the app starts.
 import { reloadOnce } from './lazy.svelte.js';
 
 const loaders = {
-  de: () => import('./locales/messages-de.js'),
-  en: () => import('./locales/messages-en.js'),
+  de: () => import('./locales/de.js'),
+  en: () => import('./locales/en.js'),
 };
 export const LANGUAGES = ['de', 'en'];
 const FALLBACK = 'de';
@@ -84,14 +84,15 @@ export function t(key, vars) {
     if (!messages[FALLBACK]) load(FALLBACK).catch(() => {});
   }
   s ??= key;
-  if (vars) s = s.replace(/\{(\w+)\}/g, (m, k) => (vars[k] ?? m));
+  if (vars) s = s.replace(/\{(\w+)\}/g, (m, k) => vars[k] ?? m);
   return s;
 }
 
 /** Turn an error from api.js into a readable sentence. */
 export function errorText(e) {
   const code = e?.code || 'unknown';
-  const known = lookup(messages[i18n.lang]?.errors, code) !== undefined || lookup(messages[FALLBACK]?.errors, code) !== undefined;
+  const known =
+    lookup(messages[i18n.lang]?.errors, code) !== undefined || lookup(messages[FALLBACK]?.errors, code) !== undefined;
   return known ? t(`errors.${code}`, e?.data || {}) : t('errors.unknown', { code });
 }
 

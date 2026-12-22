@@ -16,10 +16,13 @@ export default {
     },
     check: {
       benchy: 'Look under the bow and at the arch over the cabin. If something sags, choose “Overhangs sag”.',
-      'orca-cube': 'Measure the three sides and compare them with the size in the slicer. If the base is wider than the rest, choose “Elephant foot”.',
+      'orca-cube':
+        'Measure the three sides and compare them with the size in the slicer. If the base is wider than the rest, choose “Elephant foot”.',
       'voron-cube': 'Are the edges straight and the holes round? Bulges at the corners point to too much material.',
-      tolerance: 'Turn the pins: the tightest one that still moves shows the clearance you need. The fit calibration enters it for you.',
-      stringhell: 'If there are strings between the spikes, choose “Strings”. The retraction calibration finds the right value.',
+      tolerance:
+        'Turn the pins: the tightest one that still moves shows the clearance you need. The fit calibration enters it for you.',
+      stringhell:
+        'If there are strings between the spikes, choose “Strings”. The retraction calibration finds the right value.',
     },
     next: {
       tolerance: 'Calibrate fit',

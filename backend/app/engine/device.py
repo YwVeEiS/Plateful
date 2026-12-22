@@ -15,14 +15,15 @@ SHA-256, and the big pieces (the meshes) are left out; the device takes them fro
 every package it slices. If a piece is missing, the device answers device_cache_miss (an older app rejects the
 unknown file names with device_zip_invalid), and the web app fetches the full package (job_zip) as before.
 """
+
 from __future__ import annotations
 
 import asyncio
-import logging
 import hashlib
 import hmac
 import io
 import json
+import logging
 import re
 import shutil
 import time
@@ -30,14 +31,12 @@ import uuid
 import zipfile
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, HTTPException, Request, Response
 
 from .. import config
-from ..auth import current_user
-from ..db import get_db
 from . import slicer
 
-DEVICE_TIMEOUT = 900          # how long the server waits for the device
+DEVICE_TIMEOUT = 900  # how long the server waits for the device
 MAX_ZIP = 1024 * 1024 * 1024  # 1 GB
 W = "{W}"
 
@@ -50,8 +49,8 @@ _MODEL_NAMES = re.compile(r"^[\w .()@+,-]{1,200}\.(3mf|stl|obj|step|stp)$")
 # Reuse (lean package): manifest and pieces have names an older device rejects (device_zip_invalid)
 REUSE_MANIFEST = "reuse.manifest"
 _PIECE_NAME = re.compile(r"^([0-9a-f]{64})\.piece$")
-REUSE_MIN = 64 * 1024              # smaller pieces always travel in the package, bigger ones are cached
-CACHE_MAX = 1024 * 1024 * 1024     # device cache, oldest pieces go first
+REUSE_MIN = 64 * 1024  # smaller pieces always travel in the package, bigger ones are cached
+CACHE_MAX = 1024 * 1024 * 1024  # device cache, oldest pieces go first
 # A 3MF member is cut after each object and before the build items: the meshes stay the same when only the
 # placement (build items) changes. Tiny neighbours are merged, so the cut points depend only on the content.
 _CUTS = re.compile(rb"</object>|(?=<build[\s>])")
@@ -63,8 +62,10 @@ _waits: dict[str, asyncio.Future] = {}
 
 # --- Server -----------------------------------------------------------------------------------------
 
+
 def runner(set_slice):
     """Runner for slicer.run: put the job ready for the device and wait for the result."""
+
     async def run(job: slicer.SliceJob, cmd: list[str]):
         w = job.workdir
         start = cmd.index("--slice")  # before it come Orca and possibly a loader of the server (ORCA_PREFIX)
@@ -75,7 +76,7 @@ def runner(set_slice):
         try:
             await set_slice(int(w.name), status="device")
             res = await asyncio.wait_for(fut, DEVICE_TIMEOUT)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             raise slicer.SliceError("device_timeout") from None
         finally:
             _waits.pop(w.name, None)
@@ -83,8 +84,9 @@ def runner(set_slice):
         sl = str(res.get("slice", "0"))
         if sl not in ("0", str(job.plate)):
             sl = "0"
-        final = [*cmd[:start + 1], sl, *cmd[start + 2:]]
+        final = [*cmd[: start + 1], sl, *cmd[start + 2 :]]
         return res.get("code"), str(res.get("log", ""))[-200_000:], final, float(res.get("secs") or 0)
+
     return run
 
 
@@ -183,9 +185,26 @@ def _extract(data: bytes, dest: Path, allowed: re.Pattern) -> list[str]:
 
 def accept(workdir: Path, data: bytes) -> None:
     """Take the device's result; the waiting runner evaluates it."""
+    _waiting_future(workdir)
+    resolve(workdir, unpack(workdir, data))
+
+
+async def accept_async(workdir: Path, data: bytes) -> None:
+    """accept with the unpacking (a result can be tens of MB) in a worker thread."""
+    _waiting_future(workdir)
+    res = await asyncio.to_thread(unpack, workdir, data)
+    resolve(workdir, res)
+
+
+def _waiting_future(workdir: Path) -> asyncio.Future:
     fut = _waits.get(workdir.name)
     if fut is None or fut.done():
         raise HTTPException(409, {"code": "device_not_waiting"})
+    return fut
+
+
+def unpack(workdir: Path, data: bytes) -> dict:
+    """Extract the device's result zip into the slice folder and read its device-result.json (no event loop needed)."""
     names = _extract(data, workdir, _RESULT_NAMES)
     if "device-result.json" not in names:
         raise HTTPException(400, {"code": "device_zip_invalid"})
@@ -193,7 +212,12 @@ def accept(workdir: Path, data: bytes) -> None:
         res = json.loads((workdir / "device-result.json").read_text(encoding="utf-8"))
     except ValueError:
         raise HTTPException(400, {"code": "device_zip_invalid"}) from None
-    fut.set_result(res if isinstance(res, dict) else {})
+    return res if isinstance(res, dict) else {}
+
+
+def resolve(workdir: Path, res: dict) -> None:
+    """Hand the result to the waiting runner (in the event loop: futures are not thread-safe)."""
+    _waiting_future(workdir).set_result(res)
 
 
 def fail(workdir: Path, code: str, detail: str = "") -> None:
@@ -205,6 +229,7 @@ def fail(workdir: Path, code: str, detail: str = "") -> None:
 
 
 # --- Device (the app's built-in backend, local mode only) ----------------------------------------
+
 
 def device_key() -> str:
     """Key for jobs from the server: derived from the app's start key (the start page computes it
@@ -277,8 +302,11 @@ def _rebuild(work: Path) -> None:
                 return p
         return None
 
-    wanted = [sha for f in files for sha in (
-        f.get("pieces") or [s for m in f.get("members") or [] for s in m.get("pieces") or []])]
+    wanted = [
+        sha
+        for f in files
+        for sha in (f.get("pieces") or [s for m in f.get("members") or [] for s in m.get("pieces") or []])
+    ]
     missing = [sha for sha in wanted if piece_path(sha) is None]
     if missing:
         raise HTTPException(409, {"code": "device_cache_miss", "detail": f"{len(set(missing))} pieces"})
@@ -296,8 +324,14 @@ def _rebuild(work: Path) -> None:
         with zipfile.ZipFile(work / name, "w", zipfile.ZIP_STORED) as z:
             for m in f["members"]:
                 mname = m.get("name")
-                if (not isinstance(mname, str) or not mname or len(mname) > 300 or mname.startswith("/")
-                        or ".." in mname.split("/") or "\\" in mname):
+                if (
+                    not isinstance(mname, str)
+                    or not mname
+                    or len(mname) > 300
+                    or mname.startswith("/")
+                    or ".." in mname.split("/")
+                    or "\\" in mname
+                ):
                     raise HTTPException(400, {"code": "device_zip_invalid"})
                 with z.open(zipfile.ZipInfo(mname, (1980, 1, 1, 0, 0, 0)), "w", force_zip64=True) as out:
                     for sha in m.get("pieces") or []:
@@ -313,8 +347,15 @@ def _rebuild(work: Path) -> None:
 
 # Orca command from the package: only the switches slicer.build_command uses, paths only in the work folder.
 # So a package can't make Orca read or write files anywhere else.
-_FLAG_VALUE = {"--slice": r"\d{1,3}", "--arrange": r"[01]", "--orient": r"[01]", "--export-3mf": r"result\.gcode\.3mf",
-               "--outputdir": re.escape(W), "--load-settings": None, "--load-filaments": None}
+_FLAG_VALUE = {
+    "--slice": r"\d{1,3}",
+    "--arrange": r"[01]",
+    "--orient": r"[01]",
+    "--export-3mf": r"result\.gcode\.3mf",
+    "--outputdir": re.escape(W),
+    "--load-settings": None,
+    "--load-filaments": None,
+}
 _FLAGS = {"--allow-newer-file", "--ensure-on-bed"}
 _PATH = re.compile(re.escape(W) + r"/[\w .()@+,-]{1,200}")
 
@@ -362,13 +403,6 @@ def _error(status: int, detail, headers: dict) -> Response:
     return Response(json.dumps({"detail": detail}), status_code=status, media_type="application/json", headers=headers)
 
 
-@router.get("/api/slices/{sid}/device-job-lean")
-def device_job_lean(sid: int, user: dict = Depends(current_user), conn=Depends(get_db)):
-    """Server: the package without the meshes the device already has (job_zip_lean)."""
-    from ..printing import _device_slice  # printing imports this module
-    return Response(job_zip_lean(_device_slice(conn, sid, user)), media_type="application/zip")
-
-
 @router.options("/api/device/slice")
 def device_preflight(request: Request):
     if not config.LOCAL_KEY:
@@ -381,8 +415,9 @@ def device_info(request: Request):
     """For the web app: is a device running here, and which Orca version does it have?"""
     if not config.LOCAL_KEY:
         raise HTTPException(404)
-    return Response(json.dumps({"ok": True, "engine": slicer.engine_info()}), media_type="application/json",
-                    headers=_cors(request))
+    return Response(
+        json.dumps({"ok": True, "engine": slicer.engine_info()}), media_type="application/json", headers=_cors(request)
+    )
 
 
 @router.post("/api/device/slice")
@@ -391,22 +426,43 @@ async def device_slice(request: Request):
         raise HTTPException(404)
     headers = _cors(request)
     # device key (web app directly, Android) or start key (the desktop app passes it on, local.rs)
-    if not (hmac.compare_digest(request.headers.get("x-plateful-device", ""), device_key())
-            or hmac.compare_digest(request.headers.get("x-plateful-local", ""), config.LOCAL_KEY)):
-        return Response(json.dumps({"detail": {"code": "device_key_invalid"}}), status_code=403,
-                        media_type="application/json", headers=headers)
+    if not (
+        hmac.compare_digest(request.headers.get("x-plateful-device", ""), device_key())
+        or hmac.compare_digest(request.headers.get("x-plateful-local", ""), config.LOCAL_KEY)
+    ):
+        return Response(
+            json.dumps({"detail": {"code": "device_key_invalid"}}),
+            status_code=403,
+            media_type="application/json",
+            headers=headers,
+        )
     if not Path(config.ORCA_BIN).exists():
-        return Response(json.dumps({"detail": {"code": "device_engine_missing"}}), status_code=503,
-                        media_type="application/json", headers=headers)
+        return Response(
+            json.dumps({"detail": {"code": "device_engine_missing"}}),
+            status_code=503,
+            media_type="application/json",
+            headers=headers,
+        )
     data = await request.body()
     if len(data) > MAX_ZIP:
         return _error(413, {"code": "device_zip_too_big"}, headers)
     work = config.DATA_DIR / "device" / uuid.uuid4().hex
     work.mkdir(parents=True)
     try:
-        names = _extract(data, work, re.compile(
-            r"^(device\.json|" + re.escape(REUSE_MANIFEST) + "|" + _PIECE_NAME.pattern[1:-1] + "|"
-            + _JOB_NAMES.pattern[1:-1] + r")$"))
+        names = await asyncio.to_thread(
+            _extract,
+            data,
+            work,
+            re.compile(
+                r"^(device\.json|"
+                + re.escape(REUSE_MANIFEST)
+                + "|"
+                + _PIECE_NAME.pattern[1:-1]
+                + "|"
+                + _JOB_NAMES.pattern[1:-1]
+                + r")$"
+            ),
+        )
         if REUSE_MANIFEST in names:
             await asyncio.to_thread(_rebuild, work)
         else:
@@ -424,15 +480,11 @@ async def device_slice(request: Request):
             t0 = time.monotonic()
             code, logtext, cmd = await slicer.execute([*config.ORCA_PREFIX, config.ORCA_BIN, *args], work, plate)
             secs = round(time.monotonic() - t0, 1)
-        (work / "device-result.json").write_text(json.dumps(
-            {"code": code, "log": logtext[-200_000:], "slice": cmd[cmd.index("--slice") + 1], "secs": secs}), encoding="utf-8")
-        buf = io.BytesIO()
-        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as z:
-            for name in ("result.gcode.3mf", "result.json", "device-result.json"):
-                if (work / name).exists():
-                    # the 3MF is already packed
-                    z.write(work / name, name, zipfile.ZIP_STORED if name.endswith(".3mf") else None)
-        return Response(buf.getvalue(), media_type="application/zip", headers=headers)
+        (work / "device-result.json").write_text(
+            json.dumps({"code": code, "log": logtext[-200_000:], "slice": cmd[cmd.index("--slice") + 1], "secs": secs}),
+            encoding="utf-8",
+        )
+        return Response(await asyncio.to_thread(_result_zip, work), media_type="application/zip", headers=headers)
     except slicer.SliceError as e:
         return _error(500, {"code": e.code, "detail": e.detail[:300]}, headers)
     except HTTPException as e:
@@ -442,3 +494,14 @@ async def device_slice(request: Request):
         return _error(500, {"code": "device_failed", "detail": f"{type(e).__name__}: {e}"[:300]}, headers)
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+def _result_zip(work: Path) -> bytes:
+    """The device's answer: result 3MF, result.json and device-result.json as a zip."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as z:
+        for name in ("result.gcode.3mf", "result.json", "device-result.json"):
+            if (work / name).exists():
+                # the 3MF is already packed
+                z.write(work / name, name, zipfile.ZIP_STORED if name.endswith(".3mf") else None)
+    return buf.getvalue()

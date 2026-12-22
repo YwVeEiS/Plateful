@@ -1,4 +1,5 @@
 """Print in one step: after slicing the server starts (or holds) the job itself (printing.run_then)."""
+
 import asyncio
 import json
 
@@ -9,10 +10,13 @@ from app import db, printing, push, stats
 
 def _slice(conn, user_id, then, result=None, status="done"):
     if not conn.execute("SELECT 1 FROM files WHERE id = 1").fetchone():
-        conn.execute("INSERT INTO files(id, user_id, name, ext, size, sha256) VALUES (1, ?, 'a.3mf', '.3mf', 1, 'x')",
-                     (user_id,))
-    cur = conn.execute("INSERT INTO slices(file_id, user_id, model, params, status, result) VALUES (1,?,?,?,?,?)",
-                       (user_id, "snapmaker_u1", json.dumps({"mapping": [0]}), status, json.dumps(result or {})))
+        conn.execute(
+            "INSERT INTO files(id, user_id, name, ext, size, sha256) VALUES (1, ?, 'a.3mf', '.3mf', 1, 'x')", (user_id,)
+        )
+    cur = conn.execute(
+        "INSERT INTO slices(file_id, user_id, model, params, status, result) VALUES (1,?,?,?,?,?)",
+        (user_id, "snapmaker_u1", json.dumps({"mapping": [0]}), status, json.dumps(result or {})),
+    )
     sid = cur.lastrowid
     if then is not None:
         then = {"action": "print", "options": {}, "plate_confirmed": False, "group": [sid], "state": "waiting", **then}
@@ -44,7 +48,7 @@ def _setup(monkeypatch, short=(), fail=None):
         notes.append(a)
         return 0
 
-    monkeypatch.setattr(printing, "_new_job", new_job)
+    monkeypatch.setattr(printing.jobs, "_new_job", new_job)
     monkeypatch.setattr(stats, "estimate", estimate)
     monkeypatch.setattr(push, "notify", notify)
     return calls, notes
@@ -56,8 +60,10 @@ def test_starts_and_queues_further_plates(client, admin, monkeypatch):
     a = _slice(conn, admin["id"], None)
     b = _slice(conn, admin["id"], None)
     main = _slice(conn, admin["id"], {})
-    conn.execute("UPDATE slices SET params = json_set(params, '$.then.group', json(?)) WHERE id = ?",
-                 (json.dumps([main, a, b]), main))
+    conn.execute(
+        "UPDATE slices SET params = json_set(params, '$.then.group', json(?)) WHERE id = ?",
+        (json.dumps([main, a, b]), main),
+    )
     conn.close()
     asyncio.run(printing.run_then(main))
     assert calls == [(main, "print"), (a, "queue"), (b, "queue")]
@@ -104,8 +110,10 @@ def test_held_when_printer_cannot_start(client, admin, monkeypatch):
     sid = _slice(conn, admin["id"], {})
     failed = _slice(conn, admin["id"], None, status="failed")
     with_failed = _slice(conn, admin["id"], {})
-    conn.execute("UPDATE slices SET params = json_set(params, '$.then.group', json(?)) WHERE id = ?",
-                 (json.dumps([with_failed, failed]), with_failed))
+    conn.execute(
+        "UPDATE slices SET params = json_set(params, '$.then.group', json(?)) WHERE id = ?",
+        (json.dumps([with_failed, failed]), with_failed),
+    )
     conn.close()
     asyncio.run(printing.run_then(sid))
     asyncio.run(printing.run_then(with_failed))

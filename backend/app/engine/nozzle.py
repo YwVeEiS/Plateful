@@ -9,6 +9,8 @@ supported by this Orca version (no ``nozzle_volume_type``).
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
+from typing import Any
 
 from . import catalog, machines
 from .profiles import ProfileError, first_value
@@ -25,7 +27,7 @@ def _num(v) -> float | None:
         return None
 
 
-def effective_type(settings: dict | None, state: dict | None) -> str | None:
+def effective_type(settings: dict | None, state: Mapping[str, Any] | None) -> str | None:
     """Nozzle type for slicing: the printer setting, else what the printer reports, else None (= profile)."""
     t = (settings or {}).get("nozzle_type")
     if t in HRC:
@@ -60,8 +62,11 @@ _FIBRE = re.compile(r"(?:^|[-_ ])(?:CF|GF)(?:$|[-_ 0-9])", re.I)
 
 def required_hrc(f: dict) -> int:
     need = int(_num(f.get("required_nozzle_HRC")) or 0)
-    names = [str(first_value(f.get("filament_type")) or ""), str(f.get("name") or ""),
-             str(first_value(f.get("filament_settings_id")) or "")]
+    names = [
+        str(first_value(f.get("filament_type")) or ""),
+        str(f.get("name") or ""),
+        str(first_value(f.get("filament_settings_id")) or ""),
+    ]
     if any(_FIBRE.search(n) for n in names):
         need = max(need, 40)
     return need
@@ -70,7 +75,7 @@ def required_hrc(f: dict) -> int:
 def abrasive(filaments: list[dict], machine: dict, ntype: str | None) -> list[int]:
     """Indexes of filaments that need a harder nozzle than the printer has."""
     hrc = machine_hrc(machine, ntype)
-    return [i for i, f in enumerate(filaments) if (need := required_hrc(f or {})) > max(hrc, _NORMAL)]
+    return [i for i, f in enumerate(filaments) if required_hrc(f or {}) > max(hrc, _NORMAL)]
 
 
 def _flat(lib, m: dict) -> dict:
@@ -95,7 +100,11 @@ def variant(lib, model_id: str, diameter: str | None) -> str | None:
         return None
     builtin = {mm["machine"]: k for k, mm in catalog.MODELS.items()}
     for x in machines.machine_list(lib):
-        if x["vendor"] == m["vendor"] and x["model"] == printer and _num(x["nozzle"]) is not None \
-                and abs(_num(x["nozzle"]) - d) < 0.001:
+        if (
+            x["vendor"] == m["vendor"]
+            and x["model"] == printer
+            and _num(x["nozzle"]) is not None
+            and abs(_num(x["nozzle"]) - d) < 0.001
+        ):
             return builtin.get(x["label"], x["id"])
     return None

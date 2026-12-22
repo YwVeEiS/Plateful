@@ -39,7 +39,9 @@
     const id = setInterval(() => (now = Date.now()), 1000);
     return () => clearInterval(id);
   });
-  const offline = $derived(!!session.user && live.everConnected && !live.connected && live.offlineSince && now - live.offlineSince > 4000);
+  const offline = $derived(
+    !!session.user && live.everConnected && !live.connected && live.offlineSince && now - live.offlineSince > 4000,
+  );
 
   const top = $derived(route.parts[0] ?? '');
 
@@ -69,7 +71,9 @@
     const a = e.target.closest?.('a[href^="#/"]');
     if (!a) return;
     const parts = a.getAttribute('href').slice(1).split('?')[0].split('/').filter(Boolean);
-    matchRoute(routes, parts)?.route.component.load().catch(() => {});
+    matchRoute(routes, parts)
+      ?.route.component.load()
+      .catch(() => {});
   }
 
   // page change: scroll to the top

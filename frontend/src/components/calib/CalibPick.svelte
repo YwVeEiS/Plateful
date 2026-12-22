@@ -7,7 +7,16 @@
   // Overhang (K3): two groups to tap, the fins (last clean overhang) and the bridges (longest clean bridge), each
   // drawn from the front; onpick(n, 'bridge') for a bridge.
   import { t } from '../../lib/i18n.svelte.js';
-  import { flowView, fitView, overhangView, towerBands, percent, bandValue, bandHeight, clearance } from '../../lib/calib.js';
+  import {
+    flowView,
+    fitView,
+    overhangView,
+    towerBands,
+    percent,
+    bandValue,
+    bandHeight,
+    clearance,
+  } from '../../lib/calib.js';
 
   let { calib, choice = null, onpick, disabled = false } = $props();
 
@@ -21,10 +30,16 @@
 {#if calib.kind === 'flow'}
   <svg class="plate" viewBox={view.viewBox} role="group" aria-label={t('calib.pick_flow')}>
     {#each view.fields as f (f.n)}
-      <g class="field" class:on={choice === f.n} role="button" tabindex={disabled ? -1 : 0}
-         aria-label={`${t('calib.field', { n: f.n })} · ${percent(f.offset)}`} aria-pressed={choice === f.n}
-         onclick={() => !disabled && onpick?.(f.n)}
-         onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && !disabled && (e.preventDefault(), onpick?.(f.n))}>
+      <g
+        class="field"
+        class:on={choice === f.n}
+        role="button"
+        tabindex={disabled ? -1 : 0}
+        aria-label={`${t('calib.field', { n: f.n })} · ${percent(f.offset)}`}
+        aria-pressed={choice === f.n}
+        onclick={() => !disabled && onpick?.(f.n)}
+        onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && !disabled && (e.preventDefault(), onpick?.(f.n))}
+      >
         <rect x={f.x} y={f.y} width={f.w} height={f.h} rx="2.5" />
         <text class="num" x={f.x + f.w / 2} y={f.y + f.h / 2 + 1}>{f.n}</text>
         <text class="off" x={f.x + f.w / 2} y={f.y + f.h - 4}>{percent(f.offset)}</text>
@@ -35,10 +50,16 @@
   <svg class="plate fit" viewBox={fit.viewBox} role="group" aria-label={t('calib.pick_fit')}>
     <rect class="bar" x={fit.margin} y={fit.margin} width={fit.w} height={fit.h} rx="1" />
     {#each fit.holes as h (h.n)}
-      <g class="field hole" class:on={choice === h.n} role="button" tabindex={disabled ? -1 : 0}
-         aria-label={`${t('calib.hole', { n: h.n })} · ${clearance(h.clearance)}`} aria-pressed={choice === h.n}
-         onclick={() => !disabled && onpick?.(h.n)}
-         onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && !disabled && (e.preventDefault(), onpick?.(h.n))}>
+      <g
+        class="field hole"
+        class:on={choice === h.n}
+        role="button"
+        tabindex={disabled ? -1 : 0}
+        aria-label={`${t('calib.hole', { n: h.n })} · ${clearance(h.clearance)}`}
+        aria-pressed={choice === h.n}
+        onclick={() => !disabled && onpick?.(h.n)}
+        onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && !disabled && (e.preventDefault(), onpick?.(h.n))}
+      >
         <rect class="hit" x={h.cx - h.r - 0.6} y={fit.margin} width={2 * h.r + 1.2} height={fit.h} />
         <polygon points={h.points} />
         <text class="cl" x={h.cx} y={fit.margin + fit.h - 2.4}>{clearance(h.clearance).replace(' mm', '')}</text>
@@ -51,8 +72,15 @@
     <p class="group">{t('calib.overhang_fins')}</p>
     <div class="grid" role="group" aria-label={t('calib.pick_overhang')}>
       {#each over.fins as f (f.n)}
-        <button type="button" class="part" class:on={choice === f.n} class:over={over.maxAngle && f.angle > over.maxAngle}
-                {disabled} aria-pressed={choice === f.n} onclick={() => onpick?.(f.n)}>
+        <button
+          type="button"
+          class="part"
+          class:on={choice === f.n}
+          class:over={over.maxAngle && f.angle > over.maxAngle}
+          {disabled}
+          aria-pressed={choice === f.n}
+          onclick={() => onpick?.(f.n)}
+        >
           <svg viewBox={f.viewBox} aria-hidden="true"><polygon points={f.points} /></svg>
           <span class="val">{f.angle}°</span>
         </button>
@@ -61,8 +89,14 @@
     <p class="group">{t('calib.overhang_bridges')}</p>
     <div class="grid wide" role="group" aria-label={t('calib.pick_bridge')}>
       {#each over.bridges as b (b.n)}
-        <button type="button" class="part" class:on={bridge === b.n} {disabled} aria-pressed={bridge === b.n}
-                onclick={() => onpick?.(b.n, 'bridge')}>
+        <button
+          type="button"
+          class="part"
+          class:on={bridge === b.n}
+          {disabled}
+          aria-pressed={bridge === b.n}
+          onclick={() => onpick?.(b.n, 'bridge')}
+        >
           <svg viewBox={b.viewBox} aria-hidden="true"><polygon points={b.points} /></svg>
           <span class="val">{b.length} mm</span>
         </button>
@@ -72,8 +106,14 @@
 {:else}
   <div class="tower" role="group" aria-label={t('calib.pick_band')} class:many={bands.length > 15}>
     {#each bands as b (b.n)}
-      <button type="button" class="band" class:on={choice === b.n} {disabled} aria-pressed={choice === b.n}
-              onclick={() => onpick?.(b.n)}>
+      <button
+        type="button"
+        class="band"
+        class:on={choice === b.n}
+        {disabled}
+        aria-pressed={choice === b.n}
+        onclick={() => onpick?.(b.n)}
+      >
         <span class="mm">{t('calib.band_mm', bandHeight(b))}</span>
         <span class="val">{bandValue(calib.kind, b.value)}</span>
       </button>

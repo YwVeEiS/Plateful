@@ -1,4 +1,5 @@
 """Settings from environment variables."""
+
 import json
 import os
 from pathlib import Path

@@ -3,7 +3,8 @@
 // A part is described in bed orientation (size, offset from the object's centre when added) and brought into the
 // object's coordinates with `base` (bed → object, recorded when added). If the object is rotated later,
 // the part rotates with it.
-// For the backend: {"<src>": {parts: [{kind, name, mesh: gzip+Base64 Float32 triangles, settings}], ranges: [...]}}
+// For the backend: {"<src>": {parts: [{kind, name, mesh: gzip+Base64 Float32 triangles, settings}], ranges: [...],
+// adaptive?: {quality}}} (adaptive layer height, lib/adaptive.js)
 
 export const KINDS = ['modifier', 'negative', 'part'];
 export const SHAPES = ['box', 'cylinder', 'sphere', 'text'];
@@ -25,11 +26,13 @@ export const MISSING_GLYPH = '\uFFFD'; // �, in the font
 // characters the font cannot draw become a visible placeholder instead of silently a '?' (FontLoader's fallback)
 export function fitText(text, glyphs) {
   const missing = new Set();
-  const out = [...String(text).normalize('NFC')].map((c) => {
-    if (c === '\n' || glyphs[c]) return c;
-    missing.add(c);
-    return MISSING_GLYPH;
-  }).join('');
+  const out = [...String(text).normalize('NFC')]
+    .map((c) => {
+      if (c === '\n' || glyphs[c]) return c;
+      missing.add(c);
+      return MISSING_GLYPH;
+    })
+    .join('');
   return { text: out, missing: [...missing] };
 }
 
@@ -51,8 +54,15 @@ export async function shapeGeometry(THREE, p) {
     const font = await loadFont();
     const { TextGeometry } = await import('three/examples/jsm/geometries/TextGeometry.js');
     const { text, missing } = fitText(p.text || ' ', font.data.glyphs);
-    if (missing.length) console.warn(`text part: no glyph for ${missing.map((c) => `"${c}"`).join(', ')}, drawn as ${MISSING_GLYPH}`);
-    const g = new TextGeometry(text, { font, size: Math.max(1, p.size[1]), depth: Math.max(0.2, z), curveSegments: 6, bevelEnabled: false });
+    if (missing.length)
+      console.warn(`text part: no glyph for ${missing.map((c) => `"${c}"`).join(', ')}, drawn as ${MISSING_GLYPH}`);
+    const g = new TextGeometry(text, {
+      font,
+      size: Math.max(1, p.size[1]),
+      depth: Math.max(0.2, z),
+      curveSegments: 6,
+      bevelEnabled: false,
+    });
     g.computeBoundingBox();
     const b = g.boundingBox;
     g.translate(-(b.min.x + b.max.x) / 2, -(b.min.y + b.max.y) / 2, 0);
@@ -80,8 +90,12 @@ export async function partGeometry(THREE, p) {
 const COLORS = { modifier: '#ffcc00', negative: '#ff3b30', part: '#0a84ff' };
 export function partMaterial(THREE, kind) {
   return new THREE.MeshStandardMaterial({
-    color: COLORS[kind] || '#888', transparent: true, opacity: kind === 'part' ? 0.85 : 0.4,
-    depthWrite: kind === 'part', roughness: 0.6, side: THREE.DoubleSide,
+    color: COLORS[kind] || '#888',
+    transparent: true,
+    opacity: kind === 'part' ? 0.85 : 0.4,
+    depthWrite: kind === 'part',
+    roughness: 0.6,
+    side: THREE.DoubleSide,
   });
 }
 
@@ -112,20 +126,24 @@ export function clampBottom(THREE, g, place) {
 export async function payload(THREE, map, placeOf = () => null) {
   const out = {};
   for (const [src, spec] of map) {
-    if (!spec.parts.length && !spec.ranges.length) continue;
+    if (!spec.parts.length && !spec.ranges.length && !spec.adaptive) continue;
     const parts = [];
     for (const p of spec.parts) {
       const g = await partGeometry(THREE, p);
       const flat = g.index ? g.toNonIndexed() : g;
       const place = placeOf(src);
       if (place) clampBottom(THREE, flat, p.kind === 'part' ? { ...place, top: undefined } : place);
-      parts.push({ kind: p.kind, name: p.name || '', mesh: await pack(new Float32Array(flat.attributes.position.array)),
-        settings: settingsFor(p) });
+      parts.push({
+        kind: p.kind,
+        name: p.name || '',
+        mesh: await pack(new Float32Array(flat.attributes.position.array)),
+        settings: settingsFor(p),
+      });
       g.dispose();
       if (flat !== g) flat.dispose();
     }
     const ranges = spec.ranges.map((r) => ({ min_z: r.min_z, max_z: r.max_z, settings: { ...r.settings } }));
-    out[String(src)] = { parts, ranges };
+    out[String(src)] = { parts, ranges, ...(spec.adaptive ? { adaptive: { ...spec.adaptive } } : {}) };
   }
   return Object.keys(out).length ? out : null;
 }
@@ -142,7 +160,7 @@ function settingsFor(p) {
 export function partsKey(map) {
   const o = [];
   for (const [src, spec] of map) {
-    if (spec.parts.length || spec.ranges.length) o.push([src, spec]);
+    if (spec.parts.length || spec.ranges.length || spec.adaptive) o.push([src, spec]);
   }
   return o.length ? JSON.stringify(o) : '';
 }

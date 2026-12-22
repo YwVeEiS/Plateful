@@ -1,6 +1,6 @@
 <script>
   // Skip objects of a plate: before the start (job in the queue, sent once the printer runs it) or during the
-  // print (right away, can't be undone). Tap them on the plate or in the list. Backend: printing.py (objects).
+  // print (right away, can't be undone). Tap them on the plate or in the list. Backend: printing/objects.py.
   import Sheet from './Sheet.svelte';
   import List from './List.svelte';
   import Row from './Row.svelte';
@@ -101,12 +101,26 @@
     {#if confirming}<p class="sheet-text warn">{t('skip.confirm', { n: newPicks.length })}</p>
     {:else if left === 0}<p class="sheet-text warn">{t('skip.not_all')}</p>
     {:else}<p class="sheet-text">{live ? t('skip.text_live') : t('skip.text_job')}</p>{/if}
-    <svg class="plate" viewBox={`${view[0]} ${-(view[1] + view[3])} ${view[2]} ${view[3]}`} role="group" aria-label={t('skip.title')}>
+    <svg
+      class="plate"
+      viewBox={`${view[0]} ${-(view[1] + view[3])} ${view[2]} ${view[3]}`}
+      role="group"
+      aria-label={t('skip.title')}
+    >
       <rect x={view[0]} y={-(view[1] + view[3])} width={view[2]} height={view[3]} rx="4" class="bed" />
       {#each objs as o, i (o.id)}
         {@const c = center(o)}
-        <g class="obj" class:skipped={isSkipped(o)} class:picked={isPicked(o)} class:current={live && data.current && data.current.toUpperCase() === o.id.toUpperCase()}
-           role="button" tabindex="-1" aria-label={o.name} onclick={() => toggle(o)} onkeydown={(e) => e.key === 'Enter' && toggle(o)}>
+        <g
+          class="obj"
+          class:skipped={isSkipped(o)}
+          class:picked={isPicked(o)}
+          class:current={live && data.current && data.current.toUpperCase() === o.id.toUpperCase()}
+          role="button"
+          tabindex="-1"
+          aria-label={o.name}
+          onclick={() => toggle(o)}
+          onkeydown={(e) => e.key === 'Enter' && toggle(o)}
+        >
           <!-- a bigger area to tap for small objects -->
           <circle class="hit" cx={c[0]} cy={-c[1]} r={Math.max(view[2], view[3]) / 28} />
           {#if o.polygon.length >= 3}
@@ -114,7 +128,15 @@
           {:else}
             <circle cx={c[0]} cy={-c[1]} r="6" />
           {/if}
-          <text x={c[0]} y={-c[1]} text-anchor="middle" dominant-baseline="central" style:font-size={`${Math.max(view[2], view[3]) / 22}px`}>{i + 1}</text>
+          <text
+            x={c[0]}
+            y={-c[1]}
+            text-anchor="middle"
+            dominant-baseline="central"
+            style:font-size={`${Math.max(view[2], view[3]) / 22}px`}
+          >
+            {i + 1}
+          </text>
         </g>
       {/each}
     </svg>
@@ -124,10 +146,17 @@
           <span class="mtext">
             <span><b class="num">{i + 1}</b> {o.name}</span>
             {#if isSkipped(o)}<small>{t('skip.skipped')}</small>
-            {:else if live && data.current && data.current.toUpperCase() === o.id.toUpperCase()}<small>{t('skip.current')}</small>{/if}
+            {:else if live && data.current && data.current.toUpperCase() === o.id.toUpperCase()}<small>
+                {t('skip.current')}
+              </small>{/if}
           </span>
           {#snippet trailing()}
-            {#if isPicked(o) || isSkipped(o)}<Icon name="close" size={18} stroke={2.6} class={isSkipped(o) ? 'gone' : 'cross'} />{/if}
+            {#if isPicked(o) || isSkipped(o)}<Icon
+                name="close"
+                size={18}
+                stroke={2.6}
+                class={isSkipped(o) ? 'gone' : 'cross'}
+              />{/if}
           {/snippet}
         </Row>
       {/each}
@@ -136,8 +165,19 @@
   {#snippet actions()}
     {#if data && objs.length >= 2}
       {#if live}
-        <Button kind={confirming ? 'danger' : 'primary'} size="lg" full busy={saving} disabled={!newPicks.length || left === 0} onclick={save}>
-          {confirming ? t('skip.confirm_yes') : newPicks.length ? t('skip.skip_n', { n: newPicks.length }) : t('skip.pick')}
+        <Button
+          kind={confirming ? 'danger' : 'primary'}
+          size="lg"
+          full
+          busy={saving}
+          disabled={!newPicks.length || left === 0}
+          onclick={save}
+        >
+          {confirming
+            ? t('skip.confirm_yes')
+            : newPicks.length
+              ? t('skip.skip_n', { n: newPicks.length })
+              : t('skip.pick')}
         </Button>
       {:else}
         <Button size="lg" full busy={saving} disabled={left === 0} onclick={save}>{t('skip.save')}</Button>

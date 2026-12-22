@@ -4,6 +4,7 @@ The assistant itself lives in the web app (components/onboarding/). The server g
 call and remembers how far the admin got, in the account settings (`users.settings.onboarding`), so it can be
 continued on another device. No table of its own, no migration.
 """
+
 from __future__ import annotations
 
 import json
@@ -60,8 +61,17 @@ def get_onboarding(user: dict = Depends(admin_user), conn: sqlite3.Connection = 
         push_ok = False
     return {
         "step": _state(user),
-        "printers": [{"id": p["id"], "name": p["name"], "model": p["model"], "protocol": p["protocol"],
-                      "host": p["host"], "serial": p["serial"]} for p in manager.all_public()],
+        "printers": [
+            {
+                "id": p["id"],
+                "name": p["name"],
+                "model": p["model"],
+                "protocol": p["protocol"],
+                "host": p["host"],
+                "serial": p["serial"],
+            }
+            for p in manager.all_public()
+        ],
         "samples": [{"id": s.id, "title": s.title} for s in avail],
         "sample": suggested,
         "push": push_ok,

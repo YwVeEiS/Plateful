@@ -1,24 +1,24 @@
 """API: add, find, view and control printers."""
+
 from __future__ import annotations
 
 import json
 import sqlite3
-
 import time
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from .. import config, db, push
+from .. import config, db, dispatch, push, userprofiles
 from ..auth import admin_user, current_user
-from ..cameras import CameraError, mjpeg_response_iter, relay
+from ..cameras import MAX_FPS, STREAM_FPS, CameraError, mjpeg_response_iter, relay
 from ..db import get_db, row, transaction
 from ..engine import catalog, machines, nozzle, slicer
 from ..engine.profiles import ProfileError, first_value
-from . import bambu, discovery, errors, moonraker, prusalink, slots
+from . import anycubic, bambu, discovery, errors, moonraker, prusalink, slots
 from .base import PrinterError
-from .manager import load_row, manager
+from .manager import capabilities_for, load_row, manager
 
 router = APIRouter(prefix="/api", tags=["printers"])
 
@@ -27,10 +27,20 @@ def printer_error(e: PrinterError, status: int = 409) -> HTTPException:
     return HTTPException(status, {"code": e.code, "detail": e.detail, **e.extra})
 
 
-def _model_public(m: dict) -> dict:
-    return {"label": m["label"], "machine": m["machine"], "protocol": m["protocol"], "plates": m["plates"],
-            "default_plate": m["default_plate"], "tools": m["tools"], "vendor": m.get("vendor"),
-            "nozzle": m.get("nozzle") or "0.4"}
+def _model_public(m: dict, mid: str) -> dict:
+    return {
+        "auto_flow": catalog.auto_flow_dynamics(mid),
+        "label": m["label"],
+        "machine": m["machine"],
+        "protocol": m["protocol"],
+        "plates": m["plates"],
+        "default_plate": m["default_plate"],
+        "tools": m["tools"],
+        "vendor": m.get("vendor"),
+        "nozzle": m.get("nozzle") or "0.4",
+        # what a printer of this model can do before it's connected (/api/printers has the connected one's)
+        "capabilities": capabilities_for({"model": mid, "protocol": m["protocol"]}),
+    }
 
 
 @router.get("/catalog")
@@ -42,13 +52,15 @@ def get_catalog(user: dict = Depends(current_user), conn: sqlite3.Connection = D
     models = {}
     for mid in dict.fromkeys(ids):
         try:
-            models[mid] = _model_public(catalog.model(mid))
+            models[mid] = _model_public(catalog.model(mid), mid)
         except (KeyError, ProfileError):
             continue
     return {
         "models": models,
-        "qualities": catalog.QUALITIES, "supports": catalog.SUPPORTS,
-        "adhesion": catalog.ADHESION, "strength": catalog.STRENGTH,
+        "qualities": catalog.QUALITIES,
+        "supports": catalog.SUPPORTS,
+        "adhesion": catalog.ADHESION,
+        "strength": catalog.STRENGTH,
         "basic_defaults": catalog.BASIC_DEFAULTS,
     }
 
@@ -84,8 +96,17 @@ def list_machines(user: dict = Depends(current_user), conn: sqlite3.Connection =
             m = catalog.model(mid)
         except (KeyError, ProfileError):
             continue
-        own.append({"id": mid, "label": r["name"], "vendor": m["vendor"], "model": r["name"],
-                    "nozzle": m.get("nozzle") or "", "protocol": m["protocol"], "own": True})
+        own.append(
+            {
+                "id": mid,
+                "label": r["name"],
+                "vendor": m["vendor"],
+                "model": r["name"],
+                "nozzle": m.get("nozzle") or "",
+                "protocol": m["protocol"],
+                "own": True,
+            }
+        )
     return {"machines": own + out}
 
 
@@ -130,10 +151,21 @@ class PrinterIn(BaseModel):
     port: int | None = Field(default=None, ge=1, le=65535)
     serial: str | None = Field(default=None, max_length=40)
     access_code: str | None = Field(default=None, max_length=40)
+    # another way to reach this model: "moonraker" for an Anycubic LAN printer running Rinkhals
+    protocol: str | None = Field(default=None, max_length=20)
+
+
+def _protocol(body: PrinterIn) -> str:
+    proto = catalog.model(body.model)["protocol"]
+    if body.protocol and body.protocol != proto:
+        if body.protocol not in machines.protocols_for(proto):
+            raise HTTPException(400, {"code": "model_protocol"})
+        return body.protocol
+    return proto
 
 
 async def _check(body: PrinterIn) -> None:
-    proto = catalog.model(body.model)["protocol"]
+    proto = _protocol(body)
     if proto == "bambu":
         if not body.serial or not body.access_code:
             raise HTTPException(400, {"code": "missing_access"})
@@ -150,6 +182,11 @@ async def _check(body: PrinterIn) -> None:
             raise printer_error(e, 400) from None
         if not found:
             raise HTTPException(400, {"code": "printer_unreachable"})
+    elif proto == "anycubic":
+        try:
+            await anycubic.handshake(body.host.strip())  # LAN Mode on and the sign-in works
+        except PrinterError as e:
+            raise printer_error(e, 400) from None
     else:
         if not await moonraker.probe(body.host, body.port or 7125):
             raise HTTPException(400, {"code": "printer_unreachable"})
@@ -162,15 +199,28 @@ async def add_printer(body: PrinterIn, user: dict = Depends(admin_user), conn: s
     await _check(body)
     m = catalog.model(body.model)
     # failure detection: on and pausing for new printers when an ML API is set up (existing ones keep theirs)
-    detect = {"on": bool((db.get_app_settings(conn).get("detect_url") or "").strip()), "action": "pause",
-              "sensitivity": "normal"}
+    detect = {
+        "on": bool((db.get_app_settings(conn).get("detect_url") or "").strip()),
+        "action": "pause",
+        "sensitivity": "normal",
+    }
     with transaction(conn):
         cur = conn.execute(
             "INSERT INTO printers(name, model, protocol, host, port, serial, access_code, settings, sort) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sort), 0) + 1 FROM printers))",
-            (body.name.strip(), body.model, m["protocol"], body.host.strip(), body.port, body.serial,
-             body.access_code, json.dumps({"plate": m["default_plate"], "detect": detect})))
+            (
+                body.name.strip(),
+                body.model,
+                _protocol(body),
+                body.host.strip(),
+                body.port,
+                body.serial,
+                body.access_code,
+                json.dumps({"plate": m["default_plate"], "detect": detect}),
+            ),
+        )
         pid = cur.lastrowid
+    assert pid is not None  # set by the INSERT
     await manager.reload(pid)
     return manager.public(pid)
 
@@ -180,22 +230,18 @@ class PrinterPatch(BaseModel):
     host: str | None = Field(default=None, min_length=3, max_length=120)
     access_code: str | None = Field(default=None, max_length=40)
     plate: str | None = None
-    model: str | None = Field(default=None, max_length=300)   # e.g. another nozzle size
-    nozzle_type: str | None = None   # brass / stainless_steel / hardened_steel, "" = as reported / profile
-    power_w: int | None = Field(default=None, ge=0, le=3000)   # power while printing, 0 = model default
-    auto_start: bool | None = None   # queue across printers: start the next fitting order once the plate is clear
-    lanes: int | None = Field(default=None, ge=0, le=16)   # Klipper: filament lanes set by hand, 0 = automatic
-
-
-def _is_u1(printer_id: int, model_id: str) -> bool:
-    """Snapmaker U1: reports its slots itself, lanes set by hand don't apply."""
-    a = manager.adapters.get(printer_id)
-    return model_id.startswith("snapmaker_u1") or bool(getattr(a, "_u1", False))
+    model: str | None = Field(default=None, max_length=300)  # e.g. another nozzle size
+    nozzle_type: str | None = None  # brass / stainless_steel / hardened_steel, "" = as reported / profile
+    power_w: int | None = Field(default=None, ge=0, le=3000)  # power while printing, 0 = model default
+    auto_start: bool | None = None  # queue across printers: start the next fitting order once the plate is clear
+    lanes: int | None = Field(default=None, ge=0, le=16)  # Klipper: filament lanes set by hand, 0 = automatic
+    adaptive_mesh: bool | None = None  # Klipper: probe the bed only where the first layer lies (engine/bedmesh.py)
 
 
 @router.patch("/printers/{printer_id}")
-async def patch_printer(printer_id: int, body: PrinterPatch, user: dict = Depends(current_user),
-                        conn: sqlite3.Connection = Depends(get_db)):
+async def patch_printer(
+    printer_id: int, body: PrinterPatch, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)
+):
     row = load_row(conn, printer_id)
     if not row:
         raise HTTPException(404, {"code": "printer_not_found"})
@@ -209,7 +255,7 @@ async def patch_printer(printer_id: int, body: PrinterPatch, user: dict = Depend
             raise HTTPException(403, {"code": "admin_only"})
         if not catalog.known(body.model):
             raise HTTPException(400, {"code": "model_unknown"})
-        if catalog.model(body.model)["protocol"] != row["protocol"]:
+        if row["protocol"] not in machines.protocols_for(catalog.model(body.model)["protocol"]):
             raise HTTPException(400, {"code": "model_protocol"})
         model_id = body.model
         plates = catalog.model(model_id)["plates"]
@@ -238,11 +284,19 @@ async def patch_printer(printer_id: int, body: PrinterPatch, user: dict = Depend
             settings["auto_start"] = True
         else:
             settings.pop("auto_start", None)
+    if body.adaptive_mesh is not None and body.adaptive_mesh != (settings.get("adaptive_mesh", True) is not False):
+        if user["role"] != "admin":
+            raise HTTPException(403, {"code": "admin_only"})
+        if body.adaptive_mesh:  # on is the default: only "off" is stored
+            settings.pop("adaptive_mesh", None)
+        else:
+            settings["adaptive_mesh"] = False
     lanes_changed = body.lanes is not None and body.lanes != settings.get("lanes", 0)
     if lanes_changed:
         if user["role"] != "admin":
             raise HTTPException(403, {"code": "admin_only"})
-        if row["protocol"] != "moonraker" or _is_u1(printer_id, model_id):
+        # not the U1 either: it reports its slots itself
+        if not capabilities_for({**row, "model": model_id}, manager.adapters.get(printer_id))["manual_lanes"]:
             raise HTTPException(400, {"code": "not_supported"})
         if body.lanes:
             settings["lanes"] = body.lanes
@@ -253,9 +307,11 @@ async def patch_printer(printer_id: int, body: PrinterPatch, user: dict = Depend
             raise HTTPException(400, {"code": "plate_unknown"})
         settings["plate"] = body.plate
     with transaction(conn):
-        conn.execute("UPDATE printers SET name = COALESCE(?, name), host = COALESCE(?, host), "
-                     "access_code = COALESCE(?, access_code), model = ?, settings = ? WHERE id = ?",
-                     (body.name, body.host, body.access_code or None, model_id, json.dumps(settings), printer_id))
+        conn.execute(
+            "UPDATE printers SET name = COALESCE(?, name), host = COALESCE(?, host), "
+            "access_code = COALESCE(?, access_code), model = ?, settings = ? WHERE id = ?",
+            (body.name, body.host, body.access_code or None, model_id, json.dumps(settings), printer_id),
+        )
     if body.host is not None or body.access_code or model_id != row["model"]:
         await manager.reload(printer_id)
     else:
@@ -266,7 +322,6 @@ async def patch_printer(printer_id: int, body: PrinterPatch, user: dict = Depend
         if lanes_changed and printer_id in manager.adapters:
             await manager.adapters[printer_id].settings_changed()
     if body.auto_start:
-        from .. import dispatch
         dispatch.kick()
     return manager.public(printer_id)
 
@@ -286,14 +341,16 @@ def printer_nozzle(printer_id: int, user: dict = Depends(current_user), conn: sq
     except (KeyError, ProfileError):
         flat = {}
     profile_type = str(first_value(flat.get("nozzle_type")) or "") or None
-    suggest = nozzle.variant(lib, prow["model"], (reported or {}).get("diameter"))
+    suggest = nozzle.variant(lib, prow["model"], reported["diameter"] if reported else None)
     return {
-        "profile": {"diameter": str(first_value(flat.get("nozzle_diameter")) or "") or None,
-                    "type": profile_type if profile_type in nozzle.TYPES else None},
+        "profile": {
+            "diameter": str(first_value(flat.get("nozzle_diameter")) or "") or None,
+            "type": profile_type if profile_type in nozzle.TYPES else None,
+        },
         "reported": reported,
         "setting": prow["settings"].get("nozzle_type"),
-        "effective": nozzle.effective_type(prow["settings"], a.state if a else None) or
-                     (profile_type if profile_type in nozzle.TYPES else None),
+        "effective": nozzle.effective_type(prow["settings"], a.state if a else None)
+        or (profile_type if profile_type in nozzle.TYPES else None),
         "suggest": ({"model": suggest, "label": catalog.model(suggest)["label"]} if suggest else None),
     }
 
@@ -361,6 +418,7 @@ async def printer_console(printer_id: int, user: dict = Depends(current_user)):
 
 # --- Cameras ------------------------------------------------------------------------
 
+
 def _feed(printer_id: int, cam: str):
     src = manager.camera_source(printer_id, cam)
     if not src:
@@ -378,10 +436,16 @@ async def camera_snapshot(printer_id: int, cam: str, user: dict = Depends(curren
 
 
 @router.get("/printers/{printer_id}/cameras/{cam}/stream.mjpeg")
-async def camera_stream(printer_id: int, cam: str, user: dict = Depends(current_user)):
+async def camera_stream(
+    printer_id: int, cam: str, fps: float = Query(STREAM_FPS, ge=0.2, le=MAX_FPS), user: dict = Depends(current_user)
+):
+    """MJPEG stream through the relay; `fps` caps the rate for this viewer (the web app asks for less on mobile data)."""
     feed = _feed(printer_id, cam)
-    return StreamingResponse(mjpeg_response_iter(feed), media_type="multipart/x-mixed-replace; boundary=frame",
-                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+    return StreamingResponse(
+        mjpeg_response_iter(feed, fps),
+        media_type="multipart/x-mixed-replace; boundary=frame",
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    )
 
 
 class CameraIn(BaseModel):
@@ -395,8 +459,9 @@ class CamerasIn(BaseModel):
 
 
 @router.put("/printers/{printer_id}/cameras")
-async def set_cameras(printer_id: int, body: CamerasIn, user: dict = Depends(admin_user),
-                      conn: sqlite3.Connection = Depends(get_db)):
+async def set_cameras(
+    printer_id: int, body: CamerasIn, user: dict = Depends(admin_user), conn: sqlite3.Connection = Depends(get_db)
+):
     r = load_row(conn, printer_id)
     if not r:
         raise HTTPException(404, {"code": "printer_not_found"})
@@ -424,9 +489,13 @@ def get_cameras(printer_id: int, user: dict = Depends(admin_user), conn: sqlite3
 
 
 def _thumb_path(conn: sqlite3.Connection, printer_id: int):
-    j = row(conn.execute(
-        "SELECT slice_id FROM jobs WHERE printer_id = ? AND status IN ('printing', 'done') "
-        "ORDER BY COALESCE(started_at, created_at) DESC, id DESC LIMIT 1", (printer_id,)))
+    j = row(
+        conn.execute(
+            "SELECT slice_id FROM jobs WHERE printer_id = ? AND status IN ('printing', 'done') "
+            "ORDER BY COALESCE(started_at, created_at) DESC, id DESC LIMIT 1",
+            (printer_id,),
+        )
+    )
     p = config.SLICES_DIR / str(j["slice_id"]) / "thumb.png" if j else None
     return p if p and p.exists() else None
 
@@ -441,8 +510,10 @@ def job_thumbnail(printer_id: int, user: dict = Depends(current_user), conn: sql
 
 
 @router.post("/printers/{printer_id}/clear")
-async def plate_cleared(printer_id: int, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
-    """"Plate is clear": the last finished print has been removed."""
+async def plate_cleared(
+    printer_id: int, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)
+):
+    """ "Plate is clear": the last finished print has been removed."""
     row = load_row(conn, printer_id)
     a = manager.adapters.get(printer_id)
     if not row or not a:
@@ -453,12 +524,12 @@ async def plate_cleared(printer_id: int, user: dict = Depends(current_user), con
         conn.execute("UPDATE printers SET settings = ? WHERE id = ?", (json.dumps(settings), printer_id))
     manager.update_settings(printer_id, settings)
     await manager._send(printer_id)
-    from .. import dispatch
-    dispatch.kick()   # an order may wait for this plate (queue across printers)
+    dispatch.kick()  # an order may wait for this plate (queue across printers)
     return manager.public(printer_id)
 
 
 # --- Filament per slot set by hand (slots.py) -------------------------------------------
+
 
 class SlotIn(BaseModel):
     type: str = Field(min_length=1, max_length=16, pattern=r"^[A-Za-z0-9+\-]+$")
@@ -466,13 +537,13 @@ class SlotIn(BaseModel):
     sub_type: str | None = Field(default=None, max_length=32)
     vendor: str | None = Field(default=None, max_length=40)
     profile_name: str | None = Field(default=None, max_length=300)  # Orca filament profile
-    profile_id: int | None = Field(default=None, ge=1)               # own filament profile
-    to_printer: bool = True                                           # also set it at the printer
+    profile_id: int | None = Field(default=None, ge=1)  # own filament profile
+    to_printer: bool = True  # also set it at the printer
 
 
 def _slot_profile(conn, prow: dict, body: SlotIn) -> tuple[dict | None, dict]:
     """→ (profile reference for the entry, info for the printer: temp_min/max, bambu_id)."""
-    from .. import userprofiles  # late: userprofiles pulls in the slicer
+
     if body.profile_id:
         flat, info = userprofiles.resolve(conn, body.profile_id, "filament", prow["model"])
         ref = {"id": info["id"], "name": info["name"]}
@@ -485,24 +556,21 @@ def _slot_profile(conn, prow: dict, body: SlotIn) -> tuple[dict | None, dict]:
         ref = {"name": body.profile_name}
     else:
         return None, {}
-    return ref, {"temp_min": first_value(flat.get("nozzle_temperature_range_low")),
-                 "temp_max": first_value(flat.get("nozzle_temperature_range_high")),
-                 "bambu_id": str(flat.get("filament_id") or "") or None}
-
-
-async def _save_slots(conn, printer_id: int, settings: dict) -> None:
-    with transaction(conn):
-        conn.execute("UPDATE printers SET settings = ? WHERE id = ?", (json.dumps(settings), printer_id))
-    manager.update_settings(printer_id, settings)
-    a = manager.adapters.get(printer_id)
-    if a:
-        await a.refresh_slots()
-    await manager._send(printer_id)
+    return ref, {
+        "temp_min": first_value(flat.get("nozzle_temperature_range_low")),
+        "temp_max": first_value(flat.get("nozzle_temperature_range_high")),
+        "bambu_id": str(flat.get("filament_id") or "") or None,
+    }
 
 
 @router.put("/printers/{printer_id}/slots/{index}")
-async def set_slot(printer_id: int, index: int, body: SlotIn, user: dict = Depends(current_user),
-                   conn: sqlite3.Connection = Depends(get_db)):
+async def set_slot(
+    printer_id: int,
+    index: int,
+    body: SlotIn,
+    user: dict = Depends(current_user),
+    conn: sqlite3.Connection = Depends(get_db),
+):
     """Set the filament of a tool or AMS slot by hand; with to_printer also at the printer (Bambu, U1)."""
     prow = load_row(conn, printer_id)
     a = manager.adapters.get(printer_id)
@@ -515,9 +583,14 @@ async def set_slot(printer_id: int, index: int, body: SlotIn, user: dict = Depen
         ref, info = _slot_profile(conn, prow, body)
     except (KeyError, ProfileError) as e:
         raise HTTPException(503, {"code": "profile_missing", "detail": str(e)}) from None
-    entry = {"type": body.type.strip().upper(), "color": "#" + body.color.lstrip("#").upper(),
-             "sub_type": (body.sub_type or "").strip() or None, "vendor": (body.vendor or "").strip() or None,
-             "profile": ref, "fp": slots.fingerprint(tool)}
+    entry = {
+        "type": body.type.strip().upper(),
+        "color": "#" + body.color.lstrip("#").upper(),
+        "sub_type": (body.sub_type or "").strip() or None,
+        "vendor": (body.vendor or "").strip() or None,
+        "profile": ref,
+        "fp": slots.fingerprint(tool),
+    }
     printer = None
     if body.to_printer:
         try:
@@ -527,19 +600,19 @@ async def set_slot(printer_id: int, index: int, body: SlotIn, user: dict = Depen
             printer = e.code
     settings = prow["settings"]
     settings.setdefault("slots", {})[str(index)] = entry
-    await _save_slots(conn, printer_id, settings)
+    await manager.save_settings(conn, printer_id, settings)
     return {"printer": printer, "state": manager.public(printer_id)}
 
 
 @router.delete("/printers/{printer_id}/slots/{index}")
-async def reset_slot(printer_id: int, index: int, user: dict = Depends(current_user),
-                     conn: sqlite3.Connection = Depends(get_db)):
+async def reset_slot(
+    printer_id: int, index: int, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)
+):
     """Forget the filament set by hand (what the printer reports applies again)."""
     prow = load_row(conn, printer_id)
     if not prow or printer_id not in manager.adapters:
         raise HTTPException(404, {"code": "printer_not_found"})
     settings = prow["settings"]
     (settings.get("slots") or {}).pop(str(index), None)
-    await _save_slots(conn, printer_id, settings)
+    await manager.save_settings(conn, printer_id, settings)
     return {"state": manager.public(printer_id)}
-

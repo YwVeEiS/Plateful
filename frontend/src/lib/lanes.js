@@ -2,13 +2,10 @@
 // report. Such a printer gets the G-code as sliced and can't switch lanes: filament n has to sit in lane n.
 // Pure functions (lanes.test.js); the server refuses the start with `lane_order` all the same.
 
-/** Does the printer need filament n in lane n? Not the U1: it switches with MAP_TABLE. */
+/** Does the printer need filament n in lane n? Only where lanes can be set by hand (capability manual_lanes,
+ *  not the U1: it switches with MAP_TABLE) and are. */
 export function fixedLanes(printer) {
-  return (
-    printer?.protocol === 'moonraker' &&
-    !String(printer?.model ?? '').startsWith('snapmaker_u1') &&
-    Number(printer?.settings?.lanes) > 0
-  );
+  return !!printer?.capabilities?.manual_lanes && Number(printer?.settings?.lanes) > 0;
 }
 
 /** Filament numbers (1-based) whose lane isn't their own. mapping[i] = lane for filament i, -1 = unused. */

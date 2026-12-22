@@ -1,4 +1,5 @@
 """3MF with settings of another printer: only take the shape settings."""
+
 import json
 import zipfile
 from pathlib import Path
@@ -25,16 +26,29 @@ def test_same_printer():
 @pytest.mark.skipif(not APP_PROFILES.is_dir(), reason="Orca-Profile fehlen")
 def test_foreign_takes_only_design(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "ORCA_PROFILES", str(APP_PROFILES))
-    monkeypatch.setattr(slicer, "_library", None)
+    monkeypatch.setattr("app.engine.library._library", None)
     src = tmp_path / "p.3mf"
-    project = {"printer_model": "Bambu Lab P2S", "layer_height": "0.16", "wall_loops": "5",
-               "brim_type": "outer_only", "default_acceleration": ["10000", "10000"], "travel_speed": ["600", "600"],
-               "hot_plate_temp": ["55"]}
+    project = {
+        "printer_model": "Bambu Lab P2S",
+        "layer_height": "0.16",
+        "wall_loops": "5",
+        "brim_type": "outer_only",
+        "default_acceleration": ["10000", "10000"],
+        "travel_speed": ["600", "600"],
+        "hot_plate_temp": ["55"],
+    }
     with zipfile.ZipFile(src, "w") as z:
         z.writestr("Metadata/project_settings.config", json.dumps(project))
-    job = slicer.SliceJob(source=src, source_name="p.3mf", model_id="snapmaker_u1", workdir=tmp_path / "w",
-                          plate_type="smooth", filaments=["Snapmaker PLA Basic @U1"], use_creator=True,
-                          creator_foreign=True)
+    job = slicer.SliceJob(
+        source=src,
+        source_name="p.3mf",
+        model_id="snapmaker_u1",
+        workdir=tmp_path / "w",
+        plate_type="smooth",
+        filaments=["Snapmaker PLA Basic @U1"],
+        use_creator=True,
+        creator_foreign=True,
+    )
     job.workdir.mkdir()
     monkeypatch.setattr(slicer.files3d, "prepare_project", lambda a, b, *r: b.write_bytes(a.read_bytes()))
     cmd = slicer.build_command(job)

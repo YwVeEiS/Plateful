@@ -5,7 +5,13 @@
 import { test, expect } from '@playwright/test';
 import { answer } from './fixtures/api.js';
 
-const signedOut = { setup_needed: false, user: null, app: { instance_name: 'Plateful', default_language: 'de', accent: 'blue' }, version: 'test', local: false };
+const signedOut = {
+  setup_needed: false,
+  user: null,
+  app: { instance_name: 'Plateful', default_language: 'de', accent: 'blue' },
+  version: 'test',
+  local: false,
+};
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // slow network: the session answer after 1.2 s, every script/style chunk 300 ms late
@@ -34,13 +40,14 @@ async function watch(page) {
     const snap = () => {
       if (!document.body) return;
       const boot = document.getElementById('boot');
-      const s = boot && !boot.classList.contains('done')
-        ? 'splash'
-        : document.querySelector('#app input[type=password]')
-          ? 'login'
-          : document.querySelector('#app > main')
-            ? 'app'
-            : 'other';
+      const s =
+        boot && !boot.classList.contains('done')
+          ? 'splash'
+          : document.querySelector('#app input[type=password]')
+            ? 'login'
+            : document.querySelector('#app > main')
+              ? 'app'
+              : 'other';
       if (window.__seen.at(-1) !== s) window.__seen.push(s);
     };
     new MutationObserver(snap).observe(document, { subtree: true, childList: true, attributes: true });
@@ -52,7 +59,10 @@ async function watch(page) {
   });
 }
 
-for (const [label, viewport] of [['Handy', { width: 390, height: 800 }], ['Desktop', { width: 1280, height: 800 }]]) {
+for (const [label, viewport] of [
+  ['Handy', { width: 390, height: 800 }],
+  ['Desktop', { width: 1280, height: 800 }],
+]) {
   test.describe(label, () => {
     test.use({ viewport, isMobile: viewport.width < 768, hasTouch: viewport.width < 768 });
 

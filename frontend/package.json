@@ -2,20 +2,27 @@
   "name": "plateful-frontend",
   "private": true,
   "license": "AGPL-3.0-only",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test src/lib/",
+    "test": "node --test 'src/lib/**/*.test.js'",
     "test:layout": "playwright test",
-    "font:subset": "node scripts/subset-font.mjs"
+    "font:subset": "node scripts/subset-font.mjs",
+    "lint": "prettier --check .",
+    "format": "prettier --write .",
+    "check": "svelte-check --threshold error"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",
     "@sveltejs/vite-plugin-svelte": "7.3.1",
+    "prettier": "3.10.3",
+    "prettier-plugin-svelte": "4.2.0",
     "svelte": "5.57.3",
+    "svelte-check": "4.8.1",
+    "typescript": "6.0.3",
     "vite": "8.3.8"
   },
   "dependencies": {

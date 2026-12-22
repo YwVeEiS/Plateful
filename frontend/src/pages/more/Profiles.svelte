@@ -114,10 +114,18 @@
   <p class="intro">{t('profiles.intro')}</p>
 
   <div class="actions">
-    <Button kind="secondary" busy={importing} onclick={() => input?.click()}><Icon name="upload" size={18} />{t('profiles.import')}</Button>
+    <Button kind="secondary" busy={importing} onclick={() => input?.click()}>
+      <Icon name="upload" size={18} />{t('profiles.import')}
+    </Button>
     <Button onclick={openNew}><Icon name="plus" size={18} />{t('profiles.new')}</Button>
   </div>
-  <input bind:this={input} class="file" type="file" accept=".json,.zip,.orca_filament,.orca_printer,.bbsflmt,.bbscfg,application/json,application/zip" onchange={upload} />
+  <input
+    bind:this={input}
+    class="file"
+    type="file"
+    accept=".json,.zip,.orca_filament,.orca_printer,.bbsflmt,.bbscfg,application/json,application/zip"
+    onchange={upload}
+  />
   <p class="hint">{t('profiles.import_hint')}</p>
 
   {#if loaded && !profiles.length}
@@ -149,12 +157,21 @@
 <Sheet open={!!result} title={t('profiles.import_title')} onclose={() => (result = null)}>
   {#if result}
     <p class="text">
-      {[t('profiles.imported', { n: result.imported.length }), t('profiles.updated', { n: result.updated.length }), t('profiles.skipped', { n: result.skipped.length })].join(' · ')}
+      {[
+        t('profiles.imported', { n: result.imported.length }),
+        t('profiles.updated', { n: result.updated.length }),
+        t('profiles.skipped', { n: result.skipped.length }),
+      ].join(' · ')}
     </p>
     {#if result.imported.length || result.updated.length}
       <List>
         {#each [...result.imported, ...result.updated] as p (p.id)}
-          <Row title={p.name} subtitle={t(`profiles.${p.kind}`)} href={`#/more/profiles/${p.id}`} onclick={() => (result = null)} />
+          <Row
+            title={p.name}
+            subtitle={t(`profiles.${p.kind}`)}
+            href={`#/more/profiles/${p.id}`}
+            onclick={() => (result = null)}
+          />
         {/each}
       </List>
     {/if}

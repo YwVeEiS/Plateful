@@ -3,6 +3,7 @@
 The keys are created on first start in DATA_DIR/vapid.pem. Each device subscribes with its
 subscription (service worker of the web app). On the iPhone this only works from the web app on the home screen.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -13,6 +14,7 @@ import os
 import re
 import sqlite3
 import time
+from collections.abc import Callable
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -20,15 +22,18 @@ from pydantic import BaseModel, Field
 from . import config, db
 from .auth import current_user
 from .db import get_db, rows, transaction
+from .printers.manager import manager
 
 log = logging.getLogger("plateful.push")
 router = APIRouter(prefix="/api/push", tags=["push"])
+# URL of a sample frame of the failure detection for the test notification; set by detect.py (which imports push)
+sample_image: Callable[[], str] | None = None
 
 KEY_FILE = config.DATA_DIR / "vapid.pem"
 SUBJECT = os.environ.get("PLATEFUL_PUSH_SUBJECT", "mailto:plateful@example.com")
 KINDS = ("finished", "problem", "paused", "queue", "refill", "wish", "maintenance", "first_layer")
 _public_key: str | None = None
-manual_pause: dict[int, float] = {}   # printer → time when someone paused in Plateful
+manual_pause: dict[int, float] = {}  # printer → time when someone paused in Plateful
 
 
 def _b64(b: bytes) -> str:
@@ -77,8 +82,9 @@ def _clean_prefs(p: dict) -> dict:
 
 
 @router.post("/subscribe")
-def subscribe(body: SubIn, request: Request, user: dict = Depends(current_user),
-              conn: sqlite3.Connection = Depends(get_db)):
+def subscribe(
+    body: SubIn, request: Request, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)
+):
     if not body.endpoint.startswith("https://"):
         raise HTTPException(400, {"code": "invalid_input"})
     p256dh, auth = body.keys.get("p256dh"), body.keys.get("auth")
@@ -89,8 +95,15 @@ def subscribe(body: SubIn, request: Request, user: dict = Depends(current_user),
             "INSERT INTO push_subs(user_id, endpoint, p256dh, auth, user_agent, prefs) VALUES (?,?,?,?,?,?) "
             "ON CONFLICT(endpoint) DO UPDATE SET user_id = excluded.user_id, p256dh = excluded.p256dh, "
             "auth = excluded.auth, prefs = excluded.prefs",
-            (user["id"], body.endpoint, p256dh, auth, request.headers.get("user-agent", "")[:200],
-             json.dumps(_clean_prefs(body.prefs))))
+            (
+                user["id"],
+                body.endpoint,
+                p256dh,
+                auth,
+                request.headers.get("user-agent", "")[:200],
+                json.dumps(_clean_prefs(body.prefs)),
+            ),
+        )
     return {"ok": True}
 
 
@@ -107,13 +120,14 @@ def unsubscribe(body: EndpointIn, user: dict = Depends(current_user), conn: sqli
 
 @router.post("/status")
 def status(body: EndpointIn, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
-    r = conn.execute("SELECT prefs FROM push_subs WHERE endpoint = ? AND user_id = ?",
-                     (body.endpoint, user["id"])).fetchone()
+    r = conn.execute(
+        "SELECT prefs FROM push_subs WHERE endpoint = ? AND user_id = ?", (body.endpoint, user["id"])
+    ).fetchone()
     return {"subscribed": bool(r), "prefs": json.loads(r["prefs"]) if r else _clean_prefs({})}
 
 
 class TestIn(BaseModel):
-    image: bool = False   # like a hit of the failure detection: sample picture and buttons (admins only)
+    image: bool = False  # like a hit of the failure detection: sample picture and buttons (admins only)
 
 
 @router.post("/test")
@@ -121,15 +135,21 @@ async def test(body: TestIn | None = None, user: dict = Depends(current_user)):
     if body and body.image:
         if user["role"] != "admin":
             raise HTTPException(403, {"code": "admin_only"})
-        from .detect import image_url
         post = "/api/push/test/action"
-        n = await notify("test", "Plateful: pausiert – sieht nach Spaghetti aus",
-                         "Test: So sieht eine Meldung der Fehlererkennung aus. Die Knöpfe ändern nichts.", url="#/",
-                         tag="test-detect", user_id=user["id"], image=image_url(0),
-                         actions=[{"action": "resume", "title": "Weiterdrucken (Fehlalarm)", "post": post,
-                                   "body": {"then": "resume"}},
-                                  {"action": "cancel", "title": "Abbrechen", "post": post, "body": {"then": "cancel"}}])
-        return {"sent": n}   # the Android app shows it from the notices, so 0 Web Push subscriptions is fine
+        n = await notify(
+            "test",
+            "Plateful: pausiert – sieht nach Spaghetti aus",
+            "Test: So sieht eine Meldung der Fehlererkennung aus. Die Knöpfe ändern nichts.",
+            url="#/",
+            tag="test-detect",
+            user_id=user["id"],
+            image=sample_image() if sample_image else None,
+            actions=[
+                {"action": "resume", "title": "Weiterdrucken (Fehlalarm)", "post": post, "body": {"then": "resume"}},
+                {"action": "cancel", "title": "Abbrechen", "post": post, "body": {"then": "cancel"}},
+            ],
+        )
+        return {"sent": n}  # the Android app shows it from the notices, so 0 Web Push subscriptions is fine
     n = await notify("test", "Plateful", "Mitteilungen sind eingeschaltet.", url="#/", user_id=user["id"])
     if not n:
         raise HTTPException(409, {"code": "push_none"})
@@ -143,32 +163,58 @@ class TestActionIn(BaseModel):
 @router.post("/test/action")
 async def test_action(body: TestActionIn, user: dict = Depends(current_user)):
     """Button of the test notification: changes nothing, answers with a notification that it arrived."""
-    await notify("test", "Plateful", f"Knopf „{body.then}“ ist angekommen.", url="#/", tag="test-detect",
-                 user_id=user["id"], keep=True)
+    await notify(
+        "test",
+        "Plateful",
+        f"Knopf „{body.then}“ ist angekommen.",
+        url="#/",
+        tag="test-detect",
+        user_id=user["id"],
+        keep=True,
+    )
     return {"ok": True}
 
 
 # --- Sending ---------------------------------------------------------------------------
 
+
 def _send_one(sub: dict, payload: str) -> int:
-    from pywebpush import WebPushException, webpush
+    import requests  # comes with pywebpush
+    from pywebpush import WebPushException, webpush  # optional: not on the device (requirements-device.txt)
+
     try:
-        webpush({"endpoint": sub["endpoint"], "keys": {"p256dh": sub["p256dh"], "auth": sub["auth"]}},
-                data=payload, vapid_private_key=str(KEY_FILE), vapid_claims={"sub": SUBJECT},
-                ttl=6 * 3600, timeout=10)
+        webpush(
+            {"endpoint": sub["endpoint"], "keys": {"p256dh": sub["p256dh"], "auth": sub["auth"]}},
+            data=payload,
+            vapid_private_key=str(KEY_FILE),
+            vapid_claims={"sub": SUBJECT},
+            ttl=6 * 3600,
+            timeout=10,
+        )
         return 200
     except WebPushException as e:
         code = e.response.status_code if e.response is not None else 0
         log.info("Push an %s…: %s", sub["endpoint"][:40], code or e)
         return code
-    except Exception as e:  # noqa: BLE001
+    except (requests.RequestException, ValueError, TypeError) as e:  # push service unreachable, broken subscription
         log.info("Push: %s", e)
+        return 0
+    except Exception:  # noqa: BLE001 – one recipient must not stop the others
+        log.exception("Push")
         return 0
 
 
-async def notify(kind: str, title: str, body: str, url: str = "#/", tag: str | None = None,
-                 user_id: int | None = None, image: str | None = None, actions: list[dict] | None = None,
-                 keep: bool = False) -> int:
+async def notify(
+    kind: str,
+    title: str,
+    body: str,
+    url: str = "#/",
+    tag: str | None = None,
+    user_id: int | None = None,
+    image: str | None = None,
+    actions: list[dict] | None = None,
+    keep: bool = False,
+) -> int:
     """Send to all subscriptions (or one account's) that want this kind of notification. Returns the count.
     Also kept as a notice for apps without Web Push (Android, /api/push/notices); test notifications only with a
     picture or `keep`.
@@ -188,8 +234,9 @@ async def notify(kind: str, title: str, body: str, url: str = "#/", tag: str | N
         else:
             # notifications for everyone (printer events) never go to wish accounts
             q += " WHERE u.role != 'requester'"
-        subs = [s for s in rows(conn.execute(q, args))
-                if kind == "test" or json.loads(s["prefs"] or "{}").get(kind, True)]
+        subs = [
+            s for s in rows(conn.execute(q, args)) if kind == "test" or json.loads(s["prefs"] or "{}").get(kind, True)
+        ]
     finally:
         conn.close()
     if not subs:
@@ -216,17 +263,23 @@ async def notify(kind: str, title: str, body: str, url: str = "#/", tag: str | N
 
 
 def printer_name(printer_id: int) -> str:
-    from .printers.manager import manager
     return (manager.rows.get(printer_id) or {}).get("name") or "Drucker"
 
 
-async def notify_printer(kind: str, printer_id: int, title: str, body: str, tag: str | None = None,
-                         url: str | None = None, **extra) -> int:
+async def notify_printer(
+    kind: str, printer_id: int, title: str, body: str, tag: str | None = None, url: str | None = None, **extra
+) -> int:
     """A notification about one printer for everyone who gets printer events: title "<printer>: <title>",
     opens the printer's page. Own tag per kind (printer-<id>-<kind>), so it doesn't replace the print's
     notification. For features that report something about a printer (maintenance, first layer)."""
-    return await notify(kind, f"{printer_name(printer_id)}: {title}", body, url or f"#/printer/{printer_id}",
-                        tag or f"printer-{printer_id}-{kind}", **extra)
+    return await notify(
+        kind,
+        f"{printer_name(printer_id)}: {title}",
+        body,
+        url or f"#/printer/{printer_id}",
+        tag or f"printer-{printer_id}-{kind}",
+        **extra,
+    )
 
 
 # --- Notices for apps without Web Push ---------------------------------------------------
@@ -234,12 +287,22 @@ async def notify_printer(kind: str, printer_id: int, title: str, body: str, tag:
 NOTICE_DAYS = 3
 
 
-def _keep_notice(kind: str, title: str, body: str, url: str, tag: str, user_id: int | None,
-                 image: str | None = None, actions: list[dict] | None = None) -> None:
+def _keep_notice(
+    kind: str,
+    title: str,
+    body: str,
+    url: str,
+    tag: str,
+    user_id: int | None,
+    image: str | None = None,
+    actions: list[dict] | None = None,
+) -> None:
     conn = db.connect()
     try:
-        conn.execute("INSERT INTO notices(user_id, kind, title, body, url, tag, image, actions) VALUES (?,?,?,?,?,?,?,?)",
-                     (user_id, kind, title, body, url, tag, image, json.dumps(actions) if actions else None))
+        conn.execute(
+            "INSERT INTO notices(user_id, kind, title, body, url, tag, image, actions) VALUES (?,?,?,?,?,?,?,?)",
+            (user_id, kind, title, body, url, tag, image, json.dumps(actions) if actions else None),
+        )
         conn.execute("DELETE FROM notices WHERE created_at < datetime('now', ?)", (f"-{NOTICE_DAYS} days",))
     except sqlite3.Error:
         log.exception("Keeping notice")
@@ -256,9 +319,13 @@ def notices(after: int = -1, user: dict = Depends(current_user), conn: sqlite3.C
         return {"notices": [], "last": last}
     # notices for everyone (user_id NULL: printer events) not for wish accounts
     everyone = "user_id IS NULL OR " if user["role"] != "requester" else ""
-    items = rows(conn.execute(
-        "SELECT id, kind, title, body, url, tag, image, actions, created_at FROM notices "
-        f"WHERE id > ? AND ({everyone}user_id = ?) ORDER BY id LIMIT 50", (after, user["id"])))
+    items = rows(
+        conn.execute(
+            "SELECT id, kind, title, body, url, tag, image, actions, created_at FROM notices "
+            f"WHERE id > ? AND ({everyone}user_id = ?) ORDER BY id LIMIT 50",
+            (after, user["id"]),
+        )
+    )
     for n in items:
         n["actions"] = json.loads(n["actions"]) if n["actions"] else []
         if not n["image"]:
@@ -267,6 +334,7 @@ def notices(after: int = -1, user: dict = Depends(current_user), conn: sqlite3.C
 
 
 # --- Events from the printer -----------------------------------------------------------
+
 
 def _pretty(name: str | None) -> str:
     if not name:
@@ -286,13 +354,15 @@ def short_name(name: str, limit: int = 48) -> str:
     if len(name) <= limit:
         return name
     tail = (limit - 1) // 3
-    return f"{name[:limit - 1 - tail].rstrip()}…{name[-tail:].lstrip()}"
+    return f"{name[: limit - 1 - tail].rstrip()}…{name[-tail:].lstrip()}"
 
 
 # Bambu error codes with a text (as in the web app's printers.bambu), others are named by their code
-BAMBU_TEXTS = {"0500803C": "Die Düse am Drucker passt nicht zur Druckdatei",
-               "05008036": "Die Druckdatei ist für ein anderes Druckermodell",
-               "03008009": "Das Druckbett heizt nicht richtig"}
+BAMBU_TEXTS = {
+    "0500803C": "Die Düse am Drucker passt nicht zur Druckdatei",
+    "05008036": "Die Druckdatei ist für ein anderes Druckermodell",
+    "03008009": "Das Druckbett heizt nicht richtig",
+}
 
 
 def report(cur: dict) -> str:
@@ -325,7 +395,6 @@ def refill_text(r: dict) -> str:
 
 
 async def on_printer_change(printer_id: int, prev: dict, cur: dict) -> None:
-    from .printers.manager import manager
     was, now = prev.get("status"), cur.get("status")
     refill = cur.get("stage") == "refilling" and prev.get("stage") != "refilling" and was and was != "offline"
     if not refill and (not was or was == now):
@@ -340,13 +409,22 @@ async def on_printer_change(printer_id: int, prev: dict, cur: dict) -> None:
         await notify("refill", f"{printer}: Filament wird nachgeladen", refill_text(cur.get("refill") or {}), url, tag)
         return
     if was in ("printing", "preparing", "paused") and now == "finished":
-        await notify("finished", f"{printer}: fertig", f"„{job}“ ist fertig. Platte abnehmen nicht vergessen."
-                     if job else "Der Druck ist fertig.", url, tag)
+        await notify(
+            "finished",
+            f"{printer}: fertig",
+            f"„{job}“ ist fertig. Platte abnehmen nicht vergessen." if job else "Der Druck ist fertig.",
+            url,
+            tag,
+        )
     elif now == "error" and was != "offline":
-        await notify("problem", f"{printer}: Problem", report(cur) or "Der Drucker meldet einen Fehler.",
-                     url, tag)
-    elif (now == "paused" and was in ("printing", "preparing") and cur.get("stage") != "paused_user"
-          and time.time() - manual_pause.get(printer_id, 0) > 120):
+        await notify("problem", f"{printer}: Problem", report(cur) or "Der Drucker meldet einen Fehler.", url, tag)
+    elif (
+        now == "paused"
+        and was in ("printing", "preparing")
+        and cur.get("stage") != "paused_user"
+        and time.time() - manual_pause.get(printer_id, 0) > 120
+    ):
         reason = report(cur) or cur.get("stage") or ""
-        await notify("paused", f"{printer}: pausiert", f"„{job}“ wurde angehalten{f' ({reason})' if reason else ''}.",
-                     url, tag)
+        await notify(
+            "paused", f"{printer}: pausiert", f"„{job}“ wurde angehalten{f' ({reason})' if reason else ''}.", url, tag
+        )

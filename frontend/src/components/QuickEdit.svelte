@@ -8,8 +8,19 @@
   import { toast } from '../lib/ui.svelte.js';
 
   let {
-    act, mode = () => 'move', info = {}, outside = false, size = null, changed = false, bed = 256, multiPlate = false,
-    editing = $bindable(false), full = $bindable(''), tool = $bindable(null), onorient = null, orienting = false,
+    act,
+    mode = () => 'move',
+    info = {},
+    outside = false,
+    size = null,
+    changed = false,
+    bed = 256,
+    multiPlate = false,
+    editing = $bindable(false),
+    full = $bindable(''),
+    tool = $bindable(null),
+    onorient = null,
+    orienting = false,
   } = $props();
 
   const PRESETS = [50, 75, 100, 150, 200];
@@ -106,7 +117,19 @@
 <div class="quick">
   <div class="bar" role="toolbar" aria-label={t('quick.bar')}>
     <button type="button" class:on={tool === 'size'} aria-pressed={tool === 'size'} onclick={() => open('size')}>
-      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5 M20 15v5h-5 M4 4l6 6 M20 20l-6-6" /></svg>
+      <svg
+        viewBox="0 0 24 24"
+        width="20"
+        height="20"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M4 9V4h5 M20 15v5h-5 M4 4l6 6 M20 20l-6-6" />
+      </svg>
       <span>{t('quick.size')}</span>
     </button>
     <button type="button" class:on={tool === 'rotate'} aria-pressed={tool === 'rotate'} onclick={() => open('rotate')}>
@@ -119,12 +142,34 @@
       <Icon name="copy" size={20} stroke={2} /><span>{t('quick.copies')}</span>
     </button>
     <button type="button" class="now" onclick={center} disabled={!info?.count} title={t('quick.center_hint')}>
-      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3" /><rect x="9" y="9" width="6" height="6" rx="1" /><path d="M12 3v3 M12 18v3 M3 12h3 M18 12h3" /></svg>
+      <svg
+        viewBox="0 0 24 24"
+        width="20"
+        height="20"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <rect x="3" y="3" width="18" height="18" rx="3" /><rect x="9" y="9" width="6" height="6" rx="1" /><path
+          d="M12 3v3 M12 18v3 M3 12h3 M18 12h3"
+        />
+      </svg>
       <span>{t('quick.center')}</span>
     </button>
     {#if onorient}
-      <button type="button" class="now" class:busy={orienting} onclick={onorient} disabled={orienting || !info?.count}
-              aria-busy={orienting} aria-label={orienting ? t('orient.busy') : t('orient.button')} title={t('orient.hint')}>
+      <button
+        type="button"
+        class="now"
+        class:busy={orienting}
+        onclick={onorient}
+        disabled={orienting || !info?.count}
+        aria-busy={orienting}
+        aria-label={orienting ? t('orient.busy') : t('orient.button')}
+        title={t('orient.hint')}
+      >
         <Icon name="sparkles" size={20} stroke={2} /><span>{t('quick.orient')}</span>
       </button>
     {/if}
@@ -147,18 +192,41 @@
         {#if canSize}
           <div class="presets">
             {#each PRESETS as p (p)}
-              <button type="button" class="chip" class:on={info?.uniform !== false && Math.abs((info?.scale ?? 0) - p) < 0.05}
-                      onclick={() => act('scale', p)}>{p} %</button>
+              <button
+                type="button"
+                class="chip"
+                class:on={info?.uniform !== false && Math.abs((info?.scale ?? 0) - p) < 0.05}
+                onclick={() => act('scale', p)}
+              >
+                {p} %
+              </button>
             {/each}
           </div>
           {#if sel}
             <div class="dims">
               {#each [['w', 'edit.width'], ['d', 'edit.depth'], ['h', 'edit.height']] as [k, label] (k)}
-                <label>{t(label)}<span class="in"><input type="number" inputmode="decimal" step="0.1" min="0.1"
-                  value={fmt(info[k]).replace(',', '.')} onchange={(e) => setSize(k, e.currentTarget.value)} /><small>mm</small></span></label>
+                <label>
+                  {t(label)}<span class="in">
+                    <input
+                      type="number"
+                      inputmode="decimal"
+                      step="0.1"
+                      min="0.1"
+                      value={fmt(info[k]).replace(',', '.')}
+                      onchange={(e) => setSize(k, e.currentTarget.value)}
+                    /><small>mm</small>
+                  </span>
+                </label>
               {/each}
-              <button type="button" class="lock" class:on={lock} aria-pressed={lock} onclick={() => (lock = !lock)}
-                      title={lock ? t('quick.lock') : t('quick.unlock')} aria-label={lock ? t('quick.lock') : t('quick.unlock')}>
+              <button
+                type="button"
+                class="lock"
+                class:on={lock}
+                aria-pressed={lock}
+                onclick={() => (lock = !lock)}
+                title={lock ? t('quick.lock') : t('quick.unlock')}
+                aria-label={lock ? t('quick.lock') : t('quick.unlock')}
+              >
                 <Icon name="lock" size={18} stroke={2} />
               </button>
             </div>
@@ -183,20 +251,33 @@
         {/if}
       {:else if tool === 'copies'}
         <div class="copies">
-          <label>{t('quick.copies_hint')}<span class="in"><input type="number" inputmode="numeric" min="1" max="5000" step="1" bind:value={copies} /></span></label>
-          <button type="button" class="chip accent" onclick={arrange} disabled={!info?.count}>{t('quick.arrange')}</button>
+          <label>
+            {t('quick.copies_hint')}<span class="in">
+              <input type="number" inputmode="numeric" min="1" max="5000" step="1" bind:value={copies} />
+            </span>
+          </label>
+          <button type="button" class="chip accent" onclick={arrange} disabled={!info?.count}>
+            {t('quick.arrange')}
+          </button>
         </div>
         {#if nofit}
           <p class="warn">{t('edit.fill_nofit')}</p>
         {:else if filled && filled.plates.length > 1}
-          <p class="hint">{t('quick.copies_plates', { n: filled.plates.reduce((a, b) => a + b, 0), p: filled.plates.length, per: filled.perPlate })}</p>
+          <p class="hint">
+            {t('quick.copies_plates', {
+              n: filled.plates.reduce((a, b) => a + b, 0),
+              p: filled.plates.length,
+              per: filled.perPlate,
+            })}
+          </p>
         {:else if filled}
           <p class="hint">{t('quick.copies_one', { n: filled.plates[0] })}</p>
         {/if}
       {/if}
 
       <div class="foot">
-        {#if tool !== 'flat'}<button type="button" class="link" onclick={more}>{t('quick.more')}</button>{:else}<span></span>{/if}
+        {#if tool !== 'flat'}<button type="button" class="link" onclick={more}>{t('quick.more')}</button>{:else}<span
+          ></span>{/if}
         <button type="button" class="link" onclick={close}>{t('quick.close')}</button>
       </div>
       <p class="keys">{t('quick.keys')}</p>

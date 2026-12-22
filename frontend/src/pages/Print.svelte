@@ -9,6 +9,7 @@
   import PrintSetup from './PrintSetup.svelte';
   import WishSetup from '../components/WishSetup.svelte';
   import { session } from '../lib/session.svelte.js';
+  import { isExpert } from '../lib/hints.js';
   import LinkImport from '../components/LinkImport.svelte';
   import SamplePicker from '../components/SamplePicker.svelte';
   import { t, errorText, formatDate } from '../lib/i18n.svelte.js';
@@ -146,11 +147,16 @@
   <!-- wish accounts (family mode) wish instead of printing -->
   {#key fileId}{#if session.user?.is_requester}<WishSetup {fileId} />{:else}<PrintSetup {fileId} />{/if}{/key}
 {:else}
-  <Page title={session.user?.is_requester ? t('nav.find') : t('print.title')} subtitle={session.user?.is_requester ? t('wishes.find_steps') : t('print.steps')}>
+  <Page
+    title={session.user?.is_requester ? t('nav.find') : t('print.title')}
+    subtitle={session.user?.is_requester ? t('wishes.find_steps') : t('print.steps')}
+  >
     <button type="button" class="drop" class:over onclick={() => input.click()} disabled={progress != null}>
       <div class="art"><Icon name="upload" size={40} stroke={1.6} /></div>
       {#if progress != null}
-        <h2 class="title">{progress < 1 ? t('print.uploading', { pct: Math.round(progress * 100) }) : t('print.analyzing')}</h2>
+        <h2 class="title">
+          {progress < 1 ? t('print.uploading', { pct: Math.round(progress * 100) }) : t('print.analyzing')}
+        </h2>
         <div class="bar"><span style:width="{Math.round(progress * 100)}%"></span></div>
       {:else}
         <h2 class="title">{t('print.drop_title')}</h2>
@@ -158,7 +164,13 @@
         <span class="btn-like">{t('print.choose')}</span>
       {/if}
     </button>
-    <input bind:this={input} type="file" accept=".stl,.3mf,.obj,.zip" hidden onchange={(e) => take(e.currentTarget.files?.[0])} />
+    <input
+      bind:this={input}
+      type="file"
+      accept=".stl,.3mf,.obj,.zip"
+      hidden
+      onchange={(e) => take(e.currentTarget.files?.[0])}
+    />
 
     <form class="link" onsubmit={submitLink}>
       <Icon name="link" size={18} stroke={2} />
@@ -171,9 +183,11 @@
         autocomplete="off"
         spellcheck="false"
       />
-      <Button size="sm" type="submit" disabled={!link.trim()}>{findUrl(link) || /^[^\s]+\.[a-z]{2,}\/\S+/i.test(link.trim()) ? t('link.open') : t('search.go')}</Button>
+      <Button size="sm" type="submit" disabled={!link.trim()}>
+        {findUrl(link) || /^[^\s]+\.[a-z]{2,}\/\S+/i.test(link.trim()) ? t('link.open') : t('search.go')}
+      </Button>
     </form>
-    <p class="link-hint caption">{t('link.hint')}</p>
+    {#if !isExpert(session.user?.settings)}<p class="link-hint caption">{t('link.hint')}</p>{/if}
 
     {#if samples.length}
       <div class="samples">
@@ -187,7 +201,12 @@
       <div class="recent">
         <List header={t('print.recent')}>
           {#each recent as f (f.id)}
-            <Row icon="cube" title={f.name} subtitle={`${formatDate(f.created_at)} · ${sizeText(f.size)}`} href={`#/print/${f.id}`} />
+            <Row
+              icon="cube"
+              title={f.name}
+              subtitle={`${formatDate(f.created_at)} · ${sizeText(f.size)}`}
+              href={`#/print/${f.id}`}
+            />
           {/each}
         </List>
       </div>

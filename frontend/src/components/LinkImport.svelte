@@ -137,7 +137,9 @@
         </ol>
       {/if}
       <div class="acts">
-        <Button kind="secondary" href={info.link} target="_blank" rel="noopener noreferrer">{t('link.open_site', { site: sourceName })}</Button>
+        <Button kind="secondary" href={info.link} target="_blank" rel="noopener noreferrer">
+          {t('link.open_site', { site: sourceName })}
+        </Button>
         {#if info.reason === 'makerworld_login'}
           <Button kind="plain" href="#/more/accounts" onclick={close}>{t('link.connect_makerworld')}</Button>
         {/if}

@@ -1,4 +1,5 @@
 """Filament per slot set by hand (printers/slots.py, PUT/DELETE /api/printers/{id}/slots/{index})."""
+
 import asyncio
 import json
 
@@ -20,8 +21,11 @@ def test_unknown_slot_gets_the_entry():
 
 
 def test_other_spool_drops_the_entry():
-    for t in (dict(UNKNOWN, empty=True), dict(UNKNOWN, uuid="ABC123", type="PLA", color="#FF0000"),
-              dict(UNKNOWN, type="ABS", color="#000000")):
+    for t in (
+        dict(UNKNOWN, empty=True),
+        dict(UNKNOWN, uuid="ABC123", type="PLA", color="#FF0000"),
+        dict(UNKNOWN, type="ABS", color="#000000"),
+    ):
         tools, kept, changed = slots.reconcile([t], {"0": ENTRY})
         assert kept == {} and changed and not tools[0].get("manual"), t
 
@@ -42,10 +46,26 @@ def test_slots_not_reported_stay():
 
 def test_bambu_slot_without_chip_is_not_empty():
     from app.printers.bambu import BambuAdapter
+
     a = BambuAdapter({"id": 1, "model": "bambu_p1s", "host": "127.0.0.1"}, lambda *a: None)
-    st = a._normalize({"ams": {"tray_exist_bits": "3", "ams": [{"id": "0", "tray": [
-        {"id": "0", "tray_type": "PLA", "tray_color": "FF0000FF"}, {"id": "1", "tray_type": ""},
-        {"id": "2"}, {"id": "3"}]}]}})
+    st = a._normalize(
+        {
+            "ams": {
+                "tray_exist_bits": "3",
+                "ams": [
+                    {
+                        "id": "0",
+                        "tray": [
+                            {"id": "0", "tray_type": "PLA", "tray_color": "FF0000FF"},
+                            {"id": "1", "tray_type": ""},
+                            {"id": "2"},
+                            {"id": "3"},
+                        ],
+                    }
+                ],
+            }
+        }
+    )
     assert [t["empty"] for t in st["tools"]] == [False, False, True, True]
     assert st["tools"][1]["detected"] and st["tools"][1]["type"] is None
 
@@ -84,7 +104,9 @@ class FakePrinter(Adapter):
 def printer(client, admin):
     conn = db.connect()
     try:
-        pid = conn.execute("INSERT INTO printers(name, model, protocol, host) VALUES ('P', 'm', 'bambu', 'x')").lastrowid
+        pid = conn.execute(
+            "INSERT INTO printers(name, model, protocol, host) VALUES ('P', 'm', 'bambu', 'x')"
+        ).lastrowid
         conn.commit()
     finally:
         conn.close()

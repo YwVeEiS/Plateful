@@ -28,7 +28,8 @@ export default {
       practice: 'Practice',
     },
     group_text: {
-      calibrate: 'In this order, per material. The values go into the slot’s own filament profile, not into the printer.',
+      calibrate:
+        'In this order, per material. The values go into the slot’s own filament profile, not into the printer.',
     },
     step: {
       printer: 'Set up a printer',

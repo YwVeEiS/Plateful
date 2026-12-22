@@ -6,12 +6,14 @@
   import List from './List.svelte';
   import Row from './Row.svelte';
   import Icon from './Icon.svelte';
+  import Switch from './Switch.svelte';
   import ModelPicker from './ModelPicker.svelte';
   import { post } from '../lib/api.js';
   import { shortName } from '../lib/names.js';
   import { t, errorText } from '../lib/i18n.svelte.js';
   import { toast } from '../lib/ui.svelte.js';
   import { store, upsertPrinter, modelLabel, refreshCatalog } from '../lib/printers.svelte.js';
+  import { isQidiModel } from '../lib/qidi.js';
 
   let { open = $bindable(false) } = $props();
 
@@ -23,9 +25,14 @@
   let picking = $state(false);
   let picked = $state(null); // entry from the picker (label, protocol) until the catalog knows the model
 
-  const formProtocol = $derived(form ? (picked?.id === form.model ? picked.protocol : store.catalog?.models?.[form.model]?.protocol) : null);
+  const formProtocol = $derived(
+    form ? (picked?.id === form.model ? picked.protocol : store.catalog?.models?.[form.model]?.protocol) : null,
+  );
   const isBambu = $derived(formProtocol === 'bambu');
   const isPrusa = $derived(formProtocol === 'prusalink');
+  const isAnycubic = $derived(formProtocol === 'anycubic');
+  const isQidi = $derived(formProtocol === 'moonraker' && isQidiModel(form?.model));
+  let rinkhals = $state(false); // Anycubic with the Rinkhals firmware: reached over Moonraker instead of LAN Mode
   const formLabel = $derived(form?.model ? (picked?.id === form.model ? picked.label : modelLabel(form.model)) : '');
 
   $effect(() => {
@@ -34,6 +41,7 @@
       error = '';
       picking = false;
       picked = null;
+      rinkhals = false;
       search();
     }
   });
@@ -79,6 +87,8 @@
         body.access_code = form.access_code.trim();
       } else if (isPrusa) {
         body.access_code = form.access_code.trim();
+      } else if (isAnycubic && rinkhals) {
+        body.protocol = 'moonraker';
       }
       const p = await post('/printers', body);
       await refreshCatalog();
@@ -93,7 +103,7 @@
   }
 
   function subtitle(f) {
-    const parts = [f.model ? modelLabel(f.model) : f.model_code || '', f.host];
+    const parts = [f.model ? modelLabel(f.model) : f.model_code || f.printer_type || '', f.host];
     if (f.known) parts.push(t('add.known'));
     else if (f.lan_mode === false) parts.push(t('add.cloud'));
     return parts.filter(Boolean).join(' · ');
@@ -109,16 +119,35 @@
         <Row title={t('add.none_found')} />
       {/if}
       {#each found as f (f.host + (f.serial || ''))}
-        <Row icon="printer" title={f.name || modelLabel(f.model)} subtitle={subtitle(f)} disabled={f.known} onclick={() => pick(f)} chevron />
+        <Row
+          icon="printer"
+          title={f.name || modelLabel(f.model)}
+          subtitle={subtitle(f)}
+          disabled={f.known}
+          onclick={() => pick(f)}
+          chevron
+        />
       {/each}
     </List>
     <div class="row-btns">
-      <Button kind="secondary" busy={searching} onclick={search}><Icon name="refresh" size={17} stroke={2} />{t('add.search_again')}</Button>
+      <Button kind="secondary" busy={searching} onclick={search}>
+        <Icon name="refresh" size={17} stroke={2} />{t('add.search_again')}
+      </Button>
       <Button kind="plain" onclick={manual}>{t('add.manual')}</Button>
     </div>
   {:else if picking}
-    <ModelPicker value={form.model} protocol={form.protocol} onpick={(id, m) => { form.model = id; picked = m; picking = false; }} />
-    <Button kind="plain" full onclick={() => (form.model ? (picking = false) : (form = null))}>{t('common.back')}</Button>
+    <ModelPicker
+      value={form.model}
+      protocol={form.protocol}
+      onpick={(id, m) => {
+        form.model = id;
+        picked = m;
+        picking = false;
+      }}
+    />
+    <Button kind="plain" full onclick={() => (form.model ? (picking = false) : (form = null))}>
+      {t('common.back')}
+    </Button>
   {:else}
     <form onsubmit={save}>
       <List header={t('add.model')} footer={t('add.model_hint')}>
@@ -128,10 +157,35 @@
       <Field label={t('printers.host')} hint={t('add.host_hint')} bind:value={form.host} required inputmode="decimal" />
       {#if isBambu}
         <Field label={t('add.serial')} hint={t('add.serial_hint')} bind:value={form.serial} required />
-        <Field label={t('printers.access_code')} hint={t('add.access_code_hint')} bind:value={form.access_code} type="password" required />
+        <Field
+          label={t('printers.access_code')}
+          hint={t('add.access_code_hint')}
+          bind:value={form.access_code}
+          type="password"
+          required
+        />
         <p class="note">{t('add.lan_note')}</p>
       {:else if isPrusa}
-        <Field label={t('add.prusa_password')} hint={t('add.prusa_password_hint')} bind:value={form.access_code} type="password" required />
+        <Field
+          label={t('add.prusa_password')}
+          hint={t('add.prusa_password_hint')}
+          bind:value={form.access_code}
+          type="password"
+          required
+        />
+      {:else if isAnycubic}
+        <List footer={t('anycubic.rinkhals_hint')}>
+          <Row title={t('anycubic.rinkhals')}>
+            {#snippet trailing()}<Switch bind:checked={rinkhals} label={t('anycubic.rinkhals')} />{/snippet}
+          </Row>
+        </List>
+        {#if !rinkhals}
+          <p class="note">{t('anycubic.lan_note')}</p>
+          <p class="note">{t('anycubic.experimental')}</p>
+        {/if}
+      {:else if isQidi}
+        <p class="note">{t('qidi.experimental')}</p>
+        <p class="note">{t('qidi.mapping_note')}</p>
       {/if}
       {#if error}<p class="error">{error}</p>{/if}
       <Button type="submit" size="lg" full busy={saving} disabled={!form.model}>{t('add.connect')}</Button>

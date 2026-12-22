@@ -39,7 +39,7 @@
   }
 
   $effect(() => {
-    void name, lines, open, tight;
+    (void name, lines, open, tight);
     if (!el) return;
     nested = !!el.parentElement?.closest('a, button, label, summary, [role="button"]');
     const ro = new ResizeObserver(measure);
@@ -60,9 +60,22 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_static_element_interactions -->
-<span bind:this={el} class="name {cls}" class:clamp={!middle && !open} class:middle={middle && !open} class:open
-      class:toggle style:--lines={lines} data-lines={lines} title={name} role={toggle ? 'button' : undefined} tabindex={toggle ? 0 : undefined}
-      aria-expanded={toggle ? open : undefined} onclick={flip} onkeydown={toggle ? onkeydown : undefined}>
+<span
+  bind:this={el}
+  class="name {cls}"
+  class:clamp={!middle && !open}
+  class:middle={middle && !open}
+  class:open
+  class:toggle
+  style:--lines={lines}
+  data-lines={lines}
+  title={name}
+  role={toggle ? 'button' : undefined}
+  tabindex={toggle ? 0 : undefined}
+  aria-expanded={toggle ? open : undefined}
+  onclick={flip}
+  onkeydown={toggle ? onkeydown : undefined}
+>
   {#if middle && !open}
     <span class="head">{halves[0]}</span>{#if halves[1]}<span class="tail">{halves[1]}</span>{/if}
   {:else}

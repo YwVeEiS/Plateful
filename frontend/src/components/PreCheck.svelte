@@ -1,14 +1,22 @@
 <script>
   // Pre-print check (B3): the notes from lib/precheck.js as one card above the print button. Each note has one
   // sentence, a short reason and, where possible, a button that fixes it. Nothing here blocks the print.
-  // A note can be hidden for good ("Don't show again"), or all of them switched off in Appearance; both per account
+  // A note can be hidden for good ("Don't show again"), or all of them switched off in Help & notes (pages/more/Hints.svelte); both per account
   // (lib/hints.js). Sticky ones (nozzle, spool) are real problems and always show.
   import Icon from './Icon.svelte';
   import Button from './Button.svelte';
   import { t } from '../lib/i18n.svelte.js';
   import { toast } from '../lib/ui.svelte.js';
   import { session, setSetting } from '../lib/session.svelte.js';
-  import { hintPrefs, visibleHints, hiddenCount, withHidden, withoutHidden, mergeLegacy, LEGACY_KEY } from '../lib/hints.js';
+  import {
+    hintPrefs,
+    visibleHints,
+    hiddenCount,
+    withHidden,
+    withoutHidden,
+    mergeLegacy,
+    LEGACY_KEY,
+  } from '../lib/hints.js';
 
   let { items = [], onfix, count = $bindable(0) } = $props();
 
@@ -32,7 +40,7 @@
   });
 
   const plateName = (p) => t(`print.plates.${p}`);
-  const vars = (it) => (it.vars?.plate ? { ...it.vars, plate: plateName(it.vars.plate) } : it.vars ?? {});
+  const vars = (it) => (it.vars?.plate ? { ...it.vars, plate: plateName(it.vars.plate) } : (it.vars ?? {}));
 
   function fixLabel(fix) {
     if (fix.plate) return t('precheck.fix_plate', { plate: plateName(fix.plate) });
@@ -54,7 +62,13 @@
   }
 
   function showAll() {
-    setSetting('precheck_hidden', withoutHidden(prefs.hidden, items.map((x) => x.id)));
+    setSetting(
+      'precheck_hidden',
+      withoutHidden(
+        prefs.hidden,
+        items.map((x) => x.id),
+      ),
+    );
   }
 </script>
 
@@ -62,7 +76,11 @@
   <section class="precheck" id="precheck" aria-labelledby="precheck-title">
     <h2 id="precheck-title" class="head" class:calm={!shown.length}>
       <Icon name={shown.length ? 'warning' : 'check'} size={17} stroke={2.2} />
-      <span>{t('precheck.title')}{shown.length ? `: ${shown.length === 1 ? t('precheck.count_one') : t('precheck.count', { n: shown.length })}` : ''}</span>
+      <span>
+        {t('precheck.title')}{shown.length
+          ? `: ${shown.length === 1 ? t('precheck.count_one') : t('precheck.count', { n: shown.length })}`
+          : ''}
+      </span>
     </h2>
     {#if shown.length}
       <ul>

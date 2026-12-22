@@ -58,8 +58,10 @@ are in [apps/android/README.md](apps/android/README.md).
 
 ### Everything else
 
-- **Printers:** Klipper printers with Moonraker, Bambu Lab printers in LAN mode and Prusa printers with PrusaLink
-  (untested so far), tested with a Snapmaker U1,
+- **Printers:** Klipper printers with Moonraker, Bambu Lab printers in LAN mode, Prusa printers with PrusaLink
+  (untested so far) and, experimental, Anycubic Kobra S1 / S1 Max (and Kobra 3, 4, X) in LAN Mode
+  ([test guide](docs/anycubic-testing.md)), experimental, the QIDI Box on QIDI Plus4 / Q2 / Max4
+  ([test guide](docs/qidi-testing.md)), tested with a Snapmaker U1,
   Bambu Lab P1S and X1C. Every printer the slicer has a profile for can be picked as the model, one entry per nozzle
   size, and you can import your own printer profiles from Orca. Plateful finds printers on your network. You get the live camera, temperatures, fans, speed, filament load/unload, jog controls, console, macros
   and timelapses.
@@ -293,7 +295,7 @@ when Android asks. The APK is about 87 MB and takes about 200 MB once installed.
 
 - Requires Apple silicon (arm64).
 - On first start, enter your server address or choose **Local on this computer**. In local mode the app downloads
-  Snapmaker Orca 2.4.1 from GitHub the first time and checks its checksum.
+  Snapmaker Orca 2.4.2 from GitHub the first time and checks its checksum.
 - **Change server:** menu Plateful → Change Server … (⌘⇧K).
 - **Slicer buttons:** "Open in Bambu Studio" on MakerWorld, "PrusaSlicer" on Printables and `orcaslicer://` links can
   open Plateful. Turn this on with menu Plateful → Slicer Buttons Open Plateful.
@@ -386,6 +388,7 @@ Database migrations run automatically on start. Open apps notice the new version
 - uploaded models, slices and timelapses,
 - daily database backups in `backups/`.
 
+The database holds the printers' access codes in plain text, and so do its backups: keep them private.
 Timelapse copies of the gallery are in `timelapses/archive/`. Old slice results are removed after 48 hours unless a queued job still needs them. Include the folder in your own
 backups.
 
@@ -401,6 +404,9 @@ plateful-webapp   nginx, host network, :8320
 plateful-backend  FastAPI, host network, :8321
       accounts, live channel, printers (Moonraker, Bambu MQTT/FTPS), slicing with Snapmaker Orca (CLI)
 ```
+
+The backend runs as one process (printer connections and the queue live in memory): no `--workers` above 1.
+Inside the backend: [docs/architecture.md](docs/architecture.md).
 
 | Folder | Contents |
 |---|---|
@@ -450,6 +456,14 @@ cd frontend && npm test
 
 One test checks that `de.js` and `en.js` have the same keys and placeholders.
 
+Keep the event loop free: printer status, the camera relay and every other request share one event loop, and
+anything that blocks it makes all of them hang. An endpoint is only `async def` when it really waits (printer
+adapter, subprocess, upload stream, HTTP); otherwise it is a plain `def` and FastAPI runs it in the threadpool. In an
+`async` handler, file, zip/3MF, G-code, gzip, hashing and other CPU work goes into `await asyncio.to_thread(...)`
+(a sync helper function); small, quick database queries may stay. Futures, tasks and the live hub stay in the event
+loop. `backend/tests/test_event_loop.py` runs upload, slice start and queueing of a large 3MF in an event loop in
+debug mode and fails when one step blocks it for more than 100 ms (`PLATEFUL_LOOP_TEST_MB=50` for a bigger file).
+
 Layout test (before every PR that touches the frontend): opens every page and the main sheets in phone widths
 (320–412 px) with overlong names and checks that the page never gets wider than the screen. It uses mocked API
 answers (`frontend/tests/fixtures/`), no backend needed. It runs in Playwright's Chromium if installed
@@ -459,7 +473,35 @@ answers (`frontend/tests/fixtures/`), no backend needed. It runs in Playwright's
 cd frontend && npm run test:layout
 ```
 
-GitHub Actions ([`.github/workflows/docker.yml`](.github/workflows/docker.yml)) builds the Docker images for every
+Direction of the backend imports: infrastructure (`config`, `db`, `auth`, `live`, `hooks`) ← `engine/` and
+`printers/` ← services (spools, stats, calibration, …) ← `printing`, `dispatch`, `orders`, `importer`,
+`printers/api`. A module that has to react to one above it registers a callback in `app/hooks.py` (e.g. a job
+ended, an order changed) instead of importing it inside a function. `backend/tests/test_import_layers.py` checks the
+direction, that there are no import cycles and no app imports inside functions. Shared file and slice lookups are in
+`app/store.py`.
+
+Adding a printer model or a new printer system, and the printer capabilities the code asks for instead of the
+protocol: [docs/adding-a-printer.md](docs/adding-a-printer.md). Layers, important modules, the async rule, types and
+how to run it (one process, backups contain the printers' access codes): [docs/architecture.md](docs/architecture.md).
+
+Lint and format (the CI checks the same, so run this before a PR). Backend with `ruff` and `mypy` (settings in
+`backend/pyproject.toml`, mypy strict for `app/printers/`), frontend with `prettier` and `svelte-check`, 120 characters per line on both sides:
+
+```bash
+cd backend && .venv/bin/ruff check . && .venv/bin/ruff format . && .venv/bin/mypy
+```
+
+```bash
+cd frontend && npm run format && npm run check
+```
+
+`ruff check --fix` repairs many findings by itself; `npm run lint` only checks the formatting without changing files.
+The commit that formatted everything once is listed in `.git-blame-ignore-revs`; to hide it in `git blame`:
+`git config blame.ignoreRevsFile .git-blame-ignore-revs`.
+
+GitHub Actions: [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs lint, `pytest`, `npm test`, the build
+and the layout test for every pull request on `develop`/`main` and every push to `develop`.
+[`.github/workflows/docker.yml`](.github/workflows/docker.yml) builds the Docker images for every
 `v*` tag and pushes them to `ghcr.io/<owner>/plateful-backend` and `ghcr.io/<owner>/plateful-webapp`.
 
 ## MCP server

@@ -1,4 +1,5 @@
 """Read results from the G-code and insert preview images."""
+
 from __future__ import annotations
 
 import base64
@@ -12,7 +13,7 @@ _TIME_RE = re.compile(r"(\d+)\s*([dhms])")
 
 
 def parse_duration(s: str) -> int:
-    """"1d 2h 3m 4s" → seconds."""
+    """ "1d 2h 3m 4s" → seconds."""
     mult = {"d": 86400, "h": 3600, "m": 60, "s": 1}
     return sum(int(n) * mult[u] for n, u in _TIME_RE.findall(s or ""))
 
@@ -91,6 +92,7 @@ def used_filaments(data: bytes, count: int) -> list[int]:
 
 # --- Vorschaubilder -----------------------------------------------------------------
 
+
 def png_size(png: bytes) -> tuple[int, int]:
     if png[:8] != b"\x89PNG\r\n\x1a\n":
         raise ValueError("not a PNG")
@@ -101,7 +103,7 @@ def klipper_thumbnail_block(png: bytes) -> str:
     w, h = png_size(png)
     b64 = base64.b64encode(png).decode()
     lines = [f"; thumbnail begin {w}x{h} {len(b64)}"]
-    lines += [f"; {b64[i:i + 78]}" for i in range(0, len(b64), 78)]
+    lines += [f"; {b64[i : i + 78]}" for i in range(0, len(b64), 78)]
     lines.append("; thumbnail end")
     return "\n;\n" + "\n".join(lines) + "\n;\n"
 
@@ -126,8 +128,12 @@ def solid_png(w: int, h: int, rgb=(200, 200, 200)) -> bytes:
     def chunk(t: bytes, d: bytes) -> bytes:
         return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
 
-    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
-            + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(raw, 9))
+        + chunk(b"IEND", b"")
+    )
 
 
 def rewrite_3mf(src: Path, dst: Path, replace: dict[str, bytes], drop=frozenset()) -> None:

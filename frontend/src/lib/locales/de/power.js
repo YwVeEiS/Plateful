@@ -9,7 +9,8 @@ export default {
     legend_filament: 'Filament',
     legend_power: 'Strom',
     printer_line: '{rate} geklappt · Ø {avg} je Druck · {kwh}',
-    power_estimated: 'Strom geschätzt: Leistung des Druckers × Druckzeit × {price} je kWh. Ändert sich Preis oder Leistung, rechnet die Statistik alles neu.',
+    power_estimated:
+      'Strom geschätzt: Leistung des Druckers × Druckzeit × {price} je kWh. Ändert sich Preis oder Leistung, rechnet die Statistik alles neu.',
   },
   print: {
     cost_total: '≈ {total} ({filament} Filament + {power} Strom)',
@@ -17,7 +18,8 @@ export default {
   instance: {
     power_header: 'Strom',
     price_per_kwh: 'Strompreis je kWh',
-    power_footer: 'Für die geschätzten Stromkosten in der Statistik und auf der Druckseite. Die Leistung stellst du je Drucker ein.',
+    power_footer:
+      'Für die geschätzten Stromkosten in der Statistik und auf der Druckseite. Die Leistung stellst du je Drucker ein.',
   },
   printers: {
     power_w: 'Leistung beim Drucken (W)',

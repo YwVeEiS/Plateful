@@ -18,7 +18,11 @@ export const HELP = ['quality', 'strength', 'supports', 'adhesion', 'bed'];
 export function matches(id, basic, withQuality = true) {
   const p = PURPOSES[id];
   if (!p || !basic) return false;
-  return (!withQuality || basic.quality === p.quality) && basic.strength === p.strength && (basic.finish ?? null) === (p.finish ?? null);
+  return (
+    (!withQuality || basic.quality === p.quality) &&
+    basic.strength === p.strength &&
+    (basic.finish ?? null) === (p.finish ?? null)
+  );
 }
 
 /** Apply a purpose to the basic settings (in place). */

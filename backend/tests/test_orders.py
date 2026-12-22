@@ -1,4 +1,5 @@
 """Queue across printers (feature 8): colour matching, choosing a printer, slicing for it, starting, wishes."""
+
 import asyncio
 import json
 
@@ -9,12 +10,15 @@ from app import db, dispatch, orders, printing, push
 from app.printers import matching
 from app.printers.manager import manager
 
+from .fakes import ProtocolCaps
+
 RED = "#E02020"
 DARK_RED = "#B01818"
 WHITE = "#FFFFFF"
 
 
 # --- Colour matching (printers/matching.py) --------------------------------------------------
+
 
 def _t(index, type_, color, **kw):
     return {"index": index, "type": type_, "color": color, **kw}
@@ -45,7 +49,7 @@ def test_material_must_match():
 def test_unusable_and_unknown_tools():
     want = [{"type": "PLA", "color": RED}]
     assert matching.fit(want, [_t(0, "PLA", RED, empty=True)], "any") is None
-    assert matching.fit(want, [_t(0, "PLA", RED, loaded=False)], "similar") is None   # U1: not fed in
+    assert matching.fit(want, [_t(0, "PLA", RED, loaded=False)], "similar") is None  # U1: not fed in
     unknown = [_t(0, None, None)]
     assert matching.fit(want, unknown, "similar") is None
     assert matching.fit(want, unknown, "any") == ([0], 0.0)
@@ -63,15 +67,18 @@ def test_multi_colour_skips_external_spool():
 
 def test_missing_names_the_filament():
     tools = [_t(0, "PLA", RED)]
-    assert matching.missing([{"type": "PLA", "color": RED}, {"type": "PETG", "color": WHITE}], tools, "similar") \
-        == {"type": "PETG", "color": WHITE}
+    assert matching.missing([{"type": "PLA", "color": RED}, {"type": "PETG", "color": WHITE}], tools, "similar") == {
+        "type": "PETG",
+        "color": WHITE,
+    }
     assert matching.missing([{"type": "PLA", "color": RED}], tools, "similar") is None
     assert matching.needs_hardened("PA-CF") and matching.needs_hardened("PET-CF") and not matching.needs_hardened("PLA")
 
 
 # --- Fixtures ------------------------------------------------------------------------------------
 
-class FakeAdapter:
+
+class FakeAdapter(ProtocolCaps):
     def __init__(self, status="idle", tools=(), job_file=None):
         self.state = {"status": status, "tools": list(tools), "job_file": job_file, "nozzle": None}
 
@@ -87,41 +94,65 @@ def farm(client, admin, monkeypatch):
     try:
         ids = {}
         for name, model, proto in (("U1", "snapmaker_u1", "moonraker"), ("P1S", "bambu_p1s", "bambu")):
-            ids[name] = conn.execute("INSERT INTO printers(name, model, protocol, host) VALUES (?,?,?,'x')",
-                                     (name, model, proto)).lastrowid
-        conn.execute("INSERT INTO files(id, user_id, name, ext, size, sha256, analysis) VALUES "
-                     "(1, ?, 'Halter.stl', '.stl', 1, 'x', ?)",
-                     (admin["id"], json.dumps({"filaments": [{"color": None, "type": None}], "plates": []})))
-        conn.execute("INSERT INTO files(id, user_id, name, ext, size, sha256, analysis) VALUES "
-                     "(2, ?, 'Set.3mf', '.3mf', 1, 'y', ?)",
-                     (admin["id"], json.dumps({"filaments": [{"color": RED, "type": "PLA"}],
-                                               "plates": [{"index": 1}, {"index": 2}, {"index": 3}]})))
+            ids[name] = conn.execute(
+                "INSERT INTO printers(name, model, protocol, host) VALUES (?,?,?,'x')", (name, model, proto)
+            ).lastrowid
+        conn.execute(
+            "INSERT INTO files(id, user_id, name, ext, size, sha256, analysis) VALUES "
+            "(1, ?, 'Halter.stl', '.stl', 1, 'x', ?)",
+            (admin["id"], json.dumps({"filaments": [{"color": None, "type": None}], "plates": []})),
+        )
+        conn.execute(
+            "INSERT INTO files(id, user_id, name, ext, size, sha256, analysis) VALUES "
+            "(2, ?, 'Set.3mf', '.3mf', 1, 'y', ?)",
+            (
+                admin["id"],
+                json.dumps(
+                    {"filaments": [{"color": RED, "type": "PLA"}], "plates": [{"index": 1}, {"index": 2}, {"index": 3}]}
+                ),
+            ),
+        )
     finally:
         conn.close()
     u1, p1s = ids["U1"], ids["P1S"]
     manager.adapters[u1] = FakeAdapter(tools=[_t(0, "PLA", RED), _t(1, "PLA", "#202020")])
     manager.adapters[p1s] = FakeAdapter(tools=[_t(0, "PLA", WHITE)])
-    manager.rows[u1] = {"id": u1, "name": "U1", "model": "snapmaker_u1", "protocol": "moonraker", "host": "x",
-                        "settings": {}}
-    manager.rows[p1s] = {"id": p1s, "name": "P1S", "model": "bambu_p1s", "protocol": "bambu", "host": "x",
-                         "settings": {}}
+    manager.rows[u1] = {
+        "id": u1,
+        "name": "U1",
+        "model": "snapmaker_u1",
+        "protocol": "moonraker",
+        "host": "x",
+        "settings": {},
+    }
+    manager.rows[p1s] = {
+        "id": p1s,
+        "name": "P1S",
+        "model": "bambu_p1s",
+        "protocol": "bambu",
+        "host": "x",
+        "settings": {},
+    }
     beds = {"snapmaker_u1": (270.0, 270.0, 270.0), "bambu_p1s": (256.0, 256.0, 250.0)}
     monkeypatch.setattr(dispatch, "bed_of", lambda m: beds.get(m))
     monkeypatch.setattr(dispatch, "hard_nozzle", lambda m, s, st: m == "snapmaker_u1")
     sliced, jobs, notes = [], [], []
 
     async def start_slice(conn, user, body, order_id=None):
-        sid = conn.execute("INSERT INTO slices(file_id, user_id, printer_id, model, params) VALUES (?,?,?,?,?)",
-                           (body.file_id, user["id"], body.printer_id, "m",
-                            json.dumps({"order": order_id, "mapping": body.mapping}))).lastrowid
+        sid = conn.execute(
+            "INSERT INTO slices(file_id, user_id, printer_id, model, params) VALUES (?,?,?,?,?)",
+            (body.file_id, user["id"], body.printer_id, "m", json.dumps({"order": order_id, "mapping": body.mapping})),
+        ).lastrowid
         sliced.append((order_id, body))
         return {"id": sid}
 
     async def new_job(conn, s, user_id, action, options, plate_confirmed, mapping=None):
         if not plate_confirmed and not manager.public(s["printer_id"])["plate_clear"]:
             raise HTTPException(409, {"code": "plate_not_clear"})
-        jid = conn.execute("INSERT INTO jobs(slice_id, printer_id, user_id, name, status) VALUES (?,?,?,?,?)",
-                           (s["id"], s["printer_id"], user_id, "x", "sending")).lastrowid
+        jid = conn.execute(
+            "INSERT INTO jobs(slice_id, printer_id, user_id, name, status) VALUES (?,?,?,?,?)",
+            (s["id"], s["printer_id"], user_id, "x", "sending"),
+        ).lastrowid
         jobs.append((jid, s["id"], plate_confirmed, options))
         return {"id": jid}
 
@@ -157,19 +188,22 @@ def _get(oid):
 
 def _finish_slice(sid, status="done", result=None, error=None):
     from app import config
+
     result = {"output": "x.gcode", **(result or {})}
     (config.SLICES_DIR / str(sid)).mkdir(parents=True, exist_ok=True)
     (config.SLICES_DIR / str(sid) / "x.gcode").write_text(";")
     conn = db.connect()
     try:
-        conn.execute("UPDATE slices SET status = ?, result = ?, error = ? WHERE id = ?",
-                     (status, json.dumps(result), error, sid))
+        conn.execute(
+            "UPDATE slices SET status = ?, result = ?, error = ? WHERE id = ?", (status, json.dumps(result), error, sid)
+        )
     finally:
         conn.close()
     asyncio.run(dispatch.on_slice_end(sid))
 
 
 # --- Creating, listing, changing ---------------------------------------------------------------
+
 
 def test_create_and_list(farm):
     c = farm["client"]
@@ -193,8 +227,13 @@ def test_several_plates_one_order_each(farm):
 
 def test_copies_one_order_each(farm):
     m = [1, 0, 0, 0, 1, 0, 0, 0, 1, 100, 100, 0]
-    os_ = _order(farm["client"], edit=[{"src": 0, "m": m}], extra_edits=[[{"src": 0, "m": m}]] * 2,
-                 bounds=[90, 90, 110, 110, 10], bed=[256, 256])
+    os_ = _order(
+        farm["client"],
+        edit=[{"src": 0, "m": m}],
+        extra_edits=[[{"src": 0, "m": m}]] * 2,
+        bounds=[90, 90, 110, 110, 10],
+        bed=[256, 256],
+    )
     assert len(os_) == 3
     specs = [json.loads(_get(o["id"])["spec"]) for o in os_]
     assert specs[0]["bounds"] and specs[1]["bounds"] is None and specs[1]["edit"] == [{"src": 0, "m": m}]
@@ -228,6 +267,7 @@ def test_delete(farm):
 
 
 # --- Choosing a printer --------------------------------------------------------------------------
+
 
 def _row(oid):
     return _get(oid)
@@ -270,10 +310,13 @@ def test_busy_printers_are_skipped(farm):
         assert dispatch._busy(conn) == {farm["u1"], farm["p1s"]}
         manager.adapters[farm["u1"]].state["status"] = "finished"
         manager.adapters[farm["p1s"]].state["status"] = "idle"
-        conn.execute("INSERT INTO slices(id, file_id, user_id, printer_id, model) VALUES (50, 1, 1, ?, 'm')",
-                     (farm["p1s"],))
-        conn.execute("INSERT INTO jobs(slice_id, printer_id, user_id, name, status) VALUES (50, ?, 1, 'x', 'queued')",
-                     (farm["p1s"],))
+        conn.execute(
+            "INSERT INTO slices(id, file_id, user_id, printer_id, model) VALUES (50, 1, 1, ?, 'm')", (farm["p1s"],)
+        )
+        conn.execute(
+            "INSERT INTO jobs(slice_id, printer_id, user_id, name, status) VALUES (50, ?, 1, 'x', 'queued')",
+            (farm["p1s"],),
+        )
         assert dispatch._busy(conn) == {farm["p1s"]}
     finally:
         conn.close()
@@ -288,11 +331,18 @@ def test_busy_printers_are_skipped(farm):
 
 # --- Slicing, starting ------------------------------------------------------------------------
 
+
 def test_run_slices_for_the_chosen_printer(farm):
     c = farm["client"]
     m = [1, 0, 0, 0, 1, 0, 0, 0, 1, 100, 120, 0]
-    red = _order(c, edit=[{"src": 0, "m": m}], bounds=[90, 110, 110, 130, 10], bed=[256, 256],
-                 basic={"quality": "fine"}, options={"timelapse": True, "bogus": 1})[0]["id"]
+    red = _order(
+        c,
+        edit=[{"src": 0, "m": m}],
+        bounds=[90, 110, 110, 130, 10],
+        bed=[256, 256],
+        basic={"quality": "fine"},
+        options={"timelapse": True, "bogus": 1},
+    )[0]["id"]
     nothing = _order(c, wants=[{"type": "TPU", "color": RED}])[0]["id"]
     white = _order(c, wants=[{"type": "PLA", "color": WHITE}])[0]["id"]
     asyncio.run(dispatch.run())
@@ -406,10 +456,12 @@ def test_lost_printer_or_slice_waits_again(farm):
     asyncio.run(dispatch.run())
     sid = _get(oid)["slice_id"]
     conn = db.connect()
-    conn.execute("UPDATE slices SET status = 'failed', error = ? WHERE id = ?",
-                 (json.dumps({"code": "slice_failed", "detail": "restart"}), sid))
+    conn.execute(
+        "UPDATE slices SET status = 'failed', error = ? WHERE id = ?",
+        (json.dumps({"code": "slice_failed", "detail": "restart"}), sid),
+    )
     conn.close()
-    manager.adapters[farm["u1"]].state["status"] = "printing"   # so it isn't sliced again right away
+    manager.adapters[farm["u1"]].state["status"] = "printing"  # so it isn't sliced again right away
     asyncio.run(dispatch.run())
     assert _get(oid)["status"] == "waiting"
 
@@ -423,6 +475,7 @@ def test_printer_setting_admin_only(farm, client):
 
 
 # --- Family mode: an approved wish follows its order ------------------------------------------
+
 
 def test_wish_follows_the_order(farm):
     c = farm["client"]
@@ -443,9 +496,9 @@ def test_wish_follows_the_order(farm):
     assert c.get(f"/api/wishes/{wid}").json()["status"] == "done"
 
 
-
 def test_cleanup_keeps_the_slice_of_a_ready_order(farm):
     from app import config
+
     oid, sid = _sliced(farm)
     _finish_slice(sid)
     conn = db.connect()

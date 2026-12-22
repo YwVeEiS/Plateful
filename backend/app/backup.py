@@ -1,4 +1,5 @@
 """Daily backup of the database and cleanup of expired sessions."""
+
 import logging
 import sqlite3
 import threading

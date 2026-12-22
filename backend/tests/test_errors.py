@@ -1,4 +1,5 @@
 """B2: explain what a printer reports (Bambu HMS / print_error, Klipper text, unknown)."""
+
 import json
 import subprocess
 import sys
@@ -12,9 +13,13 @@ BUILD = Path(__file__).resolve().parent.parent / "docker" / "build-hms.py"
 
 
 def _bambu_file(path, lang, hms, err=()):
-    doc = {"result": 0, "data": {
-        "device_hms": {"ver": 1, lang: [{"ecode": c, "intro": t} for c, t in hms]},
-        "device_error": {"ver": 1, lang: [{"ecode": c, "intro": t} for c, t in err]}}}
+    doc = {
+        "result": 0,
+        "data": {
+            "device_hms": {"ver": 1, lang: [{"ecode": c, "intro": t} for c, t in hms]},
+            "device_error": {"ver": 1, lang: [{"ecode": c, "intro": t} for c, t in err]},
+        },
+    }
     path.write_text(json.dumps(doc), encoding="utf-8")
 
 
@@ -23,12 +28,15 @@ def hms(tmp_path, monkeypatch):
     """Bambu Studio-style source files → build-hms.py → HMS_DIR (no network)."""
     src = tmp_path / "src"
     src.mkdir()
-    for lang, nozzle, bed in (("de", "Die Düsentemperatur ist abnormal.", "Störung der Heizbetttemperatur"),
-                              ("en", "The nozzle temperature is abnormal.", "Heatbed temperature malfunction")):
+    for lang, nozzle, bed in (
+        ("de", "Die Düsentemperatur ist abnormal.", "Störung der Heizbetttemperatur"),
+        ("en", "The nozzle temperature is abnormal.", "Heatbed temperature malfunction"),
+    ):
         _bambu_file(src / f"hms_{lang}_22E.json", lang, [("0300020000010001", nozzle)], [("03008009", bed)])
         # H2D words it differently (two nozzles)
-        _bambu_file(src / f"hms_{lang}_094.json", lang, [("0300020000010001", "Left " + nozzle),
-                                                         ("0700200000020001", "AMS A")])
+        _bambu_file(
+            src / f"hms_{lang}_094.json", lang, [("0300020000010001", "Left " + nozzle), ("0700200000020001", "AMS A")]
+        )
     out = tmp_path / "out"
     subprocess.run([sys.executable, str(BUILD), str(out), "--src", str(src)], check=True, capture_output=True)
     monkeypatch.setenv("HMS_DIR", str(out))
@@ -86,17 +94,20 @@ def test_without_hms_files(tmp_path, monkeypatch):
     assert it["text"] is None and it["wiki"]
 
 
-@pytest.mark.parametrize("text,key,params", [
-    ("Heater extruder not heating at expected rate", "heater_not_heating", {"heater": "extruder"}),
-    ("Heater heater_bed not heating at expected rate", "heater_not_heating", {"heater": "heater_bed"}),
-    ("MCU 'mcu' shutdown: ADC out of range", "thermistor", {}),
-    ("Move out of range: 300.000 10.000 5.000 [0.000]", "move_out_of_range", {}),
-    ("Must home axis first: 10.000 10.000 0.300 [0.000]", "must_home", {}),
-    ("Lost communication with MCU 'mcu'", "mcu", {}),
-    ("Extrude below minimum temp", "extrude_cold", {}),
-    ("Filament Sensor e0_sensor: runout detected", "filament_runout", {}),
-    ("Endstop x still triggered after retract", "endstop", {"axis": "x"}),
-])
+@pytest.mark.parametrize(
+    "text,key,params",
+    [
+        ("Heater extruder not heating at expected rate", "heater_not_heating", {"heater": "extruder"}),
+        ("Heater heater_bed not heating at expected rate", "heater_not_heating", {"heater": "heater_bed"}),
+        ("MCU 'mcu' shutdown: ADC out of range", "thermistor", {}),
+        ("Move out of range: 300.000 10.000 5.000 [0.000]", "move_out_of_range", {}),
+        ("Must home axis first: 10.000 10.000 0.300 [0.000]", "must_home", {}),
+        ("Lost communication with MCU 'mcu'", "mcu", {}),
+        ("Extrude below minimum temp", "extrude_cold", {}),
+        ("Filament Sensor e0_sensor: runout detected", "filament_runout", {}),
+        ("Endstop x still triggered after retract", "endstop", {"axis": "x"}),
+    ],
+)
 def test_klipper_text(text, key, params):
     r = errors.explain({"status": "error", "error": text}, "moonraker")
     [it] = r["items"]
@@ -114,8 +125,11 @@ def test_explain_endpoint(client, admin, hms, monkeypatch):
     from app.printers.manager import manager
 
     st = {"status": "paused", "message": "03000200_00010001"}
-    monkeypatch.setattr(manager, "public", lambda pid: {"id": pid, "protocol": "bambu", "serial": "01P", "state": st}
-                        if pid == 7 else None)
+    monkeypatch.setattr(
+        manager,
+        "public",
+        lambda pid: {"id": pid, "protocol": "bambu", "serial": "01P", "state": st} if pid == 7 else None,
+    )
     r = client.get("/api/printers/7/explain?lang=en")
     assert r.status_code == 200
     assert r.json()["items"][0]["text"] == "The nozzle temperature is abnormal."

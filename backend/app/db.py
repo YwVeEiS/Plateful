@@ -1,12 +1,14 @@
 """SQLite access and schema migrations."""
+
 import json
-import os
 import logging
+import os
 import re
 import sqlite3
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 from starlette.requests import HTTPConnection
 
@@ -274,7 +276,7 @@ def migrate() -> None:
     conn = connect()
     try:
         conn.execute("PRAGMA journal_mode = WAL")
-        _tune(conn)   # a new database only becomes WAL here
+        _tune(conn)  # a new database only becomes WAL here
         version = conn.execute("PRAGMA user_version").fetchone()[0]
         # tables are rebuilt to change CHECK constraints; foreign keys off so ON DELETE doesn't fire
         # (can only be switched outside a transaction)
@@ -321,9 +323,7 @@ def _migrate_files(conn: sqlite3.Connection) -> None:
             continue
         sql = path.read_text(encoding="utf-8")
         # the name is checked by MIGRATION_NAME, so it is safe inside the SQL string
-        conn.executescript(
-            "BEGIN;\n" + sql + f"\n;INSERT INTO schema_migrations(name) VALUES ('{path.name}'); COMMIT;"
-        )
+        conn.executescript("BEGIN;\n" + sql + f"\n;INSERT INTO schema_migrations(name) VALUES ('{path.name}'); COMMIT;")
 
 
 # scope key: a connection the request middleware (main.Gate) already opened to look up the session; the request's

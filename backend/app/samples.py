@@ -4,6 +4,7 @@ The files are read from the Orca installation (next to its profiles), they are n
 stores it like an upload, so the normal print flow follows. Preview images are rendered here once (a small
 software rasteriser, no extra packages) and cached in DATA_DIR/samples.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -22,7 +23,7 @@ from xml.etree import ElementTree as ET
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
 
-from . import config
+from . import config, store
 from .auth import current_user
 from .db import get_db
 
@@ -50,15 +51,37 @@ class Sample:
 CATALOG = (
     Sample("benchy", "3DBenchy.3mf", "3DBenchy", "Creative Tools", "CC0 1.0", (226, 87, 76), learn=True),
     Sample("orca-cube", "OrcaCube_v2.3mf", "Orca Cube", "OrcaSlicer", "AGPL-3.0", (64, 160, 150), learn=True),
-    Sample("voron-cube", "Voron_Design_Cube_v7.3mf", "Voron Design Cube", "Voron Design", "GPL-3.0", (210, 60, 60),
-           learn=True),
-    Sample("tolerance", "OrcaToleranceTest.stl", "Orca Tolerance Test", "OrcaSlicer", "AGPL-3.0", (90, 130, 200),
-           learn=True, next="/more/calibrate"),
-    Sample("stringhell", "Orca_stringhell.3mf", "Orca String Hell", "OrcaSlicer", "AGPL-3.0", (230, 160, 60),
-           learn=True, next="/more/calibrate"),
+    Sample(
+        "voron-cube",
+        "Voron_Design_Cube_v7.3mf",
+        "Voron Design Cube",
+        "Voron Design",
+        "GPL-3.0",
+        (210, 60, 60),
+        learn=True,
+    ),
+    Sample(
+        "tolerance",
+        "OrcaToleranceTest.stl",
+        "Orca Tolerance Test",
+        "OrcaSlicer",
+        "AGPL-3.0",
+        (90, 130, 200),
+        learn=True,
+        next="/more/calibrate",
+    ),
+    Sample(
+        "stringhell",
+        "Orca_stringhell.3mf",
+        "Orca String Hell",
+        "OrcaSlicer",
+        "AGPL-3.0",
+        (230, 160, 60),
+        learn=True,
+        next="/more/calibrate",
+    ),
     Sample("fdmtest", "ksr_fdmtest_v4.3mf", "Ultimate Test Block", "Kickstarter", None, (150, 150, 160)),
-    Sample("bunny", "Stanford_Bunny.3mf", "Stanford Bunny", "Stanford 3D Scanning Repository", None,
-           (200, 170, 130)),
+    Sample("bunny", "Stanford_Bunny.3mf", "Stanford Bunny", "Stanford 3D Scanning Repository", None, (200, 170, 130)),
 )
 _BY_ID = {s.id: s for s in CATALOG}
 _BY_FILE = {s.file: s for s in CATALOG}
@@ -96,16 +119,29 @@ def learn_info(file_name: str | None) -> dict | None:
 
 
 def learn_for_job(conn: sqlite3.Connection, job: dict) -> dict | None:
-    r = conn.execute("SELECT f.name FROM slices s JOIN files f ON f.id = s.file_id WHERE s.id = ?",
-                     (job.get("slice_id"),)).fetchone()
+    r = conn.execute(
+        "SELECT f.name FROM slices s JOIN files f ON f.id = s.file_id WHERE s.id = ?", (job.get("slice_id"),)
+    ).fetchone()
     return learn_info(r[0]) if r else None
 
 
 @router.get("")
 def list_samples(user: dict = Depends(current_user)):
-    return {"models": [{"id": s.id, "name": s.file, "title": s.title, "source": s.source, "license": s.license,
-                        "size": _path(s).stat().st_size, "learn": s.learn, "next": s.next}
-                       for s in available()]}
+    return {
+        "models": [
+            {
+                "id": s.id,
+                "name": s.file,
+                "title": s.title,
+                "source": s.source,
+                "license": s.license,
+                "size": _path(s).stat().st_size,
+                "learn": s.learn,
+                "next": s.next,
+            }
+            for s in available()
+        ]
+    }
 
 
 _render_lock = threading.Lock()
@@ -141,16 +177,14 @@ async def sample_thumb(sample_id: str, user: dict = Depends(current_user)):
 
 
 @router.post("/{sample_id}")
-async def take_sample(sample_id: str, user: dict = Depends(current_user),
-                      conn: sqlite3.Connection = Depends(get_db)):
+async def take_sample(sample_id: str, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
     """Copy the test model into the user's files (an existing copy is reused) and return the file."""
-    from .printing import store_model
     s = _find(sample_id)
     config.FILES_DIR.mkdir(parents=True, exist_ok=True)
     tmp = config.FILES_DIR / f".sample-{user['id']}-{s.id}{Path(s.file).suffix}"
     try:
         await asyncio.to_thread(shutil.copyfile, _path(s), tmp)
-        return await store_model(conn, user, tmp, s.file)
+        return await store.store_model(conn, user, tmp, s.file)
     finally:
         tmp.unlink(missing_ok=True)
 
@@ -176,7 +210,7 @@ def _stl(path: Path) -> list[Tri]:
             return [rec.unpack_from(data, 84 + i * 50) for i in range(n)]
     nums = re.findall(rb"vertex\s+(\S+)\s+(\S+)\s+(\S+)", data)
     v = [float(x) for t in nums for x in t]
-    return [tuple(v[i:i + 9]) for i in range(0, len(v) - 8, 9)]
+    return [tuple(v[i : i + 9]) for i in range(0, len(v) - 8, 9)]
 
 
 def _local(tag: str) -> str:
@@ -194,7 +228,7 @@ def _combine(a: tuple[float, ...], b: tuple[float, ...]) -> tuple[float, ...]:
     """3MF matrices (row vectors, last row = translation): first a, then b."""
     out = []
     for r in range(4):
-        row = a[r * 3:r * 3 + 3] if r < 3 else a[9:12]
+        row = a[r * 3 : r * 3 + 3] if r < 3 else a[9:12]
         for c in range(3):
             v = row[0] * b[c] + row[1] * b[3 + c] + row[2] * b[6 + c]
             out.append(v)
@@ -225,8 +259,10 @@ def _3mf(path: Path) -> list[Tri]:
             verts, tris = obj["mesh"]
             if tris:
                 a, b, c, d, e, f, g, h, i, tx, ty, tz = m
-                w = [(x * a + y * d + zz * g + tx, x * b + y * e + zz * h + ty, x * c + y * f + zz * i + tz)
-                     for x, y, zz in verts]
+                w = [
+                    (x * a + y * d + zz * g + tx, x * b + y * e + zz * h + ty, x * c + y * f + zz * i + tz)
+                    for x, y, zz in verts
+                ]
                 for v1, v2, v3 in tris:
                     p, q, r = w[v1], w[v2], w[v3]
                     out.append((*p, *q, *r))
@@ -275,15 +311,22 @@ class _Bytes:
 
     def read(self, n: int = -1) -> bytes:
         end = len(self.data) if n < 0 else self.pos + n
-        chunk = self.data[self.pos:end]
+        chunk = self.data[self.pos : end]
         self.pos += len(chunk)
         return chunk
 
 
 # --- Rendering ----------------------------------------------------------------------------
 
-def render_png(tris: list[Tri], size: int, color: tuple[int, int, int], azimuth: float = -35.0,
-               elevation: float = 28.0, ss: int = 2) -> bytes:
+
+def render_png(
+    tris: list[Tri],
+    size: int,
+    color: tuple[int, int, int],
+    azimuth: float = -35.0,
+    elevation: float = 28.0,
+    ss: int = 2,
+) -> bytes:
     """Shaded view from the front left and above, transparent background, edges smoothed (supersampling)."""
     if not tris:
         raise ValueError("empty")
@@ -365,13 +408,17 @@ def render_png(tris: list[Tri], size: int, color: tuple[int, int, int], azimuth:
                 rows += b"\0\0\0\0"
                 continue
             s = tot / cover
-            rows += bytes((min(255, int(r0 * s)), min(255, int(g0 * s)), min(255, int(b0 * s)),
-                           255 * cover // n))
+            rows += bytes((min(255, int(r0 * s)), min(255, int(g0 * s)), min(255, int(b0 * s)), 255 * cover // n))
     return _png(size, size, bytes(rows))
 
 
 def _png(w: int, h: int, raw: bytes) -> bytes:
     def chunk(kind: bytes, data: bytes) -> bytes:
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
-    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
-            + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(raw, 9))
+        + chunk(b"IEND", b"")
+    )

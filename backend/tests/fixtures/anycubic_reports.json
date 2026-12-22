@@ -1,0 +1,59 @@
+{
+  "_note": "Report shapes of a Kobra S1 / S1 Max in LAN Mode, rebuilt from the public protocol notes of anycubic_ha_local (research/PROTOCOL-VALIDATED.md) and anycubic-lan (docs/PROTOCOL.md). Addresses, ids and names replaced.",
+  "info_idle": {"type": "info", "action": "report", "state": "done", "code": 200, "msg": "done", "data": {
+    "printerName": "Anycubic Kobra S1 Max", "model": "Anycubic Kobra S1 Max", "ip": "192.0.2.10", "version": "2.7.2.7",
+    "state": "free",
+    "urls": {"fileUploadurl": "http://192.0.2.10:18910/gcode_upload?s=SIGNED", "rtspUrl": "http://192.0.2.10:18088/flv"},
+    "temp": {"curr_hotbed_temp": 31, "curr_nozzle_temp": 34, "curr_chamber_temp": 24, "target_hotbed_temp": 0,
+             "target_nozzle_temp": 0, "target_chamber_temp": 0},
+    "print_speed_mode": 2, "fan_speed_pct": 0, "aux_fan_speed_pct": 0, "box_fan_level": 0,
+    "project": null, "last_project": null, "features": {"gcode_3mf_support": true}}},
+  "info_printing": {"type": "info", "action": "report", "state": "done", "code": 200, "msg": "done", "data": {
+    "state": "busy", "print_speed_mode": 2, "fan_speed_pct": 55, "aux_fan_speed_pct": 30,
+    "temp": {"curr_hotbed_temp": 60, "curr_nozzle_temp": 219, "curr_chamber_temp": 33, "target_hotbed_temp": 60,
+             "target_nozzle_temp": 220, "target_chamber_temp": 0},
+    "project": {"remain_time": 42, "curr_layer": 3, "total_layers": 5, "supplies_usage": 120, "print_time": 7,
+                "progress": 60, "state": "printing", "print_status": 1, "filename": "cube_12.gcode", "pause": 0,
+                "project_type": 1, "task_id": -1},
+    "last_project": null}},
+  "info_paused": {"type": "info", "action": "report", "state": "done", "code": 200, "data": {
+    "state": "busy", "temp": {}, "project": {"progress": 61, "state": "paused", "pause": 1, "filename": "cube_12.gcode"}}},
+  "info_preheating": {"type": "info", "action": "report", "state": "done", "code": 200, "data": {
+    "state": "busy", "temp": {}, "project": {"progress": 0, "state": "auto_leveling", "pause": 0,
+                                            "filename": ".3mf_temp/cube_12.gcode"}}},
+  "info_finished": {"type": "info", "action": "report", "state": "done", "code": 200, "data": {
+    "state": "free", "temp": {}, "project": null,
+    "last_project": {"state": "finished", "progress": 100, "filename": "cube_12.gcode", "task_id": -1}}},
+  "tempature": {"type": "tempature", "action": "query", "state": "done", "data": {
+    "curr_hotbed_temp": 59, "curr_nozzle_temp": 221, "curr_chamber_temp": 34, "target_hotbed_temp": 60,
+    "target_nozzle_temp": 220, "target_chamber_temp": 0}},
+  "light_query": {"type": "light", "action": "query", "state": "done", "code": 200, "msg": "done",
+                  "data": {"lights": [{"type": 2, "status": 1, "brightness": 100}]}},
+  "light_control_off": {"type": "light", "action": "control", "state": "done", "code": 200, "msg": "done",
+                        "data": {"type": 2, "status": 0, "brightness": 0}},
+  "light_control_refused": {"type": "light", "action": "control", "state": "failed", "code": 10110,
+                            "data": {"type": 2, "status": 1, "brightness": 100}},
+  "ace_two_boxes": {"type": "multiColorBox", "action": "getInfo", "state": "success", "code": 200, "data": {
+    "multi_color_box": [
+      {"id": 0, "status": 1, "model_id": 40002, "auto_feed": 0, "loaded_slot": 1, "temp": 35, "humidity": 24,
+       "drying_status": {"status": 0, "target_temp": 0, "duration": 0, "remain_time": 0},
+       "slots": [
+         {"index": 0, "type": "PLA", "color": [255, 255, 255], "consumables_percent": 100, "status": 4, "sku": "AHPLWH-101", "edit_status": 0},
+         {"index": 1, "type": "PETG", "color": [26, 26, 26], "consumables_percent": 60, "status": 5, "sku": "", "edit_status": 1},
+         {"index": 2, "type": "", "color": [0, 0, 0], "status": 0, "edit_status": 2},
+         {"index": 3, "type": "PLA", "color": [230, 30, 40], "consumables_percent": 80, "status": 4, "sku": "", "edit_status": 1}]},
+      {"id": 1, "status": 1, "model_id": 40001, "loaded_slot": -1, "temp": 25,
+       "slots": [{"index": 0, "type": "PLA", "color": [0, 128, 255], "status": 4, "edit_status": 1}]}]}},
+  "ace_slot_update": {"type": "multiColorBox", "action": "autoUpdateInfo", "state": "done", "data": {
+    "multi_color_box": [{"id": 0, "loaded_slot": 3, "slots": [{"index": 3, "consumables_percent": 75}]}]}},
+  "print_progress": {"type": "print", "action": "update", "state": "printing", "code": 200, "msg": "", "data": {
+    "taskid": "-1", "progress": 64, "curr_layer": 4, "total_layers": 5, "remain_time": 30, "print_time": 9,
+    "supplies_usage": 140, "filename": "cube_12.gcode"}},
+  "print_paused_stuck": {"type": "print", "action": "pause", "state": "paused", "code": 11518, "msg": "Filament is stuck",
+                         "data": null},
+  "extfilbox": {"type": "extfilbox", "action": "reportInfo", "state": "success", "data": {
+    "id": 0, "type": "PLA", "color": [255, 200, 0], "loaded": 1}},
+  "peripherie": {"type": "peripherie", "action": "query", "state": "done", "code": 200,
+                 "data": {"camera": 1, "multiColorBox": 1, "udisk": 1}},
+  "empty_type": {"type": "", "action": "", "data": {}}
+}

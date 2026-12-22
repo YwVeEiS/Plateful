@@ -1,4 +1,5 @@
 """requirements-device.txt (apps) must pin the same versions as requirements.txt (server), just fewer packages."""
+
 from pathlib import Path
 
 BACKEND = Path(__file__).resolve().parent.parent

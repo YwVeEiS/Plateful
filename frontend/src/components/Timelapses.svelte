@@ -154,7 +154,9 @@
       {:else if status === 'failed'}
         <p class="err"><Icon name="warning" size={18} stroke={2} />{errorText(error)}</p>
       {:else}
-        <p class="working"><span class="spin"></span>{current.convert ? t('timelapse.converting') : t('timelapse.loading')}</p>
+        <p class="working">
+          <span class="spin"></span>{current.convert ? t('timelapse.converting') : t('timelapse.loading')}
+        </p>
       {/if}
     </div>
     <p class="meta caption">{when(current)} · {size(current.size)}</p>
@@ -171,8 +173,12 @@
           <button type="button" onclick={() => show(it)}>
             <span class="thumb">
               {#if it.thumb && !noThumb[it.name]}
-                <img src={`/api/printers/${printerId}/timelapses/thumb?name=${enc(it.name)}`} alt="" loading="lazy"
-                     onerror={() => (noThumb[it.name] = true)} />
+                <img
+                  src={`/api/printers/${printerId}/timelapses/thumb?name=${enc(it.name)}`}
+                  alt=""
+                  loading="lazy"
+                  onerror={() => (noThumb[it.name] = true)}
+                />
               {:else}
                 <Icon name="camera" size={24} />
               {/if}
@@ -188,18 +194,24 @@
   {#snippet actions()}
     {#if current}
       <div class="acts">
-        <Button kind="gray" onclick={back}><Icon name="chevron-left" size={16} stroke={2.4} />{t('timelapse.all')}</Button>
+        <Button kind="gray" onclick={back}>
+          <Icon name="chevron-left" size={16} stroke={2.4} />{t('timelapse.all')}
+        </Button>
         {#if status === 'ready' && url}
           <Button kind="secondary" href={`${url}&download=1`} download>{t('timelapse.download')}</Button>
         {/if}
         <Button kind="secondary" busy={saving} onclick={toGallery}>
-          {#if current.gallery_id}<Icon name="check" size={16} stroke={2.4} />{t('timelapse.in_gallery')}{:else}{t('timelapse.to_gallery')}{/if}
+          {#if current.gallery_id}<Icon name="check" size={16} stroke={2.4} />{t('timelapse.in_gallery')}{:else}{t(
+              'timelapse.to_gallery',
+            )}{/if}
         </Button>
         <Button kind="danger" {busy} onclick={remove}>{t('timelapse.delete')}</Button>
       </div>
     {:else if items?.length}
       <div class="acts">
-        <Button kind="gray" onclick={() => load(true)}><Icon name="refresh" size={16} stroke={2.2} />{t('timelapse.refresh')}</Button>
+        <Button kind="gray" onclick={() => load(true)}>
+          <Icon name="refresh" size={16} stroke={2.2} />{t('timelapse.refresh')}
+        </Button>
       </div>
     {/if}
   {/snippet}

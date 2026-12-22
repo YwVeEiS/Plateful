@@ -35,7 +35,14 @@
 
 <div class="plates" role="radiogroup" aria-label={t('onboarding.plate_title')}>
   {#each model?.plates ?? [] as pl (pl)}
-    <button type="button" class="plate" class:on={plate === pl} role="radio" aria-checked={plate === pl} onclick={() => (plate = pl)}>
+    <button
+      type="button"
+      class="plate"
+      class:on={plate === pl}
+      role="radio"
+      aria-checked={plate === pl}
+      onclick={() => (plate = pl)}
+    >
       <img src={`onboarding/plate-${pl}.svg`} alt="" width="160" height="110" />
       <span class="name">{t(`print.plates.${pl}`)}</span>
       <span class="hint">{t(`onboarding.plate_hint.${pl}`)}</span>
@@ -45,7 +52,7 @@
 
 {#if error}<p class="ob-error" role="alert">{error}</p>{/if}
 <div class="ob-actions">
-  <Button size="lg" full busy={busy} disabled={!plate} onclick={save}>{t('common.next')}</Button>
+  <Button size="lg" full {busy} disabled={!plate} onclick={save}>{t('common.next')}</Button>
   <Button kind="plain" full onclick={onback}>{t('common.back')}</Button>
 </div>
 

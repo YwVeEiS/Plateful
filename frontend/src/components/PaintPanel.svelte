@@ -58,7 +58,9 @@
 <div class="panel">
   <div class="tabs three">
     <button type="button" class:on={layer === 'color'} onclick={() => setLayer('color')}>{t('paint.color')}</button>
-    <button type="button" class:on={layer === 'supports'} onclick={() => setLayer('supports')}>{t('paint.supports')}</button>
+    <button type="button" class:on={layer === 'supports'} onclick={() => setLayer('supports')}>
+      {t('paint.supports')}
+    </button>
     <button type="button" class:on={layer === 'seam'} onclick={() => setLayer('seam')}>{t('paint.seam')}</button>
   </div>
 
@@ -75,13 +77,19 @@
           style:background={tl.color || 'var(--fill)'}
           style:color={onColor(tl.color)}
           onclick={() => choose(tl.index)}
-        >{tl.label === 'ext' ? 'E' : tl.label}</button>
+        >
+          {tl.label === 'ext' ? 'E' : tl.label}
+        </button>
       {/each}
     </div>
   {:else}
     <div class="tabs two">
-      <button type="button" class:on={mark === 1} onclick={() => setMark(1)}><i class="dot" style:background={layer === 'seam' ? '#0a84ff' : '#30d158'}></i>{t('paint.enforce')}</button>
-      <button type="button" class:on={mark === 2} onclick={() => setMark(2)}><i class="dot" style:background={layer === 'seam' ? '#ff9f0a' : '#ff453a'}></i>{t('paint.block')}</button>
+      <button type="button" class:on={mark === 1} onclick={() => setMark(1)}>
+        <i class="dot" style:background={layer === 'seam' ? '#0a84ff' : '#30d158'}></i>{t('paint.enforce')}
+      </button>
+      <button type="button" class:on={mark === 2} onclick={() => setMark(2)}>
+        <i class="dot" style:background={layer === 'seam' ? '#ff9f0a' : '#ff453a'}></i>{t('paint.block')}
+      </button>
     </div>
   {/if}
 
@@ -99,10 +107,16 @@
     </label>
   {/if}
 
-  <p class="hint">{tool === 'fill' ? t('paint.fill_hint') : t('paint.hint')}{layer === 'supports' ? ` ${t('paint.supports_hint')}` : ''}</p>
+  <p class="hint">
+    {tool === 'fill' ? t('paint.fill_hint') : t('paint.hint')}{layer === 'supports'
+      ? ` ${t('paint.supports_hint')}`
+      : ''}
+  </p>
 
   <div class="foot">
-    <button type="button" class="link" onclick={() => act('undo')} disabled={!canUndo}><Icon name="undo" size={16} stroke={2} />{t('paint.undo')}</button>
+    <button type="button" class="link" onclick={() => act('undo')} disabled={!canUndo}>
+      <Icon name="undo" size={16} stroke={2} />{t('paint.undo')}
+    </button>
     <button type="button" class="link" onclick={() => act('clear', layer)}>{t('paint.clear')}</button>
   </div>
 </div>

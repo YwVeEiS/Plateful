@@ -9,7 +9,7 @@ const DAY = 86400000;
 
 /**
  * ctx:
- *   printer:   {protocol, enclosed, plates: [plate ids the printer has], fixedLanes (lanes set by hand, lanes.js)}
+ *   printer:   {filamentSystem (capabilities.filament_system), enclosed, plates: [plate ids the printer has], fixedLanes (lanes set by hand, lanes.js)}
  *   plate:     chosen build plate ('textured', 'smooth', …)
  *   filaments: [{i, type, tool}] the filaments this print uses; tool = the slot's state
  *              ({index, label, humidity_level (1 damp … 5 dry), humidity (%), spool_id}) or null
@@ -21,6 +21,7 @@ const DAY = 86400000;
  *   short:     spools that may run out ([{spool_id, missing (text), slot}], from /slices/<id>/cost)
  * Returns [{id, key, vars, why, fix?, sticky?}], most important first. `key`/`why` are i18n keys under precheck.
  * `fix`: {plate} | {tool, filament} | {basic: {key: value}} | {lanes: true} (filament n → lane n). `sticky`: can't be hidden for good.
+ * `warn`: a warning of the slicer, not a tip; still shows in experienced mode (lib/hints.js).
  */
 export function precheck(ctx) {
   const out = [];
@@ -45,14 +46,27 @@ export function checkLanes(ctx) {
   for (const f of ctx.filaments ?? []) mapping[f.i] = f.tool ? f.tool.index : -1;
   const wrong = wrongLanes(mapping);
   return wrong.length
-    ? [{ id: 'lanes', key: 'lanes', vars: { n: wrong.join(', ') }, why: 'lanes_why', fix: { lanes: true }, sticky: true }]
+    ? [
+        {
+          id: 'lanes',
+          key: 'lanes',
+          vars: { n: wrong.join(', ') },
+          why: 'lanes_why',
+          fix: { lanes: true },
+          sticky: true,
+        },
+      ]
     : [];
 }
 
 // a spool may not last (Spoolman); the printer pauses on its own when it runs out
 export function checkShort(ctx) {
   return (ctx.short ?? []).map((f) => ({
-    id: `short:${f.spool_id}`, key: f.slot ? 'short' : 'short_any', vars: { missing: f.missing, slot: f.slot }, why: 'short_why', sticky: true,
+    id: `short:${f.spool_id}`,
+    key: f.slot ? 'short' : 'short_any',
+    vars: { missing: f.missing, slot: f.slot },
+    why: 'short_why',
+    sticky: true,
   }));
 }
 
@@ -65,18 +79,20 @@ export function checkBed(ctx) {
   const keys = uniq(bad.map((f) => f.m.key));
   const types = uniq(mats(ctx).map((f) => f.type));
   const better = betterBed(types, ctx.printer?.plates);
-  return [{
-    id: `bed:${keys.join('+')}:${plate}`,
-    key: 'bed',
-    vars: { mat: keys.join(', '), plate },
-    why: plate === 'cool' ? 'bed_why_cold' : 'bed_why_stick',
-    fix: better && better !== plate ? { plate: better } : null,
-  }];
+  return [
+    {
+      id: `bed:${keys.join('+')}:${plate}`,
+      key: 'bed',
+      vars: { mat: keys.join(', '), plate },
+      why: plate === 'cool' ? 'bed_why_cold' : 'bed_why_stick',
+      fix: better && better !== plate ? { plate: better } : null,
+    },
+  ];
 }
 
 // soft filament (TPU) through the AMS: it kinks in the feeder; the external spool takes it straight
 export function checkAms(ctx) {
-  if (ctx.printer?.protocol !== 'bambu') return [];
+  if (ctx.printer?.filamentSystem !== 'ams') return [];
   // one tap only for a single-colour print with a spool on the external holder (it can't be mixed with the AMS)
   const ext = (ctx.tools ?? []).some((t) => t.index === EXTERNAL);
   const single = (ctx.filaments ?? []).length === 1;
@@ -94,14 +110,21 @@ export function checkAms(ctx) {
 // ABS, ASA, PC, PA on a printer without a chamber: warps and cracks in a draught
 export function checkEnclosure(ctx) {
   if (!ctx.printer || ctx.printer.enclosed) return [];
-  const keys = uniq(mats(ctx).filter((f) => f.m.enclosure === 'needed').map((f) => f.m.key));
-  return keys.length ? [{ id: `enclosure:${keys.join('+')}`, key: 'enclosure', vars: { mat: keys.join(', ') }, why: 'enclosure_why' }] : [];
+  const keys = uniq(
+    mats(ctx)
+      .filter((f) => f.m.enclosure === 'needed')
+      .map((f) => f.m.key),
+  );
+  return keys.length
+    ? [{ id: `enclosure:${keys.join('+')}`, key: 'enclosure', vars: { mat: keys.join(', ') }, why: 'enclosure_why' }]
+    : [];
 }
 
 /** Is this AMS too damp for the material? Bambu's level: 1 = dampest … 5 = driest; or the percentage. */
 export function tooDamp(tool, damp) {
   if (!tool || !damp) return false;
-  const lvl = tool.humidity_level, pct = tool.humidity;
+  const lvl = tool.humidity_level,
+    pct = tool.humidity;
   if (damp === 'high') return (pct != null && pct >= 30) || (lvl != null && lvl <= 3);
   return (pct != null && pct >= 40) || (lvl != null && lvl <= 2);
 }
@@ -180,12 +203,23 @@ export function checkOrca(ctx) {
     const id = `orca:${hit ? key : w.msg}`;
     if (seen.has(id)) continue;
     seen.add(id);
-    const item = { id, key, vars: { msg: w.msg }, why: `${key}_why` };
+    const item = { id, key, vars: { msg: w.msg }, why: `${key}_why`, warn: true };
     if (key === 'orca_floating' && ctx.basic?.supports === 'off') item.fix = { basic: { supports: 'auto' } };
     out.push(item);
   }
   return out;
 }
 
-const CHECKS = [checkNozzle, checkLanes, checkShort, checkBed, checkAms, checkEnclosure, checkDamp, checkOpenSpool, checkSupports, checkStand, checkOrca];
-
+const CHECKS = [
+  checkNozzle,
+  checkLanes,
+  checkShort,
+  checkBed,
+  checkAms,
+  checkEnclosure,
+  checkDamp,
+  checkOpenSpool,
+  checkSupports,
+  checkStand,
+  checkOrca,
+];

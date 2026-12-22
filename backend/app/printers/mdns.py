@@ -7,6 +7,7 @@ back to that port and nothing needs to listen on 5353. The answers are parsed he
 compression), the hits are then checked like the hits of the network scan (`moonraker.probe`, `prusalink.probe`).
 mDNS also reaches printers outside the own /24 network as long as multicast gets there (same LAN segment).
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -16,6 +17,7 @@ import struct
 import time
 
 from . import moonraker, prusalink
+from .types import JSON
 
 MDNS_ADDR = ("224.0.0.251", 5353)
 SERVICES = ("_moonraker._tcp.local", "_octoprint._tcp.local", "_http._tcp.local")
@@ -31,7 +33,7 @@ def _encode_name(name: str) -> bytes:
     return out + b"\x00"
 
 
-def build_query(services=SERVICES, qid: int = 0) -> bytes:
+def build_query(services: tuple[str, ...] = SERVICES, qid: int = 0) -> bytes:
     """mDNS query with one PTR question per service (class IN)."""
     head = struct.pack("!HHHHHH", qid, 0, len(services), 0, 0, 0)
     return head + b"".join(_encode_name(s) + struct.pack("!HH", T_PTR, 1) for s in services)
@@ -61,18 +63,18 @@ def _read_name(data: bytes, pos: int) -> tuple[str, int]:
             continue
         if n & 0xC0:
             raise ValueError("bad label")
-        labels.append(data[pos + 1:pos + 1 + n].decode(errors="replace"))
+        labels.append(data[pos + 1 : pos + 1 + n].decode(errors="replace"))
         pos += 1 + n
     return ".".join(labels), (end if end is not None else pos)
 
 
-def parse_response(data: bytes) -> dict:
+def parse_response(data: bytes) -> JSON:
     """Records of one mDNS answer: {"ptr": {service: [instance]}, "srv": {instance: (target, port)},
     "a": {host: ip}}. Names lower case without a trailing dot. Raises ValueError for broken packets."""
     if len(data) < 12:
         raise ValueError("short packet")
     _, flags, qd, an, ns, ar = struct.unpack("!HHHHHH", data[:12])
-    out: dict = {"ptr": {}, "srv": {}, "a": {}}
+    out: JSON = {"ptr": {}, "srv": {}, "a": {}}
     if not flags & 0x8000:  # a query, not an answer
         return out
     pos = 12
@@ -83,7 +85,7 @@ def parse_response(data: bytes) -> dict:
         name, pos = _read_name(data, pos)
         if pos + 10 > len(data):
             raise ValueError("record past end")
-        rtype, _, _, rdlen = struct.unpack("!HHIH", data[pos:pos + 10])
+        rtype, _, _, rdlen = struct.unpack("!HHIH", data[pos : pos + 10])
         pos += 10
         rdata = pos
         if rdata + rdlen > len(data):
@@ -95,17 +97,17 @@ def parse_response(data: bytes) -> dict:
             if target.lower() not in out["ptr"][key]:
                 out["ptr"][key].append(target.lower())
         elif rtype == T_SRV and rdlen >= 7:
-            _, _, port = struct.unpack("!HHH", data[rdata:rdata + 6])
+            _, _, port = struct.unpack("!HHH", data[rdata : rdata + 6])
             target, _ = _read_name(data, rdata + 6)
             out["srv"][key] = (target.lower(), port)
         elif rtype == T_A and rdlen == 4:
-            out["a"][key] = str(ipaddress.IPv4Address(data[rdata:rdata + 4]))
+            out["a"][key] = str(ipaddress.IPv4Address(data[rdata : rdata + 4]))
         pos = rdata + rdlen
     return out
 
 
-def merge_records(parts: list[dict]) -> dict:
-    out: dict = {"ptr": {}, "srv": {}, "a": {}}
+def merge_records(parts: list[JSON]) -> JSON:
+    out: JSON = {"ptr": {}, "srv": {}, "a": {}}
     for p in parts:
         for svc, inst in p["ptr"].items():
             lst = out["ptr"].setdefault(svc, [])
@@ -115,7 +117,7 @@ def merge_records(parts: list[dict]) -> dict:
     return out
 
 
-def services_found(rec: dict) -> list[dict]:
+def services_found(rec: JSON) -> list[JSON]:
     """Instances with address: [{service, instance, name, host, port}] (host = IPv4, instances without one are
     left out). name = the instance's own label (e.g. "Snapmaker U1")."""
     out = []
@@ -128,12 +130,12 @@ def services_found(rec: dict) -> list[dict]:
             ip = rec["a"].get(target)
             if not ip:
                 continue
-            label = inst[:-len(svc) - 1] if inst.endswith("." + svc) else inst
+            label = inst[: -len(svc) - 1] if inst.endswith("." + svc) else inst
             out.append({"service": svc.split(".")[0], "instance": inst, "name": label, "host": ip, "port": port})
     return out
 
 
-def query(seconds: float = 2.5) -> list[dict]:
+def query(seconds: float = 2.5) -> list[JSON]:
     """Send the query (twice, mDNS packets get lost) and collect the answers. Blocking."""
     parts = []
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
@@ -153,7 +155,7 @@ def query(seconds: float = 2.5) -> list[dict]:
                 sent += 1
             try:
                 data, _ = s.recvfrom(9000)
-            except (socket.timeout, OSError):
+            except (TimeoutError, OSError):
                 continue
             try:
                 parts.append(parse_response(data))
@@ -164,21 +166,21 @@ def query(seconds: float = 2.5) -> list[dict]:
     return services_found(merge_records(parts))
 
 
-async def _check(svc: dict) -> dict | None:
+async def _check(svc: JSON) -> JSON | None:
     try:
         if svc["service"] == "_moonraker":
             return await moonraker.probe(svc["host"], svc["port"] or 7125)
         port = None if svc["port"] in (80, 0) else svc["port"]
         return await prusalink.probe(svc["host"], None, port, timeout=2)
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 – any announced host: whatever it does means "not a printer"
         return None
 
 
-async def discover(seconds: float = 2.5) -> list[dict]:
+async def discover(seconds: float = 2.5) -> list[JSON]:
     """Printers found via mDNS, in the same form as the scan hits."""
     found = await asyncio.to_thread(query, seconds)
     # one check per address and kind (a printer often announces several services)
-    unique: dict[tuple, dict] = {}
+    unique: dict[tuple[str, int, str], JSON] = {}
     for svc in found:
         kind = "moonraker" if svc["service"] == "_moonraker" else "http"
         unique.setdefault((svc["host"], svc["port"], kind), svc)

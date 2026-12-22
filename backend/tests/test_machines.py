@@ -4,7 +4,6 @@ import pytest
 
 from app import config, userprofiles
 from app.engine import catalog, machines, slicer
-from tests.conftest import setup_admin
 
 APP_PROFILES = Path("/Applications/Snapmaker Orca.app/Contents/Resources/profiles")
 needs_profiles = pytest.mark.skipif(not APP_PROFILES.is_dir(), reason="Orca profiles missing")
@@ -13,26 +12,33 @@ needs_profiles = pytest.mark.skipif(not APP_PROFILES.is_dir(), reason="Orca prof
 @pytest.fixture()
 def lib(monkeypatch):
     monkeypatch.setattr(config, "ORCA_PROFILES", str(APP_PROFILES))
-    monkeypatch.setattr(slicer, "_library", None)
+    monkeypatch.setattr("app.engine.library._library", None)
     machines.clear_cache()
     catalog._filament_cache.clear()  # noqa: SLF001
     return slicer.library()
 
 
-MK4S = {"printer_notes": "PRINTER_VENDOR_PRUSA3D\nPRINTER_MODEL_MK4S\n", "nozzle_diameter": ["0.4"],
-        "single_extruder_multi_material": "0", "printer_model": "MK4S"}
+MK4S = {
+    "printer_notes": "PRINTER_VENDOR_PRUSA3D\nPRINTER_MODEL_MK4S\n",
+    "nozzle_diameter": ["0.4"],
+    "single_extruder_multi_material": "0",
+    "printer_model": "MK4S",
+}
 
 
-@pytest.mark.parametrize("cond,expected", [
-    ("", True),
-    ("printer_notes=~/.*MK4S.*/ and nozzle_diameter[0]==0.4", True),
-    ("printer_notes=~/.*MK4S.*/ and nozzle_diameter[0]==0.6", False),
-    ("printer_notes=~/.*COREONE.*/ or nozzle_diameter[0]==0.4", True),
-    ("printer_notes!~/.*MK4S.*/", False),
-    ("! single_extruder_multi_material", True),
-    ("printer_model==\"MK4S\" and (nozzle_diameter[0]>0.3)", True),
-    ("nonsense ==", False),
-])
+@pytest.mark.parametrize(
+    "cond,expected",
+    [
+        ("", True),
+        ("printer_notes=~/.*MK4S.*/ and nozzle_diameter[0]==0.4", True),
+        ("printer_notes=~/.*MK4S.*/ and nozzle_diameter[0]==0.6", False),
+        ("printer_notes=~/.*COREONE.*/ or nozzle_diameter[0]==0.4", True),
+        ("printer_notes!~/.*MK4S.*/", False),
+        ("! single_extruder_multi_material", True),
+        ('printer_model=="MK4S" and (nozzle_diameter[0]>0.3)', True),
+        ("nonsense ==", False),
+    ],
+)
 def test_condition(cond, expected):
     assert machines.condition_matches(cond, MK4S) is expected
 
@@ -68,8 +74,10 @@ def test_machine_list(lib):
 
 @needs_profiles
 def test_import_printer_profile(client, admin, lib):
-    body = ('{"type": "machine", "name": "My Ender", "inherits": "Creality Ender-3 V3 SE 0.4 nozzle", '
-            '"print_host": "192.0.2.1", "printhost_apikey": "secret", "printable_height": "200"}')
+    body = (
+        '{"type": "machine", "name": "My Ender", "inherits": "Creality Ender-3 V3 SE 0.4 nozzle", '
+        '"print_host": "192.0.2.1", "printhost_apikey": "secret", "printable_height": "200"}'
+    )
     r = client.post("/api/profiles/import", files={"file": ("e.json", body, "application/json")})
     assert r.status_code == 200, r.text
     pid = r.json()["imported"][0]["id"]

@@ -1,9 +1,12 @@
 <script>
   // A printer's camera image through the relay in the backend.
-  // live: MJPEG stream (detail page), otherwise a still image every `every` seconds, only while visible.
+  // live: MJPEG stream read with fetch (lib/camstream.js), each frame decoded off-screen and then swapped in (no
+  // flicker, no frame lag); a stuck stream greys the badge and reconnects. Fewer frames on mobile data.
+  // Otherwise a still image every `every` seconds, preloaded before it replaces the old one; both only while visible.
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
   import { t } from '../lib/i18n.svelte.js';
+  import { pickFps, backoff, readStream, STALL_MS, RECONNECT_MS } from '../lib/camstream.js';
 
   let { printerId, cam = 'main', live = false, every = 6, fallback = '' } = $props();
 
@@ -11,8 +14,10 @@
   let src = $state('');
   let failed = $state(false);
   let loaded = $state(false);
+  let stale = $state(false);
   let visible = $state(false);
   let pageVisible = $state(document.visibilityState === 'visible');
+  let blobUrl = ''; // object URL on screen (live), freed when the next frame replaces it
 
   const base = $derived(`/api/printers/${printerId}/cameras/${encodeURIComponent(cam)}`);
 
@@ -24,36 +29,114 @@
     return () => {
       io.disconnect();
       document.removeEventListener('visibilitychange', vis);
+      if (blobUrl) URL.revokeObjectURL(blobUrl);
     };
   });
 
-  $effect(() => {
-    const on = visible && pageVisible;
-    if (!on) {
-      if (live) src = ''; // close the stream so the relay can go to sleep
-      return;
-    }
+  function shown(url) {
+    src = url;
+    loaded = true;
     failed = false;
-    if (live) {
-      src = `${base}/stream.mjpeg?t=${Date.now()}`;
-      return;
-    }
-    const load = () => (src = `${base}/snapshot.jpg?t=${Date.now()}`);
-    load();
-    const id = setInterval(load, every * 1000);
-    return () => clearInterval(id);
+    stale = false;
+  }
+
+  // the stream closes while hidden (the relay can go to sleep); the last frame stays until the next one comes
+  $effect(() => {
+    if (!(visible && pageVisible)) return;
+    return live ? startLive(base) : startStills(base, every);
   });
 
-  function onError() {
-    failed = true;
-    loaded = false;
-    if (live && visible) setTimeout(() => (src = `${base}/stream.mjpeg?t=${Date.now()}`), 5000);
+  function startLive(base) {
+    const fps = pickFps();
+    let stop = false;
+    let ctl = null;
+    let tries = 0;
+    let since = Date.now(); // last frame or (re)connect
+    let pending = null;
+    let busy = false;
+
+    async function show(bytes) {
+      pending = bytes; // only the newest frame matters
+      if (busy) return;
+      busy = true;
+      while (pending && !stop) {
+        const url = URL.createObjectURL(new Blob([pending], { type: 'image/jpeg' }));
+        pending = null;
+        try {
+          const img = new Image();
+          img.src = url;
+          await img.decode();
+        } catch {
+          URL.revokeObjectURL(url);
+          continue;
+        }
+        if (stop) {
+          URL.revokeObjectURL(url);
+          break;
+        }
+        const old = blobUrl;
+        blobUrl = url;
+        shown(url);
+        if (old) setTimeout(() => URL.revokeObjectURL(old), 1000); // after the <img> has switched
+        since = Date.now();
+        tries = 0;
+      }
+      busy = false;
+    }
+
+    const watch = setInterval(() => {
+      const quiet = Date.now() - since;
+      if (loaded && quiet > STALL_MS) stale = true;
+      if (quiet > RECONNECT_MS) ctl?.abort(); // silently stuck: open it again
+    }, 1000);
+
+    (async () => {
+      while (!stop) {
+        ctl = new AbortController();
+        since = Date.now();
+        try {
+          await readStream(`${base}/stream.mjpeg?fps=${fps}`, { signal: ctl.signal, onFrame: show });
+        } catch {
+          /* gone or aborted: wait, then again */
+        }
+        if (stop) return;
+        if (loaded || busy)
+          stale = true; // busy: a frame is still being decoded
+        else failed = true;
+        await new Promise((r) => setTimeout(r, backoff(tries++)));
+      }
+    })();
+
+    return () => {
+      stop = true;
+      clearInterval(watch);
+      ctl?.abort();
+    };
+  }
+
+  function startStills(base, every) {
+    let stop = false;
+    const load = () => {
+      const url = `${base}/snapshot.jpg?t=${Date.now()}`;
+      const img = new Image();
+      img.onload = () => !stop && shown(url); // cached by now: the swap doesn't flicker
+      img.onerror = () => {
+        if (!stop && !loaded) failed = true; // a missed picture keeps the last one
+      };
+      img.src = url;
+    };
+    load();
+    const id = setInterval(load, every * 1000);
+    return () => {
+      stop = true;
+      clearInterval(id);
+    };
   }
 </script>
 
 <div class="cam" bind:this={el} class:live>
   {#if src}
-    <img {src} alt="" onload={() => ((loaded = true), (failed = false))} onerror={onError} class:hidden={!loaded} />
+    <img {src} alt="" class:hidden={!loaded} />
   {/if}
   {#if !loaded}
     {#if fallback}
@@ -69,7 +152,7 @@
       </div>
     {/if}
   {/if}
-  {#if live && loaded}<span class="badge">LIVE</span>{/if}
+  {#if live && loaded}<span class="badge" class:stale data-testid="cam-badge">LIVE</span>{/if}
 </div>
 
 <style>
@@ -134,5 +217,9 @@
     font-size: 11px;
     font-weight: 700;
     letter-spacing: 0.04em;
+    transition: background 0.3s;
+  }
+  .badge.stale {
+    background: rgba(120, 120, 128, 0.85);
   }
 </style>

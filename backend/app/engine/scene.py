@@ -11,6 +11,7 @@ Orca lays out the plates of a project side by side: plate i (0-based) starts at
 x = (i % columns) · 1.2 · bed width, y = −(i // columns) · 1.2 · bed depth, columns = ⌈√number of plates⌉.
 An edited 3MF only has one plate left (the chosen one, now plate 1).
 """
+
 from __future__ import annotations
 
 import base64
@@ -22,7 +23,7 @@ import zlib
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from . import files3d
+from . import adaptive, files3d
 
 MAX_ITEMS = 100
 MAX_SCALE = 50.0
@@ -36,6 +37,7 @@ class EditError(ValueError):
 
 
 # --- Check an edit ----------------------------------------------------------------------------
+
 
 def clean_edit(edit, n_sources: int) -> list[dict] | None:
     """Checks an edit from the web app; None = not edited."""
@@ -139,8 +141,14 @@ def _unpack(v, limit: int) -> bytes:
         return d.decompress(base64.b64decode(v, validate=True), limit + 1)
     except (ValueError, TypeError, zlib.error):
         raise EditError("paint_invalid") from None
+
+
 _PAINT_KEY = re.compile(r"[A-Za-z0-9_./ -]{1,200}\.model#\d{1,9}")
-LEGACY_ATTR = {"color": "slic3rpe:mmu_segmentation", "supports": "slic3rpe:custom_supports", "seam": "slic3rpe:custom_seam"}
+LEGACY_ATTR = {
+    "color": "slic3rpe:mmu_segmentation",
+    "supports": "slic3rpe:custom_supports",
+    "seam": "slic3rpe:custom_seam",
+}
 
 
 def clean_paint(paint) -> dict[str, dict] | None:
@@ -242,7 +250,7 @@ def _paint_object(xml: str, oid: str, n: int, layers: list[tuple[str, bytes, dic
     end = xml.find("</object>", m.end())
     if end < 0:
         raise EditError("paint_mismatch")
-    body = xml[m.end():end]
+    body = xml[m.end() : end]
     if len(_TRI.findall(body)) != n:
         raise EditError("paint_mismatch")
     k = -1
@@ -261,7 +269,7 @@ def _paint_object(xml: str, oid: str, n: int, layers: list[tuple[str, bytes, dic
                 attrs += f' {PAINT_ATTR[layer]}="{_code(trees, k, v)}"'
         return f"<triangle{attrs}{t.group(2)}>"
 
-    return xml[:m.end()] + _TRI.sub(tri, body) + xml[end:]
+    return xml[: m.end()] + _TRI.sub(tri, body) + xml[end:]
 
 
 def paint_project(src: Path, dst: Path, paint: dict) -> None:
@@ -297,6 +305,7 @@ def _fmt(m: list[float]) -> str:
 
 
 # --- 3MF-Projekte ----------------------------------------------------------------------------------
+
 
 def _transform(item: str) -> list[float]:
     t = re.search(r'\btransform="([^"]*)"', item)
@@ -335,11 +344,16 @@ def plate_scene(path: Path, plate: int) -> dict:
             root = ET.fromstring(settings)
             for o in root.findall("object"):
                 obj_names[o.get("id")] = next(
-                    (m.get("value") for m in o.findall("metadata") if m.get("key") == "name"), "")
+                    (m.get("value") for m in o.findall("metadata") if m.get("key") == "name"), ""
+                )
             for p in root.findall("plate"):
-                plates.append([i.find("metadata[@key='object_id']").get("value")
-                               for i in p.findall("model_instance")
-                               if i.find("metadata[@key='object_id']") is not None])
+                plates.append(
+                    [
+                        i.find("metadata[@key='object_id']").get("value")
+                        for i in p.findall("model_instance")
+                        if i.find("metadata[@key='object_id']") is not None
+                    ]
+                )
         except ET.ParseError:
             plates = []
     n = max(len(plates), 1)
@@ -354,10 +368,22 @@ def plate_scene(path: Path, plate: int) -> dict:
         if not on_plate or _attr(it, "printable") == "0":
             continue
         m = _transform(it)
-        out.append({"index": i, "object_id": oid, "name": obj_names.get(oid, ""),
-                    "m": m[:9] + [m[9] - origin[0], m[10] - origin[1], m[11]]})
-    return {"bed": bed, "bed_known": bool(cfg.get("printable_area")), "origin": origin, "plates": n, "items": out,
-            "item_count": len(items)}
+        out.append(
+            {
+                "index": i,
+                "object_id": oid,
+                "name": obj_names.get(oid, ""),
+                "m": m[:9] + [m[9] - origin[0], m[10] - origin[1], m[11]],
+            }
+        )
+    return {
+        "bed": bed,
+        "bed_known": bool(cfg.get("printable_area")),
+        "origin": origin,
+        "plates": n,
+        "items": out,
+        "item_count": len(items),
+    }
 
 
 def project_bed(path: Path) -> list[float] | None:
@@ -412,9 +438,9 @@ def edit_project(src: Path, dst: Path, edit: list[dict]) -> None:
             it = re.sub(r'\bprintable="[^"]*"', 'printable="1"', it)
             seen[e["src"]] = seen.get(e["src"], 0) + 1
             if seen[e["src"]] > 1:  # copy: own UUID
-                it = re.sub(r'(p:UUID=")[^"]*(")', rf'\g<1>{0xC0000000 + k:08x}-c0de-4000-8000-{k:012x}\2', it)
+                it = re.sub(r'(p:UUID=")[^"]*(")', rf"\g<1>{0xC0000000 + k:08x}-c0de-4000-8000-{k:012x}\2", it)
             new.append(it)
-        text = text[:build.start(2)] + "\n  " + "\n  ".join(new) + "\n " + text[build.end(2):]
+        text = text[: build.start(2)] + "\n  " + "\n  ".join(new) + "\n " + text[build.end(2) :]
         with zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as zout:
             for info in zin.infolist():
                 if info.filename == _MODEL:
@@ -426,6 +452,33 @@ def edit_project(src: Path, dst: Path, edit: list[dict]) -> None:
                 zout.writestr(info, data)
 
 
+def scale_project(src: Path, dst: Path, sx: float, sz: float) -> None:
+    """Shrinkage compensation: every build item scaled in world x and y by sx and in z by sz, around its own position
+    in x/y and from the bed up in z (3MF transforms are row vectors: the columns are world x, y, z)."""
+    with zipfile.ZipFile(src) as zin:
+        text = zin.read(_MODEL).decode("utf-8")
+        build = _BUILD.search(text)
+        if not build:
+            raise EditError("edit_invalid")
+
+        def one(m: re.Match) -> str:
+            it = m.group(0)
+            t = _transform(it)
+            for i in (0, 1, 3, 4, 6, 7):
+                t[i] *= sx
+            for i in (2, 5, 8):
+                t[i] *= sz
+            t[11] *= sz
+            it = re.sub(r'\s+transform="[^"]*"', "", it)
+            return re.sub(r"(<item\b)", rf'\1 transform="{_fmt(t)}"', it, count=1)
+
+        items = _ITEM.sub(one, build.group(2))
+        text = text[: build.start(2)] + items + text[build.end(2) :]
+        with zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as zout:
+            for info in zin.infolist():
+                zout.writestr(info, text.encode("utf-8") if info.filename == _MODEL else zin.read(info.filename))
+
+
 def _one_plate(xml: str) -> str:
     """Only one plate without fixed object assignment (then everything is on plate 1), without assembly view."""
     plates = list(re.finditer(r"<plate>.*?</plate>", xml, re.S))
@@ -434,7 +487,7 @@ def _one_plate(xml: str) -> str:
         first = re.sub(r'(key="plater_id" value=")[^"]*"', r'\g<1>1"', first)
         parts, last = [], 0
         for i, p in enumerate(plates):
-            parts.append(xml[last:p.start()])
+            parts.append(xml[last : p.start()])
             if i == 0:
                 parts.append(first)
             last = p.end()
@@ -444,6 +497,7 @@ def _one_plate(xml: str) -> str:
 
 
 # --- STL / OBJ -------------------------------------------------------------------------------------
+
 
 def read_mesh(path: Path) -> tuple[list[tuple[float, float, float]], list[tuple[int, int, int]]]:
     verts, tris, _, _ = read_mesh_raw(path)
@@ -473,7 +527,7 @@ def _read_stl_binary(data: bytes, n: int):
         o = 84 + 50 * i + 12
         t = []
         for k in range(3):
-            key = data[o + 12 * k:o + 12 * k + 12]
+            key = data[o + 12 * k : o + 12 * k + 12]
             v = index.get(key)
             if v is None:
                 v = index[key] = len(keys)
@@ -531,8 +585,15 @@ def _read_obj(path: Path):
     return verts, tris, raw, count
 
 
-def write_mesh_3mf(src: Path, dst: Path, edit: list[dict], name: str = "Modell", paint: dict | None = None,
-                   parts: dict | None = None, extruder: int = 1) -> None:
+def write_mesh_3mf(
+    src: Path,
+    dst: Path,
+    edit: list[dict],
+    name: str = "Modell",
+    paint: dict | None = None,
+    parts: dict | None = None,
+    extruder: int = 1,
+) -> None:
     """STL/OBJ as a 3MF with one object and one build item per copy.
     paint: {layer: bytes per triangle of the file} (clean_paint "mesh"), written as paint_color/paint_supports/paint_seam."""
     verts, tris, raw, count = read_mesh_raw(src)
@@ -558,8 +619,10 @@ def write_mesh_3mf(src: Path, dst: Path, edit: list[dict], name: str = "Modell",
 
     tx = "".join(tri(k, t) for k, t in enumerate(tris))
     safe = re.sub(r'[<>&"]', "", name)[:80] or "Modell"
-    resources = (f'<object id="1" name="{safe}" type="model"><mesh><vertices>{vx}</vertices>'
-                 f'<triangles>{tx}</triangles></mesh></object>')
+    resources = (
+        f'<object id="1" name="{safe}" type="model"><mesh><vertices>{vx}</vertices>'
+        f"<triangles>{tx}</triangles></mesh></object>"
+    )
     spec = (parts or {}).get(0)
     obj_id = 1
     settings_xml = ranges_xml = None
@@ -568,43 +631,53 @@ def write_mesh_3mf(src: Path, dst: Path, edit: list[dict], name: str = "Modell",
         plist = spec["parts"]
         resources += "".join(_mesh_xml(2 + k, pt["tri"]) for k, pt in enumerate(plist))
         obj_id = 2 + len(plist)
-        comps = "".join(f'<component objectid="{1 + k}" transform="1 0 0 0 1 0 0 0 1 0 0 0"/>'
-                        for k in range(len(plist) + 1))
+        comps = "".join(
+            f'<component objectid="{1 + k}" transform="1 0 0 0 1 0 0 0 1 0 0 0"/>' for k in range(len(plist) + 1)
+        )
         resources += f'<object id="{obj_id}" name="{safe}" type="model"><components>{comps}</components></object>'
-        settings_xml = ('<?xml version="1.0" encoding="UTF-8"?>\n<config>\n'
-                        f'  <object id="{obj_id}">\n    <metadata key="name" value="{safe}"/>\n'
-                        f'    <metadata key="extruder" value="{extruder}"/>\n'
-                        + _part_xml(1, "normal_part", safe, {})
-                        + "".join(_part_xml(2 + k, SUBTYPE[pt["kind"]], pt["name"], pt["settings"])
-                                  for k, pt in enumerate(plist))
-                        + '  </object>\n  <plate>\n    <metadata key="plater_id" value="1"/>\n  </plate>\n'
-                        '  <assemble>\n  </assemble>\n</config>\n')
+        settings_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>\n<config>\n'
+            f'  <object id="{obj_id}">\n    <metadata key="name" value="{safe}"/>\n'
+            f'    <metadata key="extruder" value="{extruder}"/>\n'
+            + _part_xml(1, "normal_part", safe, {})
+            + "".join(_part_xml(2 + k, SUBTYPE[pt["kind"]], pt["name"], pt["settings"]) for k, pt in enumerate(plist))
+            + '  </object>\n  <plate>\n    <metadata key="plater_id" value="1"/>\n  </plate>\n'
+            "  <assemble>\n  </assemble>\n</config>\n"
+        )
         if spec["ranges"]:
             ranges_xml = _ranges_xml({1: spec["ranges"]})
     elif extruder != 1:
-        settings_xml = ('<?xml version="1.0" encoding="UTF-8"?>\n<config>\n'
-                        f'  <object id="1">\n    <metadata key="name" value="{safe}"/>\n'
-                        f'    <metadata key="extruder" value="{extruder}"/>\n'
-                        + _part_xml(1, "normal_part", safe, {})
-                        + '  </object>\n  <plate>\n    <metadata key="plater_id" value="1"/>\n  </plate>\n'
-                        '  <assemble>\n  </assemble>\n</config>\n')
+        settings_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>\n<config>\n'
+            f'  <object id="1">\n    <metadata key="name" value="{safe}"/>\n'
+            f'    <metadata key="extruder" value="{extruder}"/>\n'
+            + _part_xml(1, "normal_part", safe, {})
+            + '  </object>\n  <plate>\n    <metadata key="plater_id" value="1"/>\n  </plate>\n'
+            "  <assemble>\n  </assemble>\n</config>\n"
+        )
     items = "".join(f'<item objectid="{obj_id}" transform="{_fmt(e["m"])}"/>' for e in edit)
-    model = ('<?xml version="1.0" encoding="UTF-8"?>\n'
-             '<model unit="millimeter" xml:lang="en-US" '
-             'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">'
-             f'<resources>{resources}</resources><build>{items}</build></model>')
+    model = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<model unit="millimeter" xml:lang="en-US" '
+        'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">'
+        f"<resources>{resources}</resources><build>{items}</build></model>"
+    )
     with zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("[Content_Types].xml",
-                   '<?xml version="1.0" encoding="UTF-8"?>'
-                   '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
-                   '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
-                   '<Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>'
-                   '</Types>')
-        z.writestr("_rels/.rels",
-                   '<?xml version="1.0" encoding="UTF-8"?>'
-                   '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-                   '<Relationship Target="/3D/3dmodel.model" Id="rel0" '
-                   'Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>')
+        z.writestr(
+            "[Content_Types].xml",
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+            '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+            '<Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>'
+            "</Types>",
+        )
+        z.writestr(
+            "_rels/.rels",
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Target="/3D/3dmodel.model" Id="rel0" '
+            'Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>',
+        )
         z.writestr(_MODEL, model)
         if settings_xml:
             z.writestr(files3d.MODEL_CFG, settings_xml)
@@ -613,7 +686,8 @@ def write_mesh_3mf(src: Path, dst: Path, edit: list[dict], name: str = "Modell",
 
 
 # --- Parts (M7): modifiers, negative parts, text, height ranges ----------------------------------
-# Input from the web app: {"<src>": {"parts": [...], "ranges": [...]}} per source (applies to all copies).
+# Input from the web app: {"<src>": {"parts": [...], "ranges": [...], "adaptive": {"quality"}}} per source (applies
+# to all copies); "adaptive" = adaptive layer height, written at slice time (engine/adaptive.py).
 # Part: {"kind": "modifier"|"negative"|"part", "name", "mesh": base64 Float32 (9 numbers per triangle, object coordinates),
 #        "settings": {…}}. Height range: {"min_z", "max_z" (mm above the bottom), "settings": {…}}.
 # Orca takes this from Metadata/model_settings.config (<part subtype=…>) and Metadata/layer_config_ranges.xml
@@ -639,6 +713,7 @@ def _int_in(lo, hi):
         if isinstance(v, bool) or not lo <= n <= hi:
             raise ValueError
         return str(n)
+
     return f
 
 
@@ -648,6 +723,7 @@ def _float_in(lo, hi):
         if not lo <= n <= hi:
             raise ValueError
         return f"{round(n, 3):g}"
+
     return f
 
 
@@ -722,8 +798,11 @@ def clean_parts(raw, n_sources: int) -> dict[int, dict] | None:
             if not all(math.isfinite(v) and abs(v) < 10000 for v in tri):
                 raise EditError("parts_invalid")
             total += len(tri)
-            allowed = PART_SETTINGS if p["kind"] == "modifier" else (
-                {"extruder": PART_SETTINGS["extruder"]} if p["kind"] == "part" else {})
+            allowed = (
+                PART_SETTINGS
+                if p["kind"] == "modifier"
+                else ({"extruder": PART_SETTINGS["extruder"]} if p["kind"] == "part" else {})
+            )
             name = re.sub(r'[<>&"]', "", str(p.get("name") or ""))[:60] or p["kind"]
             cp.append({"kind": p["kind"], "name": name, "tri": tri, "settings": _settings(p.get("settings"), allowed)})
         # Orca (Bambu projects) only assigns the parts correctly in this order: negative, modifier, part.
@@ -742,8 +821,12 @@ def clean_parts(raw, n_sources: int) -> dict[int, dict] | None:
             st = _settings(r.get("settings"), RANGE_SETTINGS)
             if st:
                 cr.append({"min_z": lo, "max_z": hi, "settings": st})
-        if cp or cr:
-            out[src] = {"parts": cp, "ranges": cr}
+        try:
+            ad = adaptive.clean(val.get("adaptive"))  # adaptive layer height (engine/adaptive.py)
+        except (TypeError, ValueError):
+            raise EditError("parts_invalid") from None
+        if cp or cr or ad:
+            out[src] = {"parts": cp, "ranges": cr, "adaptive": ad}
     if total > MAX_PART_FLOATS * 3:
         raise EditError("parts_too_big")
     return out or None
@@ -765,14 +848,18 @@ def _mesh_xml(oid: int, tri, extra: str = "") -> str:
             ids.append(j)
         if len(set(ids)) == 3:
             ts.append(f'<triangle v1="{ids[0]}" v2="{ids[1]}" v3="{ids[2]}"/>')
-    return (f'<object id="{oid}"{extra} type="model"><mesh><vertices>{"".join(vs)}</vertices>'
-            f'<triangles>{"".join(ts)}</triangles></mesh></object>')
+    return (
+        f'<object id="{oid}"{extra} type="model"><mesh><vertices>{"".join(vs)}</vertices>'
+        f"<triangles>{''.join(ts)}</triangles></mesh></object>"
+    )
 
 
 def _part_xml(pid: int, subtype: str, name: str, settings: dict) -> str:
     meta = "".join(f'<metadata key="{k}" value="{v}"/>' for k, v in settings.items())
-    return (f'    <part id="{pid}" subtype="{subtype}">\n      <metadata key="name" value="{name}"/>\n'
-            f'      <metadata key="matrix" value="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1"/>\n      {meta}\n    </part>\n')
+    return (
+        f'    <part id="{pid}" subtype="{subtype}">\n      <metadata key="name" value="{name}"/>\n'
+        f'      <metadata key="matrix" value="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1"/>\n      {meta}\n    </part>\n'
+    )
 
 
 def _ranges_xml(by_index: dict[int, list[dict]]) -> str:
@@ -789,7 +876,6 @@ def _ranges_xml(by_index: dict[int, list[dict]]) -> str:
         out.append(" </object>")
     out.append("</objects>\n")
     return "\n".join(out)
-
 
 
 def parts_extruders(parts: dict | None) -> int:
@@ -847,13 +933,16 @@ def set_object_extruder(src: Path, dst: Path, extruder: int) -> None:
             if 'key="extruder"' in head:
                 head = re.sub(r'(<metadata key="extruder" value=")\d+(")', rf"\g<1>{extruder}\2", head)
             else:
-                head = re.sub(r"(<object id=\"[^\"]*\">)", rf'\1<metadata key="extruder" value="{extruder}"/>', head, count=1)
+                head = re.sub(
+                    r"(<object id=\"[^\"]*\">)", rf'\1<metadata key="extruder" value="{extruder}"/>', head, count=1
+                )
 
             def part(pm: re.Match) -> str:
                 p = pm.group(0)
                 if 'subtype="normal_part"' in p:
                     p = re.sub(r'(<metadata key="extruder" value=")\d+(")', rf"\g<1>{extruder}\2", p)
                 return p
+
             return head + re.sub(r"<part\b.*?</part>", part, rest, flags=re.S)
 
         new_cfg = cfg is None
@@ -867,11 +956,16 @@ def set_object_extruder(src: Path, dst: Path, extruder: int) -> None:
                 if not oid or oid not in objs or any(f'<object id="{oid}">' in b for b in blocks):
                     continue
                 n = max(1, objs[oid].count("<component "))
-                blocks.append(f'  <object id="{oid}">\n    <metadata key="extruder" value="{extruder}"/>\n'
-                              + "".join(_part_xml(k + 1, "normal_part", f"Teil {k + 1}", {}) for k in range(n))
-                              + "  </object>\n")
-            cfg = ('<?xml version="1.0" encoding="UTF-8"?>\n<config>\n' + "".join(blocks)
-                   + '  <plate>\n    <metadata key="plater_id" value="1"/>\n  </plate>\n  <assemble>\n  </assemble>\n</config>\n')
+                blocks.append(
+                    f'  <object id="{oid}">\n    <metadata key="extruder" value="{extruder}"/>\n'
+                    + "".join(_part_xml(k + 1, "normal_part", f"Teil {k + 1}", {}) for k in range(n))
+                    + "  </object>\n"
+                )
+            cfg = (
+                '<?xml version="1.0" encoding="UTF-8"?>\n<config>\n'
+                + "".join(blocks)
+                + '  <plate>\n    <metadata key="plater_id" value="1"/>\n  </plate>\n  <assemble>\n  </assemble>\n</config>\n'
+            )
         else:
             cfg = re.sub(r'<object id="[^"]*">.*?</object>', obj, cfg, flags=re.S)
         with zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as zout:
@@ -906,8 +1000,8 @@ def parts_project(src: Path, dst: Path, parts: dict[int, dict], objects: list[st
         rels = zin.read(rels_name).decode("utf-8") if rels_name in names else None
         objs = {m.group(1): m for m in _OBJ.finditer(text)}
         next_id = max([int(i) for i in objs if i.isdigit()] + [0]) + 1
-        side: list[str] = []      # meshes for the separate file (Bambu projects, components with p:path)
-        inline: list[str] = []    # meshes in the main model (simple 3MF)
+        side: list[str] = []  # meshes for the separate file (Bambu projects, components with p:path)
+        inline: list[str] = []  # meshes in the main model (simple 3MF)
         replace: dict[str, str] = {}
         cfg_objects: dict[str, str] = {}
         for oid, spec in by_obj.items():
@@ -916,6 +1010,8 @@ def parts_project(src: Path, dst: Path, parts: dict[int, dict], objects: list[st
                 continue
             obj = m.group(0)
             plist = spec["parts"]
+            if not plist and not spec["ranges"]:
+                continue  # only adaptive layer height: written later (engine/adaptive.py)
             if "<components>" in obj:
                 uses_path = "p:path=" in obj
                 comps = []
@@ -924,7 +1020,9 @@ def parts_project(src: Path, dst: Path, parts: dict[int, dict], objects: list[st
                     next_id += 1
                     if uses_path:
                         side.append(_mesh_xml(pid, pt["tri"]))
-                        comps.append(f'<component p:path="/{PARTS_FILE}" objectid="{pid}" transform="1 0 0 0 1 0 0 0 1 0 0 0"/>')
+                        comps.append(
+                            f'<component p:path="/{PARTS_FILE}" objectid="{pid}" transform="1 0 0 0 1 0 0 0 1 0 0 0"/>'
+                        )
                     else:
                         inline.append(_mesh_xml(pid, pt["tri"]))
                         comps.append(f'<component objectid="{pid}" transform="1 0 0 0 1 0 0 0 1 0 0 0"/>')
@@ -942,11 +1040,12 @@ def parts_project(src: Path, dst: Path, parts: dict[int, dict], objects: list[st
                     comps.append(f'<component objectid="{next_id}" transform="1 0 0 0 1 0 0 0 1 0 0 0"/>')
                     next_id += 1
                 head = re.match(r"<object\b[^>]*>", obj).group(0)
-                obj = f'{head}<components>{"".join(comps)}</components></object>'
+                obj = f"{head}<components>{''.join(comps)}</components></object>"
                 n_old = 1
             replace[oid] = obj
-            cfg_objects[oid] = "".join(_part_xml(n_old + 1 + k, SUBTYPE[pt["kind"]], pt["name"], pt["settings"])
-                                       for k, pt in enumerate(plist))
+            cfg_objects[oid] = "".join(
+                _part_xml(n_old + 1 + k, SUBTYPE[pt["kind"]], pt["name"], pt["settings"]) for k, pt in enumerate(plist)
+            )
         for oid, obj in replace.items():
             text = text.replace(objs[oid].group(0), obj)
         if inline:
@@ -960,34 +1059,45 @@ def parts_project(src: Path, dst: Path, parts: dict[int, dict], objects: list[st
             for oid, xml in cfg_objects.items():
                 m = re.search(rf'<object id="{re.escape(oid)}">.*?</object>', cfg, re.S)
                 if m:
-                    cfg = cfg[:m.end() - len("</object>")] + xml + "  </object>" + cfg[m.end():]
+                    cfg = cfg[: m.end() - len("</object>")] + xml + "  </object>" + cfg[m.end() :]
                 else:
                     first = "" if "<components>" in objs[oid].group(0) else _part_xml(1, "normal_part", "Modell", {})
                     if "<components>" in objs[oid].group(0):
-                        first = "".join(_part_xml(k + 1, "normal_part", f"Teil {k + 1}", {})
-                                        for k in range(objs[oid].group(0).count("<component ")))
-                    block = (f'  <object id="{oid}">\n    <metadata key="name" value="Modell"/>\n'
-                             f'    <metadata key="extruder" value="1"/>\n{first}{xml}  </object>\n')
+                        first = "".join(
+                            _part_xml(k + 1, "normal_part", f"Teil {k + 1}", {})
+                            for k in range(objs[oid].group(0).count("<component "))
+                        )
+                    block = (
+                        f'  <object id="{oid}">\n    <metadata key="name" value="Modell"/>\n'
+                        f'    <metadata key="extruder" value="1"/>\n{first}{xml}  </object>\n'
+                    )
                     cfg = cfg.replace("</config>", block + "</config>", 1)
         # height ranges: object number = order of the first build item per object
         order: list[str] = []
         build = _BUILD.search(text)
-        for it in (_ITEM.findall(build.group(2)) if build else []):
+        for it in _ITEM.findall(build.group(2)) if build else []:
             o = _attr(it, "objectid")
             if o not in order:
                 order.append(o)
-        ranges = {order.index(oid) + 1: spec["ranges"] for oid, spec in by_obj.items()
-                  if spec["ranges"] and oid in order}
+        ranges = {
+            order.index(oid) + 1: spec["ranges"] for oid, spec in by_obj.items() if spec["ranges"] and oid in order
+        }
         side_model = None
         if side:
-            side_model = ('<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" '
-                          'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">'
-                          f'<resources>{"".join(side)}</resources><build/></model>')
-            rel = (f'<Relationship Target="/{PARTS_FILE}" Id="rel_plateful_parts" '
-                   'Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>')
+            side_model = (
+                '<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" '
+                'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">'
+                f"<resources>{''.join(side)}</resources><build/></model>"
+            )
+            rel = (
+                f'<Relationship Target="/{PARTS_FILE}" Id="rel_plateful_parts" '
+                'Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>'
+            )
             if rels is None:
-                rels = ('<?xml version="1.0" encoding="UTF-8"?>\n<Relationships '
-                        'xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + rel + "</Relationships>")
+                rels = (
+                    '<?xml version="1.0" encoding="UTF-8"?>\n<Relationships '
+                    'xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + rel + "</Relationships>"
+                )
             elif PARTS_FILE not in rels:
                 rels = rels.replace("</Relationships>", rel + "</Relationships>")
         with zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as zout:

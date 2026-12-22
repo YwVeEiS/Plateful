@@ -1,6 +1,7 @@
 """Admin: invitations, users and settings of the installation."""
-import secrets
+
 import re
+import secrets
 import sqlite3
 from datetime import timedelta
 from typing import Literal
@@ -8,8 +9,10 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from .auth import ACCENTS, admin_user, hash_token, iso, now_utc
+from .auth import admin_user, hash_token, iso, now_utc
 from .db import get_app_settings, get_db, row, rows, set_app_settings, shown_app_settings, transaction
+from .live import hub
+from .settings_schema import ACCENTS
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -31,11 +34,13 @@ class InviteIn(BaseModel):
 
 @router.get("/invites")
 def list_invites(user: dict = Depends(admin_user), conn: sqlite3.Connection = Depends(get_db)):
-    items = rows(conn.execute(
-        """SELECT i.code, i.note, i.role, i.max_uses, i.used_count, i.expires_at, i.created_at,
+    items = rows(
+        conn.execute(
+            """SELECT i.code, i.note, i.role, i.max_uses, i.used_count, i.expires_at, i.created_at,
                   u.username AS created_by
            FROM invites i LEFT JOIN users u ON u.id = i.created_by ORDER BY i.created_at DESC"""
-    ))
+        )
+    )
     now = iso(now_utc())
     for i in items:
         i["valid"] = i["expires_at"] > now and i["used_count"] < i["max_uses"]
@@ -47,8 +52,7 @@ def create_invite(body: InviteIn, user: dict = Depends(admin_user), conn: sqlite
     code = _new_code()
     conn.execute(
         "INSERT INTO invites(code, created_by, note, role, max_uses, expires_at) VALUES (?,?,?,?,?,?)",
-        (code, user["id"], body.note.strip(), body.role, body.max_uses,
-         iso(now_utc() + timedelta(days=body.days))),
+        (code, user["id"], body.note.strip(), body.role, body.max_uses, iso(now_utc() + timedelta(days=body.days))),
     )
     return {"code": code}
 
@@ -61,11 +65,13 @@ def delete_invite(code: str, user: dict = Depends(admin_user), conn: sqlite3.Con
 
 @router.get("/users")
 def list_users(user: dict = Depends(admin_user), conn: sqlite3.Connection = Depends(get_db)):
-    items = rows(conn.execute(
-        """SELECT u.id, u.username, u.display_name, u.role, u.disabled, u.created_at,
+    items = rows(
+        conn.execute(
+            """SELECT u.id, u.username, u.display_name, u.role, u.disabled, u.created_at,
                   (SELECT MAX(created_at) FROM sessions WHERE user_id = u.id) AS last_login
            FROM users u ORDER BY u.username COLLATE NOCASE"""
-    ))
+        )
+    )
     for u in items:
         u["disabled"] = bool(u["disabled"])
     return items
@@ -86,13 +92,14 @@ def _other_user(conn: sqlite3.Connection, uid: int, me: dict) -> dict:
 
 
 @router.put("/users/{uid}")
-def update_user(uid: int, body: UserPatch, user: dict = Depends(admin_user), conn: sqlite3.Connection = Depends(get_db)):
+def update_user(
+    uid: int, body: UserPatch, user: dict = Depends(admin_user), conn: sqlite3.Connection = Depends(get_db)
+):
     with transaction(conn):
         _other_user(conn, uid, user)
         if body.role is not None:
             conn.execute("UPDATE users SET role = ? WHERE id = ?", (body.role, uid))
             # open live connections filter by role (live.visible): use the new one right away
-            from .live import hub
             for c in hub.clients.values():
                 if c["id"] == uid:
                     c["role"] = body.role
@@ -118,8 +125,10 @@ def reset_link(uid: int, user: dict = Depends(admin_user), conn: sqlite3.Connect
         raise HTTPException(404, {"code": "user_not_found"})
     token = secrets.token_urlsafe(24)
     conn.execute("DELETE FROM password_resets WHERE user_id = ?", (uid,))
-    conn.execute("INSERT INTO password_resets(token_hash, user_id, expires_at) VALUES (?,?,?)",
-                 (hash_token(token), uid, iso(now_utc() + timedelta(hours=24))))
+    conn.execute(
+        "INSERT INTO password_resets(token_hash, user_id, expires_at) VALUES (?,?,?)",
+        (hash_token(token), uid, iso(now_utc() + timedelta(hours=24))),
+    )
     return {"token": token}
 
 

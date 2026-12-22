@@ -8,7 +8,17 @@
   import { back } from '../lib/router.svelte.js';
   import { t } from '../lib/i18n.svelte.js';
 
-  let { title = '', backTo = '', backLabel = '', subtitle = '', narrow = false, wide = false, fit = false, actions, children } = $props();
+  let {
+    title = '',
+    backTo = '',
+    backLabel = '',
+    subtitle = '',
+    narrow = false,
+    wide = false,
+    fit = false,
+    actions,
+    children,
+  } = $props();
 
   let scrolled = $state(false);
   function onScroll() {
@@ -30,7 +40,9 @@
         {/if}
       </span>
       <span class="bar-title" class:visible={scrolled}><Name name={title} lines={1} expand={false} /></span>
-      <span class="bar-actions">{#if actions}{@render actions()}{/if}</span>
+      <span class="bar-actions">
+        {#if actions}{@render actions()}{/if}
+      </span>
     </div>
   </div>
 

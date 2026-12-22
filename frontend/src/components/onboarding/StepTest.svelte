@@ -100,10 +100,14 @@
       <p class="name">{sampleTitle || sample}</p>
       <p class="sub">
         <span class="dot" style:background={tool?.color || 'var(--fill)'}></span>
-        {t('onboarding.test_filament', { slot: [tool?.label === 'ext' ? t('printers.external') : tool?.label, tool?.type].filter(Boolean).join(' · ') })}
+        {t('onboarding.test_filament', {
+          slot: [tool?.label === 'ext' ? t('printers.external') : tool?.label, tool?.type].filter(Boolean).join(' · '),
+        })}
       </p>
       {#if result}
-        <p class="sub">{t('onboarding.test_summary', { time: duration(result.seconds), grams: grams(result.grams_total) })}</p>
+        <p class="sub">
+          {t('onboarding.test_summary', { time: duration(result.seconds), grams: grams(result.grams_total) })}
+        </p>
       {:else if !error}
         <p class="sub"><span class="spin"></span>{t('onboarding.preparing')}</p>
       {/if}
@@ -116,7 +120,9 @@
 {:else if phase === 'printing'}
   <div class="bar"><span style:width={`${progress}%`}></span></div>
   <p class="state">
-    {t('onboarding.printing', { p: progress })}{printer.state?.remaining ? ` · ${t('onboarding.printing_left', { time: duration(printer.state.remaining) })}` : ''}
+    {t('onboarding.printing', { p: progress })}{printer.state?.remaining
+      ? ` · ${t('onboarding.printing_left', { time: duration(printer.state.remaining) })}`
+      : ''}
   </p>
 {:else if phase === 'finished'}
   <p class="state ok">{t('onboarding.finished')}</p>
@@ -132,7 +138,9 @@
     <Button kind="plain" full onclick={onnext}>{t('onboarding.test_later')}</Button>
     <Button kind="plain" full onclick={onback}>{t('common.back')}</Button>
   {:else}
-    <Button size="lg" full kind={phase === 'finished' ? 'primary' : 'secondary'} onclick={onnext}>{t('common.next')}</Button>
+    <Button size="lg" full kind={phase === 'finished' ? 'primary' : 'secondary'} onclick={onnext}>
+      {t('common.next')}
+    </Button>
   {/if}
 </div>
 

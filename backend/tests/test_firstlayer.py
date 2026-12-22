@@ -1,4 +1,5 @@
 """Look at the first layer (B7): off by default, account setting and per print, once per print after layer 1."""
+
 import asyncio
 import json
 import time
@@ -18,12 +19,17 @@ class FakeAdapter:
 def printer(client, admin, monkeypatch):
     conn = db.connect()
     try:
-        pid = conn.execute("INSERT INTO printers(name, model, protocol, host) VALUES ('U1', 'm', 'moonraker', 'x')"
-                           ).lastrowid
-        fid = conn.execute("INSERT INTO files(user_id, name, ext, size, sha256) VALUES (1, 'a.stl', '.stl', 1, 'x')"
-                           ).lastrowid
-        sid = conn.execute("INSERT INTO slices(file_id, user_id, printer_id, model, status, result, params) "
-                           "VALUES (?, 1, ?, 'm', 'done', '{}', '{}')", (fid, pid)).lastrowid
+        pid = conn.execute(
+            "INSERT INTO printers(name, model, protocol, host) VALUES ('U1', 'm', 'moonraker', 'x')"
+        ).lastrowid
+        fid = conn.execute(
+            "INSERT INTO files(user_id, name, ext, size, sha256) VALUES (1, 'a.stl', '.stl', 1, 'x')"
+        ).lastrowid
+        sid = conn.execute(
+            "INSERT INTO slices(file_id, user_id, printer_id, model, status, result, params) "
+            "VALUES (?, 1, ?, 'm', 'done', '{}', '{}')",
+            (fid, pid),
+        ).lastrowid
         conn.commit()
     finally:
         conn.close()
@@ -52,9 +58,11 @@ def printer(client, admin, monkeypatch):
 def _job(pid, sid, options=None, remote="plate_7.gcode"):
     conn = db.connect()
     try:
-        jid = conn.execute("INSERT INTO jobs(slice_id, printer_id, user_id, name, status, options, remote_file) "
-                           "VALUES (?, ?, 1, 'x', 'printing', ?, ?)",
-                           (sid, pid, json.dumps(options or {}), remote)).lastrowid
+        jid = conn.execute(
+            "INSERT INTO jobs(slice_id, printer_id, user_id, name, status, options, remote_file) "
+            "VALUES (?, ?, 1, 'x', 'printing', ?, ?)",
+            (sid, pid, json.dumps(options or {}), remote),
+        ).lastrowid
         conn.commit()
     finally:
         conn.close()
@@ -82,7 +90,7 @@ def test_per_print_option_once(client, printer):
     assert client.put(f"/api/jobs/{jid}/firstlayer", json={"on": True}).json() == {"job_id": jid, "on": True}
     assert client.get(f"/api/printers/{pid}/firstlayer").json()["on"] is True
 
-    _layer(pid, a, 0, 1)            # still layer 1
+    _layer(pid, a, 0, 1)  # still layer 1
     assert sent == []
     _layer(pid, a, 1, 2)
     assert len(sent) == 1
@@ -91,8 +99,8 @@ def test_per_print_option_once(client, printer):
     assert n["url"] == f"#/printer/{pid}?firstlayer={jid}" and n["user_id"] == 1
     assert n["image"].startswith(f"/api/firstlayer/{jid}.jpg?exp=")
 
-    _layer(pid, a, 2, 3)            # later layers: nothing more
-    firstlayer._taken.clear()       # also not after a restart (note on disk)
+    _layer(pid, a, 2, 3)  # later layers: nothing more
+    firstlayer._taken.clear()  # also not after a restart (note on disk)
     _layer(pid, a, 1, 2)
     assert len(sent) == 1
 
@@ -107,7 +115,7 @@ def test_per_print_option_once(client, printer):
 def test_account_setting_and_option_wins(client, printer):
     pid, sid, a, sent, _ = printer
     assert client.put("/api/me/settings", json={"settings": {"first_layer": True}}).json()["settings"]["first_layer"]
-    jid = _job(pid, sid, {"first_layer": False})   # switched off for this one print
+    jid = _job(pid, sid, {"first_layer": False})  # switched off for this one print
     _layer(pid, a, 1, 2)
     assert sent == []
     conn = db.connect()
@@ -115,7 +123,7 @@ def test_account_setting_and_option_wins(client, printer):
     conn.commit()
     conn.close()
     a.state["job_file"] = "plate_8.gcode"
-    _job(pid, sid, remote="plate_8.gcode")         # no option: the account setting counts
+    _job(pid, sid, remote="plate_8.gcode")  # no option: the account setting counts
     _layer(pid, a, 1, 2)
     assert len(sent) == 1
 
@@ -124,9 +132,9 @@ def test_without_camera_and_late_layers(printer):
     pid, sid, a, sent, snaps = printer
     snaps["jpg"] = None
     _job(pid, sid, {"first_layer": True})
-    _layer(pid, a, 0, 7)            # missed the change by far: too late to be useful
+    _layer(pid, a, 0, 7)  # missed the change by far: too late to be useful
     assert sent == []
-    _layer(pid, a, 0, 3)            # a little late (restart): still reported
+    _layer(pid, a, 0, 3)  # a little late (restart): still reported
     assert len(sent) == 1 and sent[0]["image"] is None
 
 
@@ -135,13 +143,14 @@ def test_not_while_paused_or_foreign_file(printer):
     _job(pid, sid, {"first_layer": True})
     _layer(pid, a, 1, 2, status="paused")
     assert sent == []
-    a.state["job_file"] = "other.gcode"   # printed from the printer's screen
+    a.state["job_file"] = "other.gcode"  # printed from the printer's screen
     _layer(pid, a, 1, 2)
     assert sent == []
 
 
 def test_option_kept_by_job_creation():
     from app.printing import _clean_options
+
     assert _clean_options({"first_layer": 1, "x": True}) == {"first_layer": True}
 
 
@@ -149,6 +158,7 @@ def test_cleanup(client, tmp_path):
     firstlayer.keep(5, 1, b"jpg", now=1000)
     old = time.time() - (firstlayer.FRAME_DAYS + 1) * 86400
     import os
+
     for f in firstlayer.frames_dir().iterdir():
         os.utime(f, (old, old))
     firstlayer.keep(6, 1, None)

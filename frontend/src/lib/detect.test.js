@@ -4,8 +4,30 @@ import { analyze, markTriangles, smartLimits, ANGLE, BRIDGE, MAX_ANGLE } from '.
 
 // closed box, faces pointing outwards
 function box(x0, y0, z0, x1, y1, z1) {
-  const v = [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]];
-  const f = [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]];
+  const v = [
+    [x0, y0, z0],
+    [x1, y0, z0],
+    [x1, y1, z0],
+    [x0, y1, z0],
+    [x0, y0, z1],
+    [x1, y0, z1],
+    [x1, y1, z1],
+    [x0, y1, z1],
+  ];
+  const f = [
+    [0, 2, 1],
+    [0, 3, 2],
+    [4, 5, 6],
+    [4, 6, 7],
+    [0, 1, 5],
+    [0, 5, 4],
+    [1, 2, 6],
+    [1, 6, 5],
+    [2, 3, 7],
+    [2, 7, 6],
+    [3, 0, 4],
+    [3, 4, 7],
+  ];
   return f.flatMap((t) => t.flatMap((i) => v[i]));
 }
 
@@ -19,7 +41,8 @@ function prism(poly, y0, y1) {
     out.push(a[0], y1, a[1], c[0], y1, c[1], b[0], y1, b[1]);
   }
   for (let i = 0; i < n; i++) {
-    const a = poly[i], b = poly[(i + 1) % n];
+    const a = poly[i],
+      b = poly[(i + 1) % n];
     out.push(a[0], y0, a[1], a[0], y1, a[1], b[0], y1, b[1]);
     out.push(a[0], y0, a[1], b[0], y1, b[1], b[0], y0, b[1]);
   }
@@ -44,9 +67,27 @@ test('T shape: the arms need support from the bed', () => {
 
 test('45° ramp prints without support, 70° does not', () => {
   // seen from -y: counter-clockwise (x, z)
-  const ramp45 = prism([[0, 0], [10, 0], [30, 20], [20, 20]], 0, 20);
+  const ramp45 = prism(
+    [
+      [0, 0],
+      [10, 0],
+      [30, 20],
+      [20, 20],
+    ],
+    0,
+    20,
+  );
   assert.equal(analyze(mesh(ramp45)).supports, 'off');
-  const ramp70 = prism([[0, 0], [10, 0], [37.5, 10], [27.5, 10]], 0, 20);
+  const ramp70 = prism(
+    [
+      [0, 0],
+      [10, 0],
+      [37.5, 10],
+      [27.5, 10],
+    ],
+    0,
+    20,
+  );
   assert.equal(analyze(mesh(ramp70)).supports, 'auto');
 });
 
@@ -57,16 +98,38 @@ test('short bridge is fine, long one is not', () => {
   assert.equal(long.supports, 'auto');
 });
 
-test('measured limits (K3): 60° ramp and 30 mm bridge need nothing with the printer\'s limits', () => {
+test("measured limits (K3): 60° ramp and 30 mm bridge need nothing with the printer's limits", () => {
   // 60° from vertical over 10 mm height: past the fixed 55°, within a measured 65°
-  const ramp60 = mesh(prism([[0, 0], [10, 0], [10 + 10 * Math.tan(Math.PI / 3), 10], [10 * Math.tan(Math.PI / 3), 10]], 0, 20));
+  const ramp60 = mesh(
+    prism(
+      [
+        [0, 0],
+        [10, 0],
+        [10 + 10 * Math.tan(Math.PI / 3), 10],
+        [10 * Math.tan(Math.PI / 3), 10],
+      ],
+      0,
+      20,
+    ),
+  );
   assert.equal(analyze(ramp60).supports, 'auto');
   assert.equal(analyze(ramp60, smartLimits({ overhang_angle: 65, bridge_length: 20 })).supports, 'off');
   const bridge30 = mesh(box(0, 0, 0, 5, 10, 10), box(35, 0, 0, 40, 10, 10), box(0, 0, 10, 40, 10, 13));
   assert.equal(analyze(bridge30).supports, 'auto');
   assert.equal(analyze(bridge30, smartLimits({ overhang_angle: 55, bridge_length: 40 })).supports, 'off');
   // a cautious printer: a 45° ramp needs support with 40°
-  const ramp45 = mesh(prism([[0, 0], [10, 0], [30, 20], [20, 20]], 0, 20));
+  const ramp45 = mesh(
+    prism(
+      [
+        [0, 0],
+        [10, 0],
+        [30, 20],
+        [20, 20],
+      ],
+      0,
+      20,
+    ),
+  );
   assert.equal(analyze(ramp45, smartLimits({ overhang_angle: 40, bridge_length: 10 })).supports, 'auto');
 });
 
@@ -75,7 +138,11 @@ test('smartLimits: fixed without a measurement, the angle at most 65°', () => {
   assert.deepEqual(smartLimits({ overhang_angle: 50, bridge_length: 30 }), { angle: 50, bridge: 30, measured: true });
   assert.equal(smartLimits({ overhang_angle: 70, bridge_length: 30 }).angle, MAX_ANGLE);
   assert.equal(MAX_ANGLE, 65);
-  assert.deepEqual(smartLimits({ overhang_angle: 'x', bridge_length: -1 }), { angle: ANGLE, bridge: BRIDGE, measured: false });
+  assert.deepEqual(smartLimits({ overhang_angle: 'x', bridge_length: -1 }), {
+    angle: ANGLE,
+    bridge: BRIDGE,
+    measured: false,
+  });
   assert.equal(smartLimits({ overhang_angle: 10, bridge_length: 500 }).angle, 30);
   assert.equal(smartLimits({ overhang_angle: 10, bridge_length: 500 }).bridge, 50);
 });
@@ -165,14 +232,18 @@ test('orientation: several objects, each on its own', async () => {
 // UV sphere with a flat cut at the bottom, about n × n × 2 triangles
 function sphere(n, r = 30) {
   const v = (i, j) => {
-    const th = (Math.PI * i) / n, ph = (2 * Math.PI * j) / n;
+    const th = (Math.PI * i) / n,
+      ph = (2 * Math.PI * j) / n;
     return [r * Math.sin(th) * Math.cos(ph), r * Math.sin(th) * Math.sin(ph), r * Math.cos(th)];
   };
   const out = new Float32Array(n * n * 18);
   let o = 0;
   for (let i = 0; i < n; i++) {
     for (let j = 0; j < n; j++) {
-      const a = v(i, j), b = v(i + 1, j), c = v(i + 1, j + 1), d = v(i, j + 1);
+      const a = v(i, j),
+        b = v(i + 1, j),
+        c = v(i + 1, j + 1),
+        d = v(i, j + 1);
       for (const p of [a, b, c, a, c, d]) {
         out.set(p, o);
         o += 3;

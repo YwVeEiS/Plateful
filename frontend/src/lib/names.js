@@ -3,7 +3,9 @@
 /** Pieces of a name, each ending after a separator (_ - . / space): the browser may break a line
  *  between them, so a long name without spaces wraps at its parts instead of in the middle of a word. */
 export function nameParts(name) {
-  return String(name ?? '').match(/[^_\-./\s]*(?:[_\-./\s]+|$)/g).filter(Boolean);
+  return String(name ?? '')
+    .match(/[^_\-./\s]*(?:[_\-./\s]+|$)/g)
+    .filter(Boolean);
 }
 
 // file endings worth keeping visible (also double ones like .gcode.3mf)
@@ -19,7 +21,10 @@ export function splitTail(name, keep = 8) {
   // start the tail at a part of the name ("…_Dateiname", not "…ateiname") if one begins a little earlier
   let at = s.length - n;
   for (let i = at; i > Math.max(6, at - 4); i--) {
-    if (/[_\-.\s]/.test(s[i - 1])) { at = i; break; }
+    if (/[_\-.\s]/.test(s[i - 1])) {
+      at = i;
+      break;
+    }
   }
   return [s.slice(0, at), s.slice(at)];
 }

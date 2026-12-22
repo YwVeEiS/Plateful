@@ -1,4 +1,5 @@
 """Notices for apps without Web Push (push.py, GET /api/push/notices)."""
+
 import asyncio
 
 from app import push
@@ -21,8 +22,11 @@ def test_printer_reports_are_readable(client, admin, monkeypatch):
     monkeypatch.setattr(push, "public_key", lambda: None)
     manager.rows[5] = {"name": "Bela"}
     try:
-        asyncio.run(push.on_printer_change(5, {"status": "printing"},
-                                           {"status": "paused", "error": "bambu_03008009", "job_name": "Box_3"}))
+        asyncio.run(
+            push.on_printer_change(
+                5, {"status": "printing"}, {"status": "paused", "error": "bambu_03008009", "job_name": "Box_3"}
+            )
+        )
         asyncio.run(push.on_printer_change(5, {"status": "printing"}, {"status": "error", "error": "bambu_07FF8011"}))
     finally:
         manager.rows.pop(5)

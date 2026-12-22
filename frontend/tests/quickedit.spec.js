@@ -20,8 +20,30 @@ function cube(f = 1) {
 
 // closed box as triangles (outward faces)
 function box(x0, y0, z0, x1, y1, z1) {
-  const v = [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]];
-  const f = [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]];
+  const v = [
+    [x0, y0, z0],
+    [x1, y0, z0],
+    [x1, y1, z0],
+    [x0, y1, z0],
+    [x0, y0, z1],
+    [x1, y0, z1],
+    [x1, y1, z1],
+    [x0, y1, z1],
+  ];
+  const f = [
+    [0, 2, 1],
+    [0, 3, 2],
+    [4, 5, 6],
+    [4, 6, 7],
+    [0, 1, 5],
+    [0, 5, 4],
+    [1, 2, 6],
+    [1, 6, 5],
+    [2, 3, 7],
+    [2, 7, 6],
+    [3, 0, 4],
+    [3, 4, 7],
+  ];
   return f.map((t) => t.map((i) => v[i]));
 }
 
@@ -36,17 +58,47 @@ function tee() {
 
 /** 3MF (file 2) with 20 mm cubes as build items at the given spots: [x, y] each. → {model, scene} */
 function project(spots) {
-  const v = [[0, 0, 0], [20, 0, 0], [20, 20, 0], [0, 20, 0], [0, 0, 20], [20, 0, 20], [20, 20, 20], [0, 20, 20]];
-  const f = [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]];
-  const mesh = `<mesh><vertices>${v.map(([x, y, z]) => `<vertex x="${x}" y="${y}" z="${z}"/>`).join('')}</vertices>`
-    + `<triangles>${f.map(([a, b, c]) => `<triangle v1="${a}" v2="${b}" v3="${c}"/>`).join('')}</triangles></mesh>`;
+  const v = [
+    [0, 0, 0],
+    [20, 0, 0],
+    [20, 20, 0],
+    [0, 20, 0],
+    [0, 0, 20],
+    [20, 0, 20],
+    [20, 20, 20],
+    [0, 20, 20],
+  ];
+  const f = [
+    [0, 2, 1],
+    [0, 3, 2],
+    [4, 5, 6],
+    [4, 6, 7],
+    [0, 1, 5],
+    [0, 5, 4],
+    [1, 2, 6],
+    [1, 6, 5],
+    [2, 3, 7],
+    [2, 7, 6],
+    [3, 0, 4],
+    [3, 4, 7],
+  ];
+  const mesh =
+    `<mesh><vertices>${v.map(([x, y, z]) => `<vertex x="${x}" y="${y}" z="${z}"/>`).join('')}</vertices>` +
+    `<triangles>${f.map(([a, b, c]) => `<triangle v1="${a}" v2="${b}" v3="${c}"/>`).join('')}</triangles></mesh>`;
   const NS = 'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"';
   const objs = spots.map((_, i) => `<object id="${i + 1}" type="model">${mesh}</object>`).join('');
-  const items = spots.map(([x, y], i) => `<item objectid="${i + 1}" transform="1 0 0 0 1 0 0 0 1 ${x} ${y} 0"/>`).join('');
+  const items = spots
+    .map(([x, y], i) => `<item objectid="${i + 1}" transform="1 0 0 0 1 0 0 0 1 ${x} ${y} 0"/>`)
+    .join('');
   const main = `<?xml version="1.0"?><model unit="millimeter" ${NS}><resources>${objs}</resources><build>${items}</build></model>`;
   const model = Buffer.from(zipSync({ '3D/3dmodel.model': strToU8(main) }));
-  const scene = { bed: null, origin: [0, 0], plates: 1, item_count: spots.length,
-    items: spots.map(([x, y], i) => ({ index: i, m: [1, 0, 0, 0, 1, 0, 0, 0, 1, x, y, 0], name: `Würfel ${i + 1}` })) };
+  const scene = {
+    bed: null,
+    origin: [0, 0],
+    plates: 1,
+    item_count: spots.length,
+    items: spots.map(([x, y], i) => ({ index: i, m: [1, 0, 0, 0, 1, 0, 0, 0, 1, x, y, 0], name: `Würfel ${i + 1}` })),
+  };
   return { model, scene };
 }
 
@@ -58,9 +110,18 @@ async function mockApi(page, factor = 1, model = null, scene = null) {
     if (scene && path === '/files/2/scene') return route.fulfill({ json: scene });
     if (scene && path === '/files/2') {
       const f = answer('/files/1', new Set());
-      return route.fulfill({ json: { ...f, id: 2, name: 'Würfel.3mf', ext: '.3mf', analysis: { ...f.analysis, plates: f.analysis.plates.slice(0, 1) } } });
+      return route.fulfill({
+        json: {
+          ...f,
+          id: 2,
+          name: 'Würfel.3mf',
+          ext: '.3mf',
+          analysis: { ...f.analysis, plates: f.analysis.plates.slice(0, 1) },
+        },
+      });
     }
-    if (/^\/files\/\d+\/model$/.test(path)) return route.fulfill({ body: model ?? cube(factor), contentType: 'application/octet-stream' });
+    if (/^\/files\/\d+\/model$/.test(path))
+      return route.fulfill({ body: model ?? cube(factor), contentType: 'application/octet-stream' });
     if (route.request().method() !== 'GET') return route.fulfill({ json: {} });
     return route.fulfill({ json: answer(path, new Set()) });
   });
@@ -76,21 +137,34 @@ async function openPrint(page, factor = 1, model = null, { id = 1, scene = null 
 }
 
 async function fits(page) {
-  const o = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
+  const o = await page.evaluate(() => ({
+    sw: document.documentElement.scrollWidth,
+    cw: document.documentElement.clientWidth,
+  }));
   expect(o.sw).toBeLessThanOrEqual(o.cw);
 }
 
-for (const viewport of [{ width: 320, height: 640 }, { width: 412, height: 915 }]) {
+for (const viewport of [
+  { width: 320, height: 640 },
+  { width: 412, height: 915 },
+]) {
   test(`quick bar panels ${viewport.width} px`, async ({ page }) => {
     await page.setViewportSize(viewport);
     const errors = await openPrint(page);
     const bar = page.locator('.quick .bar button');
     await expect(bar).toHaveCount(6);
     // narrow: two rows of three, nothing cut off or wider than the page
-    const rows = await bar.evaluateAll((els) => new Set(els.map((e) => Math.round(e.getBoundingClientRect().top))).size);
+    const rows = await bar.evaluateAll(
+      (els) => new Set(els.map((e) => Math.round(e.getBoundingClientRect().top))).size,
+    );
     expect(rows).toBe(2);
     await fits(page);
-    for (const [i, check] of [[0, '.presets'], [1, '.rot'], [2, '.tap'], [3, '.copies']]) {
+    for (const [i, check] of [
+      [0, '.presets'],
+      [1, '.rot'],
+      [2, '.tap'],
+      [3, '.copies'],
+    ]) {
       await bar.nth(i).click();
       await expect(page.locator(`.quick .panel ${check}`)).toBeVisible();
       await fits(page);
@@ -184,7 +258,9 @@ test.describe('desktop', () => {
     const errors = await openPrint(page);
     const bar = page.locator('.quick .bar button');
     await expect(bar).toHaveCount(6);
-    const rows = await bar.evaluateAll((els) => new Set(els.map((e) => Math.round(e.getBoundingClientRect().top))).size);
+    const rows = await bar.evaluateAll(
+      (els) => new Set(els.map((e) => Math.round(e.getBoundingClientRect().top))).size,
+    );
     expect(rows).toBe(1);
     await fits(page);
     expect(errors).toEqual([]);
@@ -211,7 +287,10 @@ test.describe('desktop', () => {
   });
 
   test('3MF with several objects: the arrangement stays', async ({ page }) => {
-    const { model, scene } = project([[30, 40], [80, 40]]);
+    const { model, scene } = project([
+      [30, 40],
+      [80, 40],
+    ]);
     const errors = await openPrint(page, 1, model, { id: 2, scene });
     await page.waitForTimeout(500);
     await expect(page.locator('button.editbtn.mod')).toHaveCount(0);

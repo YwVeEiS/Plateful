@@ -8,6 +8,7 @@ not rated "went wrong" (troubleshoot.py) / finished and failed prints.
 Electricity is estimated for display and not stored: kWh = power of the printer (`settings.power_w`, otherwise
 the default of its model, see catalog.POWER_W) × print time. Changing price or watts changes old values too.
 """
+
 from __future__ import annotations
 
 import json
@@ -17,9 +18,12 @@ import sqlite3
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
 
-from . import config
+from . import config, hooks, spools, store
 from .auth import current_user
 from .db import get_app_settings, get_db, row, rows
+from .engine import catalog
+from .printers.manager import manager
+from .troubleshoot import ratings
 
 router = APIRouter(prefix="/api", tags=["stats"])
 
@@ -28,6 +32,10 @@ ENDED = ("done", "failed", "cancelled")
 
 def thumbs_dir():
     return config.DATA_DIR / "history"
+
+
+async def _on_job_ended(job_id: int, slice_id: int, share: float) -> None:
+    keep_thumb(job_id, slice_id)
 
 
 def keep_thumb(job_id: int, slice_id: int) -> None:
@@ -46,14 +54,15 @@ def _period(days: int) -> tuple[str, list]:
 
 
 def _job_rows(conn: sqlite3.Connection, where: str, args: list, limit: int | None = None) -> list[dict]:
-    q = ("SELECT j.id, j.name, j.status, j.printer_id, j.user_id, j.started_at, j.finished_at, j.slice_id, j.error, "
-         "s.file_id, s.result, p.name AS printer, p.model AS printer_model, p.settings AS printer_settings, COALESCE(NULLIF(u.display_name, ''), u.username) AS user, f.deleted_at AS file_deleted, "
-         "(julianday(j.finished_at) - julianday(j.started_at)) * 86400 AS seconds "
-         "FROM jobs j JOIN slices s ON s.id = j.slice_id "
-         "LEFT JOIN printers p ON p.id = j.printer_id LEFT JOIN users u ON u.id = j.user_id "
-         "LEFT JOIN files f ON f.id = s.file_id "
-         f"WHERE j.status IN {ENDED} AND j.started_at IS NOT NULL" + where +
-         " ORDER BY j.finished_at DESC, j.id DESC")
+    q = (
+        "SELECT j.id, j.name, j.status, j.printer_id, j.user_id, j.started_at, j.finished_at, j.slice_id, j.error, "
+        "s.file_id, s.result, p.name AS printer, p.model AS printer_model, p.settings AS printer_settings, COALESCE(NULLIF(u.display_name, ''), u.username) AS user, f.deleted_at AS file_deleted, "
+        "(julianday(j.finished_at) - julianday(j.started_at)) * 86400 AS seconds "
+        "FROM jobs j JOIN slices s ON s.id = j.slice_id "
+        "LEFT JOIN printers p ON p.id = j.printer_id LEFT JOIN users u ON u.id = j.user_id "
+        "LEFT JOIN files f ON f.id = s.file_id "
+        f"WHERE j.status IN {ENDED} AND j.started_at IS NOT NULL" + where + " ORDER BY j.finished_at DESC, j.id DESC"
+    )
     if limit:
         q += f" LIMIT {int(limit)}"
     return rows(conn.execute(q, args))
@@ -62,7 +71,7 @@ def _job_rows(conn: sqlite3.Connection, where: str, args: list, limit: int | Non
 def _usage(conn: sqlite3.Connection, job_ids: list[int]) -> dict[int, list[dict]]:
     out: dict[int, list[dict]] = {}
     for i in range(0, len(job_ids), 500):
-        part = job_ids[i:i + 500]
+        part = job_ids[i : i + 500]
         q = f"SELECT * FROM spool_usage WHERE job_id IN ({','.join('?' * len(part))}) ORDER BY id"
         for u in rows(conn.execute(q, part)):
             out.setdefault(u["job_id"], []).append(u)
@@ -80,16 +89,22 @@ def _fallback_usage(j: dict, per_kg: float) -> list[dict]:
     for i, g in enumerate(res.get("grams") or []):
         if not g:
             continue
-        out.append({"spool_id": None, "filament": i, "material": types[i] if i < len(types) else None,
-                    "color": colours[i] if i < len(colours) else None, "grams": round(float(g), 2),
-                    "cost": round(float(g) * per_kg / 1000, 3), "estimated": True})
+        out.append(
+            {
+                "spool_id": None,
+                "filament": i,
+                "material": types[i] if i < len(types) else None,
+                "color": colours[i] if i < len(colours) else None,
+                "grams": round(float(g), 2),
+                "cost": round(float(g) * per_kg / 1000, 3),
+                "estimated": True,
+            }
+        )
     return out
 
 
 def power_w(model_id: str | None, settings: dict | str | None) -> int:
     """Power while printing: own value of the printer, otherwise the default of its model."""
-    from .engine import catalog
-
     if isinstance(settings, str):
         try:
             settings = json.loads(settings)
@@ -113,19 +128,35 @@ def _figures(j: dict, usage: list[dict], watts: float = 0, per_kwh: float = 0, r
     kwh, e_cost = energy(watts, seconds, per_kwh)
     cost = round(sum(u["cost"] or 0 for u in usage), 2)
     return {
-        "id": j["id"], "name": j["name"], "status": j["status"], "printer_id": j["printer_id"],
-        "printer": j["printer"], "user": j["user"], "started_at": j["started_at"], "finished_at": j["finished_at"],
+        "id": j["id"],
+        "name": j["name"],
+        "status": j["status"],
+        "printer_id": j["printer_id"],
+        "printer": j["printer"],
+        "user": j["user"],
+        "started_at": j["started_at"],
+        "finished_at": j["finished_at"],
         "seconds": round(j["seconds"]) if j["seconds"] and j["seconds"] > 0 else None,
         "file_id": None if j["file_deleted"] else j["file_id"],
         "slice_id": j["slice_id"],
         "grams": round(sum(u["grams"] or 0 for u in usage), 1),
-        "cost": cost,   # filament
-        "energy_kwh": round(kwh, 3), "energy_cost": round(e_cost, 2), "power_w": watts,
+        "cost": cost,  # filament
+        "energy_kwh": round(kwh, 3),
+        "energy_cost": round(e_cost, 2),
+        "power_w": watts,
         "cost_total": round(cost + e_cost, 2),
         "estimated": any(u.get("estimated") for u in usage),
-        "filaments": [{"material": u["material"], "color": u["color"], "grams": u["grams"], "cost": u["cost"],
-                       "spool_id": u["spool_id"]} for u in usage],
-        "rating": rating,   # 'good' / 'bad' from the "print failed" help, None = not rated
+        "filaments": [
+            {
+                "material": u["material"],
+                "color": u["color"],
+                "grams": u["grams"],
+                "cost": u["cost"],
+                "spool_id": u["spool_id"],
+            }
+            for u in usage
+        ],
+        "rating": rating,  # 'good' / 'bad' from the "print failed" help, None = not rated
     }
 
 
@@ -148,8 +179,6 @@ def _public(j: dict, usage: list[dict], watts: float = 0, per_kwh: float = 0, ra
 
 def _collect(conn, where: str, args: list, limit: int | None = None, full: bool = True) -> list[dict]:
     """Jobs with usage and costs; `full=False` leaves out preview image, error and planned time (statistics)."""
-    from .troubleshoot import ratings
-
     settings = get_app_settings(conn)
     per_kg = settings.get("price_per_kg") or 0
     per_kwh = settings.get("price_per_kwh") or 0
@@ -163,14 +192,18 @@ def _collect(conn, where: str, args: list, limit: int | None = None, full: bool 
         key = (j["printer_model"], j["printer_settings"])
         if key not in watts:
             watts[key] = power_w(*key)
-        out.append(make(j, usage.get(j["id"]) or _fallback_usage(j, per_kg), watts[key], per_kwh,
-                        rated.get(j["id"])))
+        out.append(make(j, usage.get(j["id"]) or _fallback_usage(j, per_kg), watts[key], per_kwh, rated.get(j["id"])))
     return out
 
 
 @router.get("/history")
-def history(printer_id: int | None = None, before: int | None = None, limit: int = 30,
-            user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
+def history(
+    printer_id: int | None = None,
+    before: int | None = None,
+    limit: int = 30,
+    user: dict = Depends(current_user),
+    conn: sqlite3.Connection = Depends(get_db),
+):
     """Finished prints, newest first. Page on with `before` (id of the last entry)."""
     where, args = "", []
     if printer_id:
@@ -183,8 +216,11 @@ def history(printer_id: int | None = None, before: int | None = None, limit: int
             args += [b["finished_at"], b["finished_at"], before]
     limit = max(1, min(int(limit), 100))
     items = _collect(conn, where, args, limit + 1)
-    return {"items": items[:limit], "more": len(items) > limit,
-            "currency": get_app_settings(conn).get("currency") or "EUR"}
+    return {
+        "items": items[:limit],
+        "more": len(items) > limit,
+        "currency": get_app_settings(conn).get("currency") or "EUR",
+    }
 
 
 @router.get("/history/{job_id}/thumb.png")
@@ -196,32 +232,60 @@ def history_thumb(job_id: int, user: dict = Depends(current_user)):
 
 
 @router.get("/stats")
-def stats(days: int = 30, printer_id: int | None = None, user: dict = Depends(current_user),
-          conn: sqlite3.Connection = Depends(get_db)):
+def stats(
+    days: int = 30,
+    printer_id: int | None = None,
+    user: dict = Depends(current_user),
+    conn: sqlite3.Connection = Depends(get_db),
+):
     """Summary for a period (`days` = 0: everything)."""
     where, args = _period(days)
     if printer_id:
         where += " AND j.printer_id = ?"
         args.append(printer_id)
     items = _collect(conn, where, args, full=False)
-    totals = {"prints": len(items), "done": 0, "failed": 0, "cancelled": 0, "bad": 0, "seconds": 0, "grams": 0.0,
-              "cost": 0.0, "energy_kwh": 0.0, "energy_cost": 0.0, "cost_total": 0.0}
+    totals = {
+        "prints": len(items),
+        "done": 0,
+        "failed": 0,
+        "cancelled": 0,
+        "bad": 0,
+        "seconds": 0,
+        "grams": 0.0,
+        "cost": 0.0,
+        "energy_kwh": 0.0,
+        "energy_cost": 0.0,
+        "cost_total": 0.0,
+    }
     printers: dict[int, dict] = {}
     materials: dict[str, dict] = {}
     months: dict[str, dict] = {}
     top: dict[str, dict] = {}
     for it in items:
         totals[it["status"]] += 1
-        bad = it["status"] == "done" and it["rating"] == "bad"   # finished, but rated "went wrong"
+        bad = it["status"] == "done" and it["rating"] == "bad"  # finished, but rated "went wrong"
         totals["bad"] += bad
         totals["seconds"] += it["seconds"] or 0
         totals["grams"] += it["grams"]
         totals["cost"] += it["cost"]
-        p = printers.setdefault(it["printer_id"], {"printer_id": it["printer_id"], "name": it["printer"],
-                                                   "prints": 0, "done": 0, "failed": 0, "bad": 0, "seconds": 0,
-                                                   "grams": 0.0, "cost": 0.0, "energy_kwh": 0.0,
-                                                   "energy_cost": 0.0, "cost_total": 0.0,
-                                                   "power_w": it["power_w"]})
+        p = printers.setdefault(
+            it["printer_id"],
+            {
+                "printer_id": it["printer_id"],
+                "name": it["printer"],
+                "prints": 0,
+                "done": 0,
+                "failed": 0,
+                "bad": 0,
+                "seconds": 0,
+                "grams": 0.0,
+                "cost": 0.0,
+                "energy_kwh": 0.0,
+                "energy_cost": 0.0,
+                "cost_total": 0.0,
+                "power_w": it["power_w"],
+            },
+        )
         p["prints"] += 1
         p["done"] += it["status"] == "done"
         p["failed"] += it["status"] == "failed"
@@ -241,8 +305,19 @@ def stats(days: int = 30, printer_id: int | None = None, user: dict = Depends(cu
                 m["colors"][c] = m["colors"].get(c, 0) + (f["grams"] or 0)
         mon = (it["finished_at"] or "")[:7]
         if mon:
-            mm = months.setdefault(mon, {"month": mon, "prints": 0, "grams": 0.0, "cost": 0.0, "seconds": 0,
-                                         "energy_kwh": 0.0, "energy_cost": 0.0, "cost_total": 0.0})
+            mm = months.setdefault(
+                mon,
+                {
+                    "month": mon,
+                    "prints": 0,
+                    "grams": 0.0,
+                    "cost": 0.0,
+                    "seconds": 0,
+                    "energy_kwh": 0.0,
+                    "energy_cost": 0.0,
+                    "cost_total": 0.0,
+                },
+            )
             mm["prints"] += 1
             mm["grams"] += it["grams"]
             mm["cost"] += it["cost"]
@@ -252,7 +327,10 @@ def stats(days: int = 30, printer_id: int | None = None, user: dict = Depends(cu
         t["prints"] += 1
 
     def rnd(d: dict) -> dict:
-        return {k: (round(v, 3 if k in ("energy_kwh", "success_rate") else 2) if isinstance(v, float) else v) for k, v in d.items()}
+        return {
+            k: (round(v, 3 if k in ("energy_kwh", "success_rate") else 2) if isinstance(v, float) else v)
+            for k, v in d.items()
+        }
 
     per_kwh = get_app_settings(conn).get("price_per_kwh") or 0
     for d in [totals, *printers.values(), *months.values()]:
@@ -266,10 +344,12 @@ def stats(days: int = 30, printer_id: int | None = None, user: dict = Depends(cu
     ended = totals["done"] + totals["failed"]
     mats = sorted(materials.values(), key=lambda m: -m["grams"])
     for m in mats:
-        m["colors"] = [{"color": c, "grams": round(g, 1)}
-                       for c, g in sorted(m["colors"].items(), key=lambda x: -x[1])[:6]]
+        m["colors"] = [
+            {"color": c, "grams": round(g, 1)} for c, g in sorted(m["colors"].items(), key=lambda x: -x[1])[:6]
+        ]
     return {
-        "days": days, "currency": get_app_settings(conn).get("currency") or "EUR",
+        "days": days,
+        "currency": get_app_settings(conn).get("currency") or "EUR",
         "price_per_kwh": per_kwh,
         "totals": rnd(totals) | {"success_rate": round((totals["done"] - totals["bad"]) / ended, 3) if ended else None},
         "printers": [rnd(p) for p in sorted(printers.values(), key=lambda p: -p["prints"])],
@@ -283,16 +363,11 @@ def stats(days: int = 30, printer_id: int | None = None, user: dict = Depends(cu
 @router.get("/slices/{sid}/cost")
 async def slice_cost(sid: int, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
     """Estimated filament cost of a slice result: price of the spool in the mapped slot, otherwise the default price."""
-    from .printing import _get_slice
-
-    return await estimate(conn, _get_slice(conn, sid, user))
+    return await estimate(conn, store.own_slice(conn, sid, user))
 
 
 async def estimate(conn, s: dict) -> dict:
     """Cost and spools running low for a slice row (also used before starting on its own)."""
-    from . import spools
-    from .printers.manager import manager
-
     settings = get_app_settings(conn)
     res = json.loads(s["result"] or "{}")
     params = json.loads(s["params"] or "{}")
@@ -316,10 +391,16 @@ async def estimate(conn, s: dict) -> dict:
         spool = by_id.get(int(sid_)) if sid_ else None
         cost = float(g) * spools.price_per_gram(spool, per_kg)
         total += cost
-        parts.append({"filament": i, "grams": round(float(g), 2), "cost": round(cost, 2),
-                      "spool_id": spool["id"] if spool else None,
-                      "slot": (tools.get(tool) or {}).get("label") if tool is not None else None,
-                      "left": spool.get("remaining_weight") if spool else None})
+        parts.append(
+            {
+                "filament": i,
+                "grams": round(float(g), 2),
+                "cost": round(cost, 2),
+                "spool_id": spool["id"] if spool else None,
+                "slot": (tools.get(tool) or {}).get("label") if tool is not None else None,
+                "left": spool.get("remaining_weight") if spool else None,
+            }
+        )
     need: dict[int, float] = {}
     left: dict[int, float] = {}
     slot: dict[int, str | None] = {}
@@ -329,13 +410,35 @@ async def estimate(conn, s: dict) -> dict:
             left[f["spool_id"]] = f["left"]
             slot.setdefault(f["spool_id"], f["slot"])
     # only a warning: the print still starts, printers pause on their own when a spool runs out
-    short = [{"spool_id": k, "need": round(v, 1), "left": round(left[k], 1), "missing": round(v - left[k], 1),
-              "slot": slot[k]} for k, v in need.items() if v > left[k]]
+    short = [
+        {
+            "spool_id": k,
+            "need": round(v, 1),
+            "left": round(left[k], 1),
+            "missing": round(v - left[k], 1),
+            "slot": slot[k],
+        }
+        for k, v in need.items()
+        if v > left[k]
+    ]
     # electricity: planned print time × power of the printer
-    prow = row(conn.execute("SELECT model, settings FROM printers WHERE id = ?", (s["printer_id"],))) \
-        if s.get("printer_id") else None
+    prow = (
+        row(conn.execute("SELECT model, settings FROM printers WHERE id = ?", (s["printer_id"],)))
+        if s.get("printer_id")
+        else None
+    )
     watts = power_w(prow["model"], prow["settings"]) if prow else power_w(None, None)
     kwh, e_cost = energy(watts, res.get("seconds"), settings.get("price_per_kwh") or 0)
-    return {"cost": round(total, 2), "currency": settings.get("currency") or "EUR", "filaments": parts,
-            "short": short, "energy_kwh": round(kwh, 3), "energy_cost": round(e_cost, 2), "power_w": watts,
-            "cost_total": round(total + e_cost, 2)}
+    return {
+        "cost": round(total, 2),
+        "currency": settings.get("currency") or "EUR",
+        "filaments": parts,
+        "short": short,
+        "energy_kwh": round(kwh, 3),
+        "energy_cost": round(e_cost, 2),
+        "power_w": watts,
+        "cost_total": round(total + e_cost, 2),
+    }
+
+
+hooks.job_ended.append(_on_job_ended)

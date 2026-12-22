@@ -1,8 +1,7 @@
 // Session, account and settings (language, appearance, accent colour).
 import { get, post, put, setUnauthorizedHandler } from './api.js';
 import { setLanguage } from './i18n.svelte.js';
-
-export const ACCENTS = ['blue', 'indigo', 'purple', 'pink', 'red', 'orange', 'yellow', 'green', 'teal', 'graphite'];
+import { checkKey, settingOf } from './settings.js';
 
 export const session = $state({
   loaded: false,
@@ -54,21 +53,33 @@ export async function logout() {
   location.hash = '#/';
 }
 
+/** One account setting of the signed-in user (keys and defaults: lib/settings.js). */
+export function setting(key) {
+  return settingOf(session.user?.settings, key);
+}
+
 let saveTimer;
-/** Apply a setting right away, save it delayed. */
+let pending = {};
+/** Apply an account setting right away, save it delayed. Only the changed keys go to the server. */
 export function setSetting(key, value) {
+  checkKey(key);
   if (!session.user) return;
   session.user.settings = { ...session.user.settings, [key]: value };
+  pending[key] = value;
   applyLook();
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => put('/me/settings', { settings: session.user.settings }).catch(() => {}), 400);
+  saveTimer = setTimeout(() => {
+    const settings = pending;
+    pending = {};
+    put('/me/settings', { settings }).catch(() => {});
+  }, 400);
 }
 
 /** Apply language, light/dark and accent colour to the page. */
 export function applyLook(preview) {
   const s = { ...(session.user?.settings ?? {}), ...(preview ?? {}) };
   const root = document.documentElement;
-  const theme = s.theme ?? 'auto';
+  const theme = settingOf(s, 'theme');
   if (theme === 'auto') root.removeAttribute('data-theme');
   else root.setAttribute('data-theme', theme);
   // index.html colours the start splash with it before the first paint (only signed in: the choice belongs to the account)
@@ -79,12 +90,12 @@ export function applyLook(preview) {
       // no storage: the splash follows the system
     }
   }
-  const accent = s.accent || session.app?.accent || 'blue';
+  const accent = settingOf(s, 'accent') || session.app?.accent || 'blue';
   root.setAttribute('data-accent', accent);
-  setLanguage(s.language && s.language !== 'auto' ? s.language : session.app?.default_language || 'auto');
+  const language = settingOf(s, 'language');
+  setLanguage(language !== 'auto' ? language : session.app?.default_language || 'auto');
   // colour the status bar/browser chrome to match
-  const dark =
-    theme === 'dark' || (theme === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  const dark = theme === 'dark' || (theme === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
   for (const m of document.querySelectorAll('meta[name="theme-color"]')) m.content = dark ? '#000000' : '#f5f5f7';
 }
 

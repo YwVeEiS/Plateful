@@ -1,7 +1,7 @@
 <script>
   // Colour dots to pick the accent colour. allowDefault: first dot = "like the installation".
   import Icon from './Icon.svelte';
-  import { ACCENTS } from '../lib/session.svelte.js';
+  import { ACCENTS } from '../lib/settings.js';
   import { t } from '../lib/i18n.svelte.js';
 
   let { value = $bindable(''), allowDefault = false, defaultAccent = 'blue', onchange } = $props();

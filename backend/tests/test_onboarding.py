@@ -1,4 +1,5 @@
 """Setup assistant (Feature 1): mDNS parser, merging the search hits, Bambu error codes, /api/onboarding."""
+
 import asyncio
 import ssl
 import struct
@@ -16,6 +17,7 @@ FIX = Path(__file__).parent / "fixtures"
 # The fixtures are answers as Moonraker ([zeroconf]) and PrusaLink send them: PTR in the answer section,
 # SRV/TXT/A as additional records, names compressed. Addresses from test networks, no real devices.
 
+
 def test_query_packet():
     q = mdns.build_query()
     _, flags, qd, an, ns, ar = struct.unpack("!HHHHHH", q[:12])
@@ -29,8 +31,15 @@ def test_parse_moonraker():
     assert rec["ptr"] == {"_moonraker._tcp.local": ["snapmaker u1._moonraker._tcp.local"]}
     assert rec["srv"]["snapmaker u1._moonraker._tcp.local"] == ("lava.local", 7125)
     assert rec["a"] == {"lava.local": "10.0.7.21"}
-    assert mdns.services_found(rec) == [{"service": "_moonraker", "instance": "snapmaker u1._moonraker._tcp.local",
-                                         "name": "snapmaker u1", "host": "10.0.7.21", "port": 7125}]
+    assert mdns.services_found(rec) == [
+        {
+            "service": "_moonraker",
+            "instance": "snapmaker u1._moonraker._tcp.local",
+            "name": "snapmaker u1",
+            "host": "10.0.7.21",
+            "port": 7125,
+        }
+    ]
 
 
 def test_parse_prusalink_two_services():
@@ -62,15 +71,22 @@ def test_parse_ignores_queries_and_rejects_broken():
 
 
 def test_mdns_discover_checks_each_address_once(monkeypatch):
-    rec = mdns.merge_records([mdns.parse_response((FIX / n).read_bytes())
-                              for n in ("mdns_moonraker.bin", "mdns_prusalink.bin")])
+    rec = mdns.merge_records(
+        [mdns.parse_response((FIX / n).read_bytes()) for n in ("mdns_moonraker.bin", "mdns_prusalink.bin")]
+    )
     monkeypatch.setattr(mdns, "query", lambda seconds: mdns.services_found(rec))
     calls = []
 
     async def moon(host, port, timeout=3):
         calls.append(("moonraker", host, port))
-        return {"protocol": "moonraker", "host": host, "port": port, "model": "snapmaker_u1", "name": "U1",
-                "serial": None}
+        return {
+            "protocol": "moonraker",
+            "host": host,
+            "port": port,
+            "model": "snapmaker_u1",
+            "name": "U1",
+            "serial": None,
+        }
 
     async def prusa(host, code, port=None, timeout=4):
         calls.append(("prusa", host, port))
@@ -85,15 +101,33 @@ def test_mdns_discover_checks_each_address_once(monkeypatch):
 
 # --- merging the hits -----------------------------------------------------------------------------------------
 
+
 def test_merge_by_host_first_source_wins():
-    ssdp = [{"protocol": "bambu", "host": "10.0.0.20", "serial": "S1", "name": "P1S", "model": "bambu_p1s",
-             "lan_mode": True, "port": None}]
-    via_mdns = [{"protocol": "moonraker", "host": "10.0.0.9", "port": 7125, "model": None, "name": "U1",
-                 "serial": None}]
-    scan = [{"protocol": "moonraker", "host": "10.0.0.9", "port": 7125, "model": "snapmaker_u1",
-             "name": "Snapmaker U1", "serial": None},
-            {"protocol": "prusalink", "host": "10.0.0.100", "port": None, "model": None, "name": "Prusa",
-             "serial": None}]
+    ssdp = [
+        {
+            "protocol": "bambu",
+            "host": "10.0.0.20",
+            "serial": "S1",
+            "name": "P1S",
+            "model": "bambu_p1s",
+            "lan_mode": True,
+            "port": None,
+        }
+    ]
+    via_mdns = [
+        {"protocol": "moonraker", "host": "10.0.0.9", "port": 7125, "model": None, "name": "U1", "serial": None}
+    ]
+    scan = [
+        {
+            "protocol": "moonraker",
+            "host": "10.0.0.9",
+            "port": 7125,
+            "model": "snapmaker_u1",
+            "name": "Snapmaker U1",
+            "serial": None,
+        },
+        {"protocol": "prusalink", "host": "10.0.0.100", "port": None, "model": None, "name": "Prusa", "serial": None},
+    ]
     out = discovery.merge(ssdp, via_mdns, scan)
     assert [d["host"] for d in out] == ["10.0.0.9", "10.0.0.20", "10.0.0.100"]  # numeric order
     u1 = out[0]
@@ -107,12 +141,21 @@ def test_discover_uses_all_sources(monkeypatch):
         return []
 
     async def m():
-        return [{"protocol": "moonraker", "host": "10.0.0.9", "port": 7125, "model": None, "name": "U1",
-                 "serial": None}]
+        return [
+            {"protocol": "moonraker", "host": "10.0.0.9", "port": 7125, "model": None, "name": "U1", "serial": None}
+        ]
 
     async def scan(port=7125):
-        return [{"protocol": "moonraker", "host": "10.0.0.9", "port": 7125, "model": "snapmaker_u1",
-                 "name": "U1", "serial": None}]
+        return [
+            {
+                "protocol": "moonraker",
+                "host": "10.0.0.9",
+                "port": 7125,
+                "model": "snapmaker_u1",
+                "name": "U1",
+                "serial": None,
+            }
+        ]
 
     async def none():
         return []
@@ -121,11 +164,13 @@ def test_discover_uses_all_sources(monkeypatch):
     monkeypatch.setattr(discovery.mdns, "discover", m)
     monkeypatch.setattr(discovery, "moonraker_scan", scan)
     monkeypatch.setattr(discovery, "prusa_scan", none)
+    monkeypatch.setattr(discovery, "anycubic_scan", none)
     out = asyncio.run(discovery.discover())
     assert len(out) == 1 and out[0]["via"] == "mdns" and out[0]["model"] == "snapmaker_u1"
 
 
 # --- Bambu error codes with a fake MQTT client ---------------------------------------------------------------
+
 
 class FakeRC:
     def __init__(self, value):
@@ -171,8 +216,9 @@ class FakeClient:
 
 
 def _probe(**kw):
-    return asyncio.run(bambu.probe("10.0.0.20", "SERIAL", "12345678", timeout=0.2,
-                                   client_factory=lambda: FakeClient(**kw)))
+    return asyncio.run(
+        bambu.probe("10.0.0.20", "SERIAL", "12345678", timeout=0.2, client_factory=lambda: FakeClient(**kw))
+    )
 
 
 def test_bambu_probe_ok():
@@ -186,13 +232,16 @@ def test_bambu_probe_wrong_code(rc):
     assert e.value.code == "bambu_auth"
 
 
-@pytest.mark.parametrize("exc,code", [
-    (ConnectionRefusedError(61, "refused"), "bambu_refused"),
-    (ConnectionResetError(54, "reset"), "bambu_busy"),
-    (ssl.SSLEOFError(8, "eof"), "bambu_busy"),
-    (TimeoutError("timed out"), "printer_unreachable"),
-    (OSError(65, "no route"), "printer_unreachable"),
-])
+@pytest.mark.parametrize(
+    "exc,code",
+    [
+        (ConnectionRefusedError(61, "refused"), "bambu_refused"),
+        (ConnectionResetError(54, "reset"), "bambu_busy"),
+        (ssl.SSLEOFError(8, "eof"), "bambu_busy"),
+        (TimeoutError("timed out"), "printer_unreachable"),
+        (OSError(65, "no route"), "printer_unreachable"),
+    ],
+)
 def test_bambu_probe_connect_errors(exc, code):
     with pytest.raises(PrinterError) as e:
         _probe(exc=exc)
@@ -219,13 +268,16 @@ def test_add_printer_passes_bambu_code(client, admin, monkeypatch):
         raise PrinterError("bambu_refused")
 
     monkeypatch.setattr(bambu, "probe", probe)
-    r = client.post("/api/printers", json={"name": "P1S", "model": "bambu_p1s", "host": "10.0.0.20",
-                                           "serial": "S1", "access_code": "12345678"})
+    r = client.post(
+        "/api/printers",
+        json={"name": "P1S", "model": "bambu_p1s", "host": "10.0.0.20", "serial": "S1", "access_code": "12345678"},
+    )
     assert r.status_code == 400
     assert r.json()["detail"]["code"] == "bambu_refused"
 
 
 # --- /api/onboarding ----------------------------------------------------------------------------------------
+
 
 def test_onboarding_start(client, admin):
     r = client.get("/api/onboarding")
@@ -261,6 +313,7 @@ def test_onboarding_rejects_unknown_step(client, admin):
 
 def test_onboarding_admin_only(client, admin):
     from fastapi.testclient import TestClient
+
     code = client.post("/api/admin/invites", json={"role": "user"}).json()["code"]
     other = TestClient(client.app, headers={"X-Plateful": "1"})
     r = other.post("/api/auth/register", json={"username": "kim", "password": "geheim123", "code": code})
@@ -271,6 +324,7 @@ def test_onboarding_admin_only(client, admin):
 
 def test_clean_state():
     from app.onboarding import clean_state
+
     assert clean_state(None) == {"step": "search", "printer_id": None, "done": False}
     assert clean_state({"step": "x", "printer_id": True}) == {"step": "search", "printer_id": None, "done": False}
     assert clean_state({"step": "test", "printer_id": 3, "done": 1}) == {"step": "test", "printer_id": 3, "done": True}

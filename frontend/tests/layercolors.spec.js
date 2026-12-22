@@ -4,8 +4,14 @@
 import { test, expect } from '@playwright/test';
 import { answer, cubeStl } from './fixtures/api.js';
 
-const slice = { id: 77, status: 'done', printer_id: 1, file_id: 1, params: { plate: 1 },
-  result: { seconds: 900, grams_total: 4.2, layers: 20, height: 4, duration: 3 } };
+const slice = {
+  id: 77,
+  status: 'done',
+  printer_id: 1,
+  file_id: 1,
+  params: { plate: 1 },
+  result: { seconds: 900, grams_total: 4.2, layers: 20, height: 4, duration: 3 },
+};
 
 // layers.bin (format PLL2, backend/app/engine/layers.py): a square per layer, tools as given,
 // G-code colours deliberately different from the spools'
@@ -17,7 +23,12 @@ function layersBin(toolsPerLayer, gcodeColors = ['#00AE42', '#F2F2F2']) {
   buf.write('PLL2', 0, 'latin1');
   buf.writeUInt32LE(L, 4);
   buf.writeUInt32LE(N, 8);
-  const sq = [[100, 100, 150, 100], [150, 100, 150, 150], [150, 150, 100, 150], [100, 150, 100, 100]];
+  const sq = [
+    [100, 100, 150, 100],
+    [150, 100, 150, 150],
+    [150, 150, 100, 150],
+    [100, 150, 100, 100],
+  ];
   for (let l = 0; l < L; l++) {
     buf.writeFloatLE(0.2 * (l + 1), 12 + 8 * l);
     buf.writeUInt32LE(4 * l, 16 + 8 * l);
@@ -39,8 +50,10 @@ async function mockApi(page, bin) {
   await page.route('**/api/**', async (route) => {
     const path = new URL(route.request().url()).pathname.replace(/^\/api/, '');
     if (/\.(png|jpe?g)$/.test(path)) return route.fulfill({ status: 404, body: '' });
-    if (/^\/files\/\d+\/model$/.test(path)) return route.fulfill({ body: cubeStl(), contentType: 'application/octet-stream' });
-    if (/^\/slices\/\d+\/layers\.bin$/.test(path)) return route.fulfill({ body: bin, contentType: 'application/octet-stream' });
+    if (/^\/files\/\d+\/model$/.test(path))
+      return route.fulfill({ body: cubeStl(), contentType: 'application/octet-stream' });
+    if (/^\/slices\/\d+\/layers\.bin$/.test(path))
+      return route.fulfill({ body: bin, contentType: 'application/octet-stream' });
     if (path === '/slices' || /^\/slices\/\d+$/.test(path)) return route.fulfill({ json: slice });
     if (route.request().method() !== 'GET') return route.fulfill({ json: {} });
     return route.fulfill({ json: answer(path, new Set()) });
@@ -56,7 +69,10 @@ async function preview(page) {
 }
 
 const multi = layersBin(Array.from({ length: 20 }, (_, l) => (l < 10 ? 0 : 1)));
-const single = layersBin(Array.from({ length: 20 }, () => 0), ['#00AE42']);
+const single = layersBin(
+  Array.from({ length: 20 }, () => 0),
+  ['#00AE42'],
+);
 const rgb = (h) => `rgb(${[1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)).join(', ')})`;
 
 test('multi-colour: filament colours of the mapped slots, legend, switch on the view', async ({ page }) => {

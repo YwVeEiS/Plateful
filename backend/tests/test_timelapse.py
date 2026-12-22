@@ -1,4 +1,5 @@
 """Timelapse: list, prepare (download, convert AVI), video, preview image, delete."""
+
 import shutil
 import subprocess
 import time
@@ -9,8 +10,10 @@ from app import db, timelapse
 from app.printers.base import PrinterError
 from app.printers.manager import manager
 
+from .fakes import ProtocolCaps
 
-class FakeAdapter:
+
+class FakeAdapter(ProtocolCaps):
     state = {"status": "idle", "tools": []}
 
     def __init__(self, files, times=None):
@@ -22,8 +25,10 @@ class FakeAdapter:
         return None
 
     async def timelapses(self):
-        return [{"name": n, "size": len(b), "modified": self.times.get(n, 1000 + i), "thumb": n.rsplit(".", 1)[0] + ".jpg"}
-                for i, (n, b) in enumerate(self.files.items())]
+        return [
+            {"name": n, "size": len(b), "modified": self.times.get(n, 1000 + i), "thumb": n.rsplit(".", 1)[0] + ".jpg"}
+            for i, (n, b) in enumerate(self.files.items())
+        ]
 
     async def timelapse_fetch(self, name, dest):
         if name not in self.files:
@@ -42,7 +47,9 @@ class FakeAdapter:
 def printer(client, admin):
     conn = db.connect()
     try:
-        pid = conn.execute("INSERT INTO printers(name, model, protocol, host) VALUES ('P', 'm', 'bambu', 'x')").lastrowid
+        pid = conn.execute(
+            "INSERT INTO printers(name, model, protocol, host) VALUES ('P', 'm', 'bambu', 'x')"
+        ).lastrowid
         conn.commit()
     finally:
         conn.close()
@@ -71,7 +78,10 @@ def test_mp4_list_prepare_video_delete(client, printer):
     assert v.status_code == 200 and v.content == b"MP4DATA" * 100 and v.headers["content-type"] == "video/mp4"
     part = client.get(r["url"], headers={"Range": "bytes=0-6"})
     assert part.status_code == 206 and part.content == b"MP4DATA"
-    assert client.get(f"/api/printers/{printer}/timelapses/thumb", params={"name": "egg_PLA.mp4"}).content == b"\xff\xd8jpg"
+    assert (
+        client.get(f"/api/printers/{printer}/timelapses/thumb", params={"name": "egg_PLA.mp4"}).content
+        == b"\xff\xd8jpg"
+    )
     assert client.get(f"/api/printers/{printer}/timelapses/video", params={"name": "../x"}).status_code == 404
     assert client.delete(f"/api/printers/{printer}/timelapses", params={"name": "egg_PLA.mp4"}).json()["ok"]
     assert a.deleted == [("egg_PLA.mp4", "egg_PLA.jpg")]
@@ -86,8 +96,23 @@ def test_unknown_name(client, printer):
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg missing")
 def test_avi_is_converted(client, printer, tmp_path):
     avi = tmp_path / "in.avi"
-    subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=64x48:rate=5", "-t", "1",
-                    "-c:v", "mjpeg", str(avi)], check=True)
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=64x48:rate=5",
+            "-t",
+            "1",
+            "-c:v",
+            "mjpeg",
+            str(avi),
+        ],
+        check=True,
+    )
     manager.adapters[printer] = FakeAdapter({"video_2026-11-28_16-47-00.avi": avi.read_bytes()})
     r = _wait_ready(client, printer, "video_2026-11-28_16-47-00.avi")
     assert r["status"] == "ready", r
@@ -103,19 +128,30 @@ import json  # noqa: E402
 from app import config  # noqa: E402
 
 
-def _job(pid, name="Egg", remote_file="egg_PLA.gcode", options=None, started="2026-12-01 10:00:00",
-         finished="2026-12-01 11:00:00", status="done"):
+def _job(
+    pid,
+    name="Egg",
+    remote_file="egg_PLA.gcode",
+    options=None,
+    started="2026-12-01 10:00:00",
+    finished="2026-12-01 11:00:00",
+    status="done",
+):
     conn = db.connect()
     try:
         uid = conn.execute("SELECT id FROM users LIMIT 1").fetchone()[0]
-        fid = conn.execute("INSERT INTO files(user_id, name, ext, size, sha256) VALUES (?, 'f.stl', 'stl', 1, 'x')",
-                           (uid,)).lastrowid
-        sid = conn.execute("INSERT INTO slices(file_id, user_id, printer_id, model, status) "
-                           "VALUES (?, ?, ?, 'm', 'done')", (fid, uid, pid)).lastrowid
+        fid = conn.execute(
+            "INSERT INTO files(user_id, name, ext, size, sha256) VALUES (?, 'f.stl', 'stl', 1, 'x')", (uid,)
+        ).lastrowid
+        sid = conn.execute(
+            "INSERT INTO slices(file_id, user_id, printer_id, model, status) VALUES (?, ?, ?, 'm', 'done')",
+            (fid, uid, pid),
+        ).lastrowid
         jid = conn.execute(
             "INSERT INTO jobs(slice_id, printer_id, name, status, options, remote_file, started_at, finished_at) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (sid, pid, name, status, json.dumps(options or {}), remote_file, started, finished)).lastrowid
+            (sid, pid, name, status, json.dumps(options or {}), remote_file, started, finished),
+        ).lastrowid
         conn.commit()
         return jid
     finally:
@@ -135,18 +171,27 @@ def _ts(s):
 
 
 def test_pick_video_by_name_time_and_newest():
-    job = {"remote_file": "egg_PLA.gcode.3mf", "started_at": "2026-12-01 10:00:00", "finished_at": "2026-12-01 11:00:00"}
+    job = {
+        "remote_file": "egg_PLA.gcode.3mf",
+        "started_at": "2026-12-01 10:00:00",
+        "finished_at": "2026-12-01 11:00:00",
+    }
     end = _ts("2026-12-01 11:00:00")
-    items = [{"name": "other_20261201100000.mp4", "modified": end - 60},
-             {"name": "egg_PLA_20261201100000.mp4", "modified": end - 3000},
-             {"name": "egg_PLA_20261101100000.mp4", "modified": end - 30 * 86400}]
+    items = [
+        {"name": "other_20261201100000.mp4", "modified": end - 60},
+        {"name": "egg_PLA_20261201100000.mp4", "modified": end - 3000},
+        {"name": "egg_PLA_20261101100000.mp4", "modified": end - 30 * 86400},
+    ]
     # U1: name wins, newest of the matching ones
     assert timelapse.pick_video(items, set(), job, end)["name"] == "egg_PLA_20261201100000.mp4"
     assert timelapse.pick_video(items, {"egg_PLA_20261201100000.mp4"}, job, end)["name"] == "egg_PLA_20261101100000.mp4"
     # Bambu: no name match → video time between start and end + 15 min
     bambu = {"remote_file": "plate_1.gcode", "started_at": "2026-12-01 10:00:00", "finished_at": "2026-12-01 11:00:00"}
-    items = [{"name": "video_a.avi", "modified": end + 3600}, {"name": "video_b.avi", "modified": end - 1800},
-             {"name": "video_c.avi", "modified": end - 5 * 3600}]
+    items = [
+        {"name": "video_a.avi", "modified": end + 3600},
+        {"name": "video_b.avi", "modified": end - 1800},
+        {"name": "video_c.avi", "modified": end - 5 * 3600},
+    ]
     assert timelapse.pick_video(items, set(), bambu, end)["name"] == "video_b.avi"
     # nothing in the window → the newest of the last day
     assert timelapse.pick_video(items, {"video_b.avi"}, bambu, end)["name"] == "video_a.avi"
@@ -186,8 +231,9 @@ def test_archive_after_print_u1(client, printer, admin):
 
 
 def test_archive_skips_bambu_without_timelapse(client, printer, admin):
-    manager.adapters[printer] = FakeAdapter({"video_2026-12-01_10-00-00.mp4": b"X"},
-                                            {"video_2026-12-01_10-00-00.mp4": _ts("2026-12-01 10:05:00")})
+    manager.adapters[printer] = FakeAdapter(
+        {"video_2026-12-01_10-00-00.mp4": b"X"}, {"video_2026-12-01_10-00-00.mp4": _ts("2026-12-01 10:05:00")}
+    )
     manager.rows[printer] = {"protocol": "bambu"}
     _job(printer, remote_file="plate_1.gcode")
     assert asyncio.run(timelapse.archive_after_print(printer, _ts("2026-12-01 11:00:00"))) is None
@@ -216,7 +262,10 @@ def test_listener_starts_copy(client, printer, admin, monkeypatch):
 
 def test_favorite_and_prune(client, printer, admin, monkeypatch):
     manager.adapters[printer] = FakeAdapter({"a_1.mp4": b"A" * 10, "b_2.mp4": b"B" * 10, "c_3.mp4": b"C" * 10})
-    ids = [asyncio.run(timelapse.archive(printer, {"name": n, "modified": 1000}, None)) for n in ("a_1.mp4", "b_2.mp4", "c_3.mp4")]
+    ids = [
+        asyncio.run(timelapse.archive(printer, {"name": n, "modified": 1000}, None))
+        for n in ("a_1.mp4", "b_2.mp4", "c_3.mp4")
+    ]
     assert client.patch(f"/api/timelapses/{ids[0]}", json={"favorite": True}).json()["favorite"]
     assert [x["id"] for x in client.get("/api/timelapses?favorite=1").json()["timelapses"]] == [ids[0]]
     conn = db.connect()
@@ -229,7 +278,7 @@ def test_favorite_and_prune(client, printer, admin, monkeypatch):
     assert not (config.DATA_DIR / "timelapses" / "archive" / f"{ids[1]}.mp4").exists()
     # size limit: oldest non-favorite goes, favorite stays
     conn = db.connect()
-    db.set_app_settings(conn, {"timelapse_max_gb": 15 / 1024 ** 3})
+    db.set_app_settings(conn, {"timelapse_max_gb": 15 / 1024**3})
     conn.commit()
     conn.close()
     assert timelapse.prune_archive() == 1
@@ -256,7 +305,9 @@ def test_import_by_hand(client, printer, admin):
     manager.rows[printer] = {"protocol": "moonraker"}
     jid = _job(printer)
     for _ in range(100):
-        r = client.post("/api/timelapses/import", json={"printer_id": printer, "name": "egg_PLA_20261201100000.mp4"}).json()
+        r = client.post(
+            "/api/timelapses/import", json={"printer_id": printer, "name": "egg_PLA_20261201100000.mp4"}
+        ).json()
         if r["status"] != "working":
             break
         time.sleep(0.05)
@@ -266,7 +317,9 @@ def test_import_by_hand(client, printer, admin):
     # deleted, then fetched again by hand: same entry comes back
     client.delete(f"/api/timelapses/{r['id']}")
     for _ in range(100):
-        r2 = client.post("/api/timelapses/import", json={"printer_id": printer, "name": "egg_PLA_20261201100000.mp4"}).json()
+        r2 = client.post(
+            "/api/timelapses/import", json={"printer_id": printer, "name": "egg_PLA_20261201100000.mp4"}
+        ).json()
         if r2["status"] != "working":
             break
         time.sleep(0.05)
@@ -278,8 +331,23 @@ def test_import_by_hand(client, printer, admin):
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg missing")
 def test_archive_avi_with_frame_and_seconds(client, printer, tmp_path):
     avi = tmp_path / "in.avi"
-    subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=64x48:rate=5", "-t", "2",
-                    "-c:v", "mjpeg", str(avi)], check=True)
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=64x48:rate=5",
+            "-t",
+            "2",
+            "-c:v",
+            "mjpeg",
+            str(avi),
+        ],
+        check=True,
+    )
     manager.adapters[printer] = FakeAdapter({"video_2026-12-01_10-00-00.avi": avi.read_bytes()})
     tid = asyncio.run(timelapse.archive(printer, {"name": "video_2026-12-01_10-00-00.avi"}, None))
     r = _rows()[0]

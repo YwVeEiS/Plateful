@@ -10,6 +10,7 @@ export function formatValue(key, v) {
   if (key === 'filament_retraction_length') return `${trim(Number(v), 2)} mm`;
   if (key === 'filament_retraction_speed') return `${trim(Number(v), 1)} mm/s`;
   if (key === 'filament_max_volumetric_speed') return `${trim(Number(v), 1)} mm³/s`;
+  if (key === 'filament_shrink' || key === 'filament_shrinkage_compensation_z') return `${trim(Number(v), 1)} %`;
   if (key === 'xy_hole_compensation') return `${trim(Number(v), 2)} mm`;
   if (key === 'overhang_angle') return `${Math.round(Number(v))}°`;
   if (key === 'bridge_length') return `${Math.round(Number(v))} mm`;
@@ -71,7 +72,14 @@ export function fitView(layout, margin = 2) {
     }).join(' ');
     return { n: x.n, clearance: x.clearance, cx, cy, r: round(r), points };
   });
-  return { viewBox: `0 0 ${round(w + 2 * margin)} ${round(h + 2 * margin)}`, w: round(w), h: round(h), margin, holes, pin: layout?.pin ?? null };
+  return {
+    viewBox: `0 0 ${round(w + 2 * margin)} ${round(h + 2 * margin)}`,
+    w: round(w),
+    h: round(h),
+    margin,
+    holes,
+    pin: layout?.pin ?? null,
+  };
 }
 
 /**
@@ -93,8 +101,17 @@ export function overhangView(layout, margin = 1) {
       const base = f.base ?? 5;
       const reach = h * Math.tan((f.angle * Math.PI) / 180);
       const y0 = margin + finH;
-      return { n: f.n, angle: f.angle, viewBox: `0 0 ${round(finW + 2 * margin)} ${round(finH + 2 * margin)}`,
-        points: pts([[margin, y0], [margin + base, y0], [margin + base + reach, y0 - h], [margin, y0 - h]]) };
+      return {
+        n: f.n,
+        angle: f.angle,
+        viewBox: `0 0 ${round(finW + 2 * margin)} ${round(finH + 2 * margin)}`,
+        points: pts([
+          [margin, y0],
+          [margin + base, y0],
+          [margin + base + reach, y0 - h],
+          [margin, y0 - h],
+        ]),
+      };
     }),
     bridges: bridges.map((b) => {
       const w = b.pillar ?? 4;
@@ -103,8 +120,21 @@ export function overhangView(layout, margin = 1) {
       const x = margin;
       const y0 = margin + bH;
       const r = x + 2 * w + b.length;
-      return { n: b.n, length: b.length, viewBox: `0 0 ${round(bW + 2 * margin)} ${round(bH + 2 * margin)}`,
-        points: pts([[x, y0], [x + w, y0], [x + w, y0 - lo], [r - w, y0 - lo], [r - w, y0], [r, y0], [r, y0 - h], [x, y0 - h]]) };
+      return {
+        n: b.n,
+        length: b.length,
+        viewBox: `0 0 ${round(bW + 2 * margin)} ${round(bH + 2 * margin)}`,
+        points: pts([
+          [x, y0],
+          [x + w, y0],
+          [x + w, y0 - lo],
+          [r - w, y0 - lo],
+          [r - w, y0],
+          [r, y0],
+          [r, y0 - h],
+          [x, y0 - h],
+        ]),
+      };
     }),
     maxAngle: layout?.max_angle ?? null,
   };
@@ -112,6 +142,16 @@ export function overhangView(layout, margin = 1) {
 
 function pts(list) {
   return list.map(([a, b]) => `${round(a)},${round(b)}`).join(' ');
+}
+
+/** Measured sizes as typed ("99,4" or "99.4") → numbers; empty → null. */
+export function measureBody(m) {
+  const num = (v) => {
+    if (v === null || v === undefined || String(v).trim() === '') return null;
+    const n = Number(String(v).replace(',', '.'));
+    return Number.isFinite(n) ? n : NaN;
+  };
+  return { x: num(m?.x), y: num(m?.y), z: num(m?.z) };
 }
 
 /**
@@ -128,8 +168,12 @@ export function flowView(layout, margin = 4) {
   return {
     viewBox: `0 0 ${round(x1 - x0)} ${round(y1 - y0)}`,
     fields: fields.map((f) => ({
-      n: f.n, offset: f.offset,
-      x: round(f.box[0] - x0), y: round(y1 - f.box[3]), w: round(f.box[2] - f.box[0]), h: round(f.box[3] - f.box[1]),
+      n: f.n,
+      offset: f.offset,
+      x: round(f.box[0] - x0),
+      y: round(y1 - f.box[3]),
+      w: round(f.box[2] - f.box[0]),
+      h: round(f.box[3] - f.box[1]),
     })),
   };
 }
@@ -153,4 +197,13 @@ export function nextTest(tests, kind) {
 
 function round(n) {
   return Math.round(n * 10) / 10;
+}
+
+/** Whether the X1's own flow dynamics measurement would help: false when every slot the print uses has a
+ *  pressure advance in its profile (paTools: {index: true/false} from /calibrations/pressure-advance), true
+ *  otherwise. Unknown slots count as without. Only drives the hint; the switch is always off by default. */
+export function flowCaliDefault(paTools, mapping) {
+  const used = [...new Set((mapping ?? []).filter((m) => m != null && m >= 0))];
+  if (!used.length) return true;
+  return !used.every((m) => paTools?.[String(m)] === true);
 }

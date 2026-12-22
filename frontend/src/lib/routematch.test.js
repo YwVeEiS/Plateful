@@ -41,9 +41,15 @@ test('Rollen', () => {
 });
 
 test('Mehr-Einträge je Gruppe, sortiert, nach Rolle', () => {
-  assert.deepEqual(moreEntries(R, 'workshop', {}).map((r) => r.name), ['spools', 'profiles']);
+  assert.deepEqual(
+    moreEntries(R, 'workshop', {}).map((r) => r.name),
+    ['spools', 'profiles'],
+  );
   assert.deepEqual(moreEntries(R, 'admin', { is_admin: false }), []);
-  assert.deepEqual(moreEntries(R, 'admin', { is_admin: true }).map((r) => r.name), ['users']);
+  assert.deepEqual(
+    moreEntries(R, 'admin', { is_admin: true }).map((r) => r.name),
+    ['users'],
+  );
 });
 
 test('Wunschkonten nur auf freigegebenen Seiten (Erlaubnisliste)', async () => {
@@ -57,11 +63,17 @@ test('Wunschkonten nur auf freigegebenen Seiten (Erlaubnisliste)', async () => {
     { path: '/more/about', name: 'about', requester: true, more: { group: 'end' } },
     { path: '/more/users', name: 'users', role: 'admin', requester: false, more: { group: 'admin' } },
   ];
-  assert.deepEqual(W.filter((r) => allowed(r, req)).map((r) => r.name), ['wishes', 'more', 'about']);
+  assert.deepEqual(
+    W.filter((r) => allowed(r, req)).map((r) => r.name),
+    ['wishes', 'more', 'about'],
+  );
   assert.equal(fallbackPath(W[0], req), '/wishes');
   assert.equal(fallbackPath(W[3], { is_admin: false }), '/more');
   assert.deepEqual(moreEntries(W, 'workshop', req), []);
-  assert.deepEqual(moreEntries(W, 'end', req).map((r) => r.name), ['about']);
+  assert.deepEqual(
+    moreEntries(W, 'end', req).map((r) => r.name),
+    ['about'],
+  );
   // admins and users are not limited by the flag
   assert.equal(allowed(W[0], { is_admin: false }), true);
 });
@@ -70,7 +82,22 @@ test('Seitenregister: Wunschkonten bekommen nur ausgewählte Seiten', async () =
   // routes.js loads the pages through lib/lazy.svelte.js (Svelte runes), so read the paths as text
   const { readFileSync } = await import('node:fs');
   const src = readFileSync(new URL('../pages/routes.js', import.meta.url), 'utf8');
-  const open = [...src.matchAll(/\{ path: '([^']+)'[^\n]*requester: true/g)].map((m) => m[1]).sort();
-  assert.deepEqual(open, ['/library', '/more', '/more/about', '/more/account', '/more/accounts', '/more/appearance',
-    '/more/notifications', '/print', '/search', '/wishes']);
+  // one route per match: from its path up to the next path, on one line or spread over several
+  const open = [...src.matchAll(/path: '([^']+)'((?:(?!path: ')[\s\S])*)/g)]
+    .filter((m) => /requester: true/.test(m[2]))
+    .map((m) => m[1])
+    .sort();
+  assert.deepEqual(open, [
+    '/library',
+    '/more',
+    '/more/about',
+    '/more/account',
+    '/more/accounts',
+    '/more/appearance',
+    '/more/hints',
+    '/more/notifications',
+    '/print',
+    '/search',
+    '/wishes',
+  ]);
 });

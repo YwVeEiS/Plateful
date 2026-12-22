@@ -13,19 +13,22 @@ export default {
       layer_height: {
         what: 'How thick each printed layer is. The model is built layer by layer from the bottom up.',
         when: 'When the print should look finer or be done sooner.',
-        effect: 'Thinner layers: smoother curves and slopes, but the print takes longer. Thicker layers: faster, but the steps show more.',
+        effect:
+          'Thinner layers: smoother curves and slopes, but the print takes longer. Thicker layers: faster, but the steps show more.',
         example: '0.2 mm fits almost always. 0.12 mm for figures, 0.28 mm for quick brackets.',
       },
       initial_layer_print_height: {
         what: 'How thick the very first layer on the bed is.',
         when: 'Rarely. At most when the first layer doesn’t stick well.',
-        effect: 'A bit thicker forgives an uneven bed and sticks better. Too thin can leave gaps or the nozzle scrapes the bed.',
+        effect:
+          'A bit thicker forgives an uneven bed and sticks better. Too thin can leave gaps or the nozzle scrapes the bed.',
         example: '0.2 mm is the usual value for a 0.4 mm nozzle.',
       },
       seam_position: {
         what: 'Where each loop of the outer wall starts and ends. A small seam stays visible at that spot.',
         when: 'When the seam is on a side people will see.',
-        effect: '“Aligned” and “Back” put the seam in one line, often on an edge. “Random” spreads small dots over the whole surface.',
+        effect:
+          '“Aligned” and “Back” put the seam in one line, often on an edge. “Random” spreads small dots over the whole surface.',
         example: 'For a vase pick “Back” and turn the nice side to the front.',
       },
       ironing_type: {
@@ -37,13 +40,15 @@ export default {
       wall_generator: {
         what: 'How walls are calculated. “Arachne” adapts the line width, “Classic” always prints lines of the same width.',
         when: 'Rarely. Arachne is usually better for fine details and text.',
-        effect: 'Arachne fills narrow spots more cleanly and leaves fewer gaps. Classic is sometimes a little more even on simple, boxy parts.',
+        effect:
+          'Arachne fills narrow spots more cleanly and leaves fewer gaps. Classic is sometimes a little more even on simple, boxy parts.',
         example: 'Raised text with thin strokes: Arachne.',
       },
       fuzzy_skin: {
         what: 'Fuzzy skin: the nozzle jitters slightly along the outer wall. The sides look matte and feel grippy.',
         when: 'For handles or to hide layer lines.',
-        effect: 'Rough and grippy instead of smooth. Dimensions get a little less exact, the print takes a little longer.',
+        effect:
+          'Rough and grippy instead of smooth. Dimensions get a little less exact, the print takes a little longer.',
         example: 'A tool handle that shouldn’t slip out of your hand.',
       },
       elefant_foot_compensation: {
@@ -62,7 +67,8 @@ export default {
       wall_loops: {
         what: 'How many lines side by side make up the outer wall.',
         when: 'When a part should be stronger. Walls add more strength than more infill.',
-        effect: 'More walls: clearly stronger, uses more material and time. Fewer: lighter and faster, but more fragile.',
+        effect:
+          'More walls: clearly stronger, uses more material and time. Fewer: lighter and faster, but more fragile.',
         example: '2–3 walls are enough for decor, 4–5 for brackets and parts with screws.',
       },
       top_shell_layers: {
@@ -86,13 +92,15 @@ export default {
       sparse_infill_pattern: {
         what: 'The shape of the grid inside.',
         when: 'Rarely. The default usually fits.',
-        effect: 'Gyroid and Cubic hold well from all directions. Grid and Line are fast. Lightning only supports the top and is the fastest, but barely takes load.',
+        effect:
+          'Gyroid and Cubic hold well from all directions. Grid and Line are fast. Lightning only supports the top and is the fastest, but barely takes load.',
         example: 'Gyroid for a bracket, Lightning for a figure.',
       },
       top_surface_pattern: {
         what: 'The pattern used to fill the topmost layer.',
         when: 'When the top is a visible surface.',
-        effect: 'Monotonic gives an even surface without stripes. Concentric follows the shape, e.g. circles. The other patterns are mostly a matter of taste.',
+        effect:
+          'Monotonic gives an even surface without stripes. Concentric follows the shape, e.g. circles. The other patterns are mostly a matter of taste.',
         example: 'The top of a round coaster: Concentric.',
       },
       only_one_wall_top: {
@@ -142,7 +150,8 @@ export default {
       support_type: {
         what: 'What the supports under overhangs look like. You break supports off after printing.',
         when: 'When supports are hard to remove or use too much material.',
-        effect: 'Tree: grows like branches to the overhangs, uses less material and comes off more easily. Normal: straight supports, good for large flat overhangs. “Painted only”: only where you marked supports.',
+        effect:
+          'Tree: grows like branches to the overhangs, uses less material and comes off more easily. Normal: straight supports, good for large flat overhangs. “Painted only”: only where you marked supports.',
         example: 'A figure with outstretched arms: Tree.',
       },
       support_threshold_angle: {
@@ -154,7 +163,8 @@ export default {
       support_top_z_distance: {
         what: 'The gap between the support and the model above it.',
         when: 'When supports are hard to remove or the underside looks ugly.',
-        effect: 'Larger: supports come off more easily, the underside gets rougher. Smaller: nicer underside, but the support sticks harder.',
+        effect:
+          'Larger: supports come off more easily, the underside gets rougher. Smaller: nicer underside, but the support sticks harder.',
         example: '0.2 mm with PLA is a good start.',
       },
       brim_width: {
@@ -173,7 +183,8 @@ export default {
       nozzle_temperature: {
         what: 'How hot the nozzle is once the first layer is done.',
         when: 'When layers don’t stick together well, strings appear or the print is shiny where it should be matte.',
-        effect: 'Hotter: layers bond better, but more strings and blobs. Cooler: fewer strings, but parts get more brittle.',
+        effect:
+          'Hotter: layers bond better, but more strings and blobs. Cooler: fewer strings, but parts get more brittle.',
         example: 'PLA usually 200–220 °C, PETG 230–250 °C. Check the values on the spool.',
       },
       nozzle_temperature_initial_layer: {
@@ -215,7 +226,8 @@ export default {
       filament_max_volumetric_speed: {
         what: 'How much filament the nozzle can melt per second at most. Slicing slows the print down so it stays below this limit.',
         when: 'With new filament, or when walls get weak at high speed. Best found with a calibration.',
-        effect: 'Higher: faster prints, but if it’s too high the filament doesn’t fully melt and parts get weak. Lower: safe, but slower.',
+        effect:
+          'Higher: faster prints, but if it’s too high the filament doesn’t fully melt and parts get weak. Lower: safe, but slower.',
         example: 'Regular PLA about 15–20 mm³/s, high-speed PLA a lot more.',
       },
       enable_pressure_advance: {
@@ -279,6 +291,18 @@ export default {
         effect: 'Faster: fewer strings. Too fast: the extruder may grind the filament.',
         example: 'Direct drive usually 30 to 40 mm/s.',
       },
+      filament_shrink: {
+        what: 'Some materials shrink as they cool down. This value says how big a part still is afterwards. Plateful prints it a bit bigger to make up for it.',
+        when: 'For ASA, ABS, PA and PC when sizes must be exact. The shrinkage test under Calibrate measures the value.',
+        effect: 'Lower: the part is printed a bit bigger. 100 % means no compensation.',
+        example: 'ABS often 99.3 to 99.6 %, PLA 100 %.',
+      },
+      filament_shrinkage_compensation_z: {
+        what: 'Like shrinkage compensation XY, but for the height of the part.',
+        when: 'Only when the height must be exact too. The shrinkage test measures it as well.',
+        effect: 'Lower: the part is printed a bit taller. 100 % means no compensation.',
+        example: 'Usually 100 %, for ABS sometimes 99.5 %.',
+      },
       // Other
       enable_prime_tower: {
         what: 'A small tower next to the model. At every color change the printer first prints a bit there until the new color comes out clean.',
@@ -295,7 +319,8 @@ export default {
       print_sequence: {
         what: 'With several parts on the bed: all parts layer by layer at the same time, or one part completely finished after the other.',
         when: 'When many small parts are on the bed and one failure shouldn’t ruin all of them.',
-        effect: 'Object by object: less travel, a failure only hits one part. Only works with low parts though, because the print head would hit finished parts otherwise.',
+        effect:
+          'Object by object: less travel, a failure only hits one part. Only works with low parts though, because the print head would hit finished parts otherwise.',
         example: 'Ten flat key tags: object by object.',
       },
     },

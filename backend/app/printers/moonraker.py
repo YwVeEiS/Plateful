@@ -8,9 +8,12 @@ not available or drops, HTTP polling (every 2 s while printing, else 5 s) takes 
 tried again with a growing backoff. Actions, files, discovery and metadata stay on HTTP.
 Tools and loaded filament come from `print_task_config` (U1, RFID), the load state from
 `filament_feed left|right`.
+A QIDI Box (qidibox.py, experimental) is read from Klipper's `save_variables`: its lanes become the tools and
+the lane of each filament is set with SAVE_VARIABLE right before the normal print start.
 Print start on the U1 with `SDCARD_PRINT_FILE_WITH_PARAMETERS … MAP_TABLE=[[filament, tool], …]`:
 the printer distributes the colours to the tools itself (like `ams_mapping` on Bambu).
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -19,26 +22,56 @@ import logging
 import re
 import time
 from pathlib import Path
+from typing import Any
 from urllib.parse import quote
 
 import httpx
 import websockets
 
-from . import slots
-from .base import SPEED_LEVELS, Adapter, PrinterError, empty_state
+from ..background import LogThrottle, stop_task
+from . import qidibox, slots
+from .base import SPEED_LEVELS, Adapter, OnChange, PrinterError, empty_state
+from .types import JSON, Camera, Capabilities, JobOptions, PrinterState, Refill, Status, Temps, Tool
+
+# filament_feed of the U1 per extruder index
+Feed = dict[int, JSON]
 
 log = logging.getLogger("plateful.moonraker")
+_errors = LogThrottle(log)
 
-STATUS = {"standby": "idle", "printing": "printing", "paused": "paused", "complete": "finished",
-          "cancelled": "idle", "error": "error"}
+# The printer is off, unreachable or answered nonsense: expected, logged in one line. Anything else in the polling
+# loop is a bug and also gets a (throttled) traceback.
+_UNREACHABLE = (httpx.HTTPError, OSError, TimeoutError, ValueError, websockets.WebSocketException)
+# A single optional query (nozzle, camera, metadata, macros, console) failed or came back in an unexpected shape
+_ANSWER_ERRORS = (httpx.HTTPError, ValueError, TypeError, KeyError, IndexError, AttributeError)
+
+STATUS: dict[str, Status] = {
+    "standby": "idle",
+    "printing": "printing",
+    "paused": "paused",
+    "complete": "finished",
+    "cancelled": "idle",
+    "error": "error",
+}
 # Klipper objects of the state; None = all fields
 OBJECTS: dict[str, list[str] | None] = {
-    "print_stats": None, "virtual_sdcard": None, "display_status": None, "heater_bed": None, "webhooks": None,
-    "toolhead": ["extruder", "homed_axes"], "gcode_move": ["speed_factor"], "print_task_config": None,
-    "filament_detect": None, "filament_feed left": None, "filament_feed right": None,
-    "temperature_sensor cavity": None}
-HIDDEN_MACRO = re.compile(r"^(_|INNER_|T\d+$|SM_PRINT_|PRINT_START|PRINT_END|PRINT_PRESTART|SET_PRINT_STATS|"
-                          r"FEEDING_RUNOUT|CONTROL_|FEED_HANG|CANCEL_PRINT$|PAUSE$|RESUME$)")
+    "print_stats": None,
+    "virtual_sdcard": None,
+    "display_status": None,
+    "heater_bed": None,
+    "webhooks": None,
+    "toolhead": ["extruder", "homed_axes"],
+    "gcode_move": ["speed_factor"],
+    "print_task_config": None,
+    "filament_detect": None,
+    "filament_feed left": None,
+    "filament_feed right": None,
+    "temperature_sensor cavity": None,
+}
+HIDDEN_MACRO = re.compile(
+    r"^(_|INNER_|T\d+$|SM_PRINT_|PRINT_START|PRINT_END|PRINT_PRESTART|SET_PRINT_STATS|"
+    r"FEEDING_RUNOUT|CONTROL_|FEED_HANG|CANCEL_PRINT$|PAUSE$|RESUME$)"
+)
 TEMP_REPORT = re.compile(r"^(ok\s+)?(B|T\d?):\s*-?\d")
 UPLOAD_DIR = "plateful"
 
@@ -54,8 +87,32 @@ REFILL_DECIDE_S = 45  # paused on runout with action IDLE this long: the printer
 # counts as good (backoff starts from the minimum again)
 WS_BACKOFF_MIN, WS_BACKOFF_MAX, WS_STABLE_S = 5.0, 300.0, 60.0
 WS_OPEN_TIMEOUT = 5
+# keepalive: a socket that stopped answering (Wi-Fi gone, printer off without closing) is closed after about 20 s
+WS_PING_INTERVAL, WS_PING_TIMEOUT = 10.0, 10.0
 WS_MAX_SIZE = 16 << 20  # exclude_object polygons of a full plate can be large
 KLIPPY_GONE = ("notify_klippy_disconnected", "notify_klippy_shutdown", "notify_klippy_ready")
+
+
+# Moonraker webcam services whose stream_url is an MJPEG stream (https://moonraker.readthedocs.io, webcams)
+MJPEG_SERVICES = {"mjpegstreamer", "mjpegstreamer-adaptive", "uv4l-mjpeg"}
+
+
+def mjpeg_stream_url(cam: JSON, snapshot_url: str) -> str | None:
+    """MJPEG stream of a Moonraker webcam for live viewers (the still image is only polled without one).
+    camera-streamer (e.g. Snapmaker U1) announces its WebRTC address, but serves MJPEG next to the still image:
+    …/snapshot.jpg → …/stream.mjpg (…/snapshot → …/stream). The relay checks the answer and falls back to polling."""
+    service = (cam.get("service") or "").lower()
+    stream = cam.get("stream_url") or ""
+    if service in MJPEG_SERVICES and stream:
+        if stream.startswith("/"):
+            base = snapshot_url.split("/", 3)
+            return f"{base[0]}//{base[2]}{stream}" if len(base) > 2 else None
+        return stream if stream.startswith("http") else None
+    if service.startswith("webrtc-camerastreamer"):
+        head, _, tail = snapshot_url.rpartition("/")
+        name = {"snapshot.jpg": "stream.mjpg", "snapshot": "stream"}.get(tail.split("?")[0])
+        return f"{head}/{name}" if head and name else None
+    return None
 
 
 class _Resubscribe(Exception):
@@ -66,16 +123,18 @@ def _query_string(objects: dict[str, list[str] | None]) -> str:
     return "&".join(quote(o) + ("=" + ",".join(f) if f else "") for o, f in objects.items())
 
 
-def _targets(temps) -> object:
+def _targets(temps: object) -> object:
     """Temperatures without the current values: targets and which heaters exist."""
     if not isinstance(temps, dict):
         return temps
-    def strip(v):
+
+    def strip(v: object) -> object:
         return {**v, "cur": None} if isinstance(v, dict) else v
+
     return {k: [strip(x) for x in v] if isinstance(v, list) else strip(v) for k, v in temps.items()}
 
 
-def _merge(cache: dict, diff: dict) -> None:
+def _merge(cache: JSON, diff: JSON) -> None:
     """notify_status_update sends only the changed fields of each object; values replace whole fields."""
     for obj, fields in diff.items():
         if isinstance(fields, dict):
@@ -88,32 +147,74 @@ def _rgba_to_hex(v: str | None) -> str | None:
     return "#" + v[:6].upper()
 
 
+U1_MODEL = "snapmaker_u1"  # built-in model id (prefix): the printer detected before it's connected
+U1_CAPS: Capabilities = {
+    "bed_level_option": True,
+    "timelapse_option": True,
+    "manual_lanes": False,
+    "filament_system": "toolchanger",
+}
+
+
 class MoonrakerAdapter(Adapter):
     protocol = "moonraker"
+    CAPS = {
+        "manual_lanes": True,
+        "spool_link": True,
+        "skip_objects": "defined",
+        "temp_control": True,
+        "fan_control": "always",
+        "speed_levels": 4,
+        "jog": True,
+        "gcode_console": "log",
+        "macros": True,
+        "filament_load": True,
+        "filament_unload": "slot",
+        "timelapses": True,
+    }
 
-    def __init__(self, printer, on_change):
+    @classmethod
+    def static_capabilities(cls, printer: JSON) -> Capabilities:
+        caps = super().static_capabilities(printer)
+        if str(printer.get("model") or "").startswith(U1_MODEL):
+            caps.update(U1_CAPS)
+        return caps
+
+    def capabilities(self, printer: JSON | None = None) -> Capabilities:
+        caps = super().capabilities(printer)
+        if self._u1:  # MAP_TABLE, BED_LEVEL and TIME_LAPSE_CAMERA of SDCARD_PRINT_FILE_WITH_PARAMETERS
+            caps.update(U1_CAPS)
+            caps["can_remap"] = True
+        elif self._box:  # value_t variables (SAVE_VARIABLE) before the start
+            caps.update({"can_remap": True, "filament_system": "qidi_box", "experimental": "qidi"})
+        return caps
+
+    def __init__(self, printer: JSON, on_change: OnChange) -> None:
         super().__init__(printer, on_change)
         port = printer.get("port") or 7125
         self.base = f"http://{printer['host']}:{port}"
         self.client: httpx.AsyncClient | None = None
-        self.task: asyncio.Task | None = None
-        self._meta: dict[str, dict] = {}
+        self.task: asyncio.Task[None] | None = None
+        self._meta: dict[str, JSON] = {}
         self._fails = 0
         self._objects: list[str] | None = None
-        self._printer_objects: list[dict] = []
+        self._printer_objects: list[JSON] = []
         self._subscribe: dict[str, list[str] | None] = dict(OBJECTS)
         self._query = _query_string(self._subscribe)
-        self._status: dict[str, dict] = {}  # last full status (WebSocket cache)
+        self._status: dict[str, JSON] = {}  # last full status (WebSocket cache)
         self.link: str | None = None  # "ws" while the WebSocket delivers the state, else "http" (polling)
         self._ws_retry_at = 0.0
         self._ws_backoff = WS_BACKOFF_MIN
         self._applied_at = 0.0  # when the WebSocket state was last passed on
         self._leds: list[str] = []
-        self._fans: dict[str, str] = {}      # display name → Klipper object
+        self._fans: dict[str, str] = {}  # display name → Klipper object
         self._extruders: list[str] = []
         self._wake = asyncio.Event()
-        self._camera: dict | None = None
+        self._camera: Camera | None = None
         self._u1 = False  # Snapmaker U1: print_task_config, MAP_TABLE
+        self._box = False  # QIDI Box in use (save_variables): lanes as tools, value_t mapping at the start
+        self._filas: qidibox.Filas | None = None  # the QIDI printer's filament, colour and vendor lists
+        self._filas_retry = 0.0  # monotonic time to fetch the lists again after a failure
         self._nozzle: str | None = None  # nozzle_diameter of [extruder] in the Klipper config
         self._paused_at: float | None = None  # since when print_stats says "paused" (automatic refill)
 
@@ -122,22 +223,25 @@ class MoonrakerAdapter(Adapter):
         self.task = asyncio.create_task(self._loop(), name=f"moonraker-{self.id}")
 
     async def stop(self) -> None:
-        if self.task:
-            self.task.cancel()
-            try:
-                await self.task
-            except (asyncio.CancelledError, Exception):  # noqa: BLE001
-                pass
-        if self.client:
-            await self.client.aclose()
+        await stop_task(self.task)
+        c, self.client = self.client, None
+        if c is not None:
+            await c.aclose()
+
+    def _api(self) -> httpx.AsyncClient:
+        if self.client is None:
+            raise PrinterError("printer_offline")
+        return self.client
 
     async def _discover(self) -> None:
         """Once per connection: which extruders, fans, lights, camera does the printer have?"""
-        r = await self.client.get("/printer/objects/list")
+        r = await self._api().get("/printer/objects/list")
         r.raise_for_status()
         objs = r.json()["result"]["objects"]
         self._objects = objs
         self._u1 = "print_task_config" in objs
+        self._box = False
+        self._filas, self._filas_retry = None, 0.0
         self._extruders = sorted(o for o in objs if re.fullmatch(r"extruder\d*", o))
         self._leds = [o for o in objs if o.split(" ")[0] in ("led", "neopixel", "dotstar")]
         self._fans = {}
@@ -147,33 +251,44 @@ class MoonrakerAdapter(Adapter):
             if o.startswith("fan_generic "):
                 self._fans[o.split(" ", 1)[1].removesuffix("_fan")] = o
         try:
-            c = await self.client.get("/printer/objects/query?configfile=settings")
-            ext = ((c.json().get("result", {}).get("status", {}).get("configfile") or {}).get("settings") or {}).get("extruder") or {}
+            c = await self._api().get("/printer/objects/query?configfile=settings")
+            ext = ((c.json().get("result", {}).get("status", {}).get("configfile") or {}).get("settings") or {}).get(
+                "extruder"
+            ) or {}
             nd = ext.get("nozzle_diameter")
             self._nozzle = f"{float(nd):g}" if nd not in (None, "") else None
-        except Exception:  # noqa: BLE001
+        except _ANSWER_ERRORS:
             self._nozzle = None
         extra = self._extruders + self._leds + list(self._fans.values())
         if "exclude_object" in objs:
             extra.append("exclude_object")
         if "machine_state_manager" in objs:
             extra.append("machine_state_manager")
+        if "save_variables" in objs and not self._u1:
+            extra.append("save_variables")  # QIDI Box: lanes and their filament
         self._subscribe = {**OBJECTS, **{o: None for o in extra}}
         self._query = _query_string(self._subscribe)
         try:
-            w = await self.client.get("/server/webcams/list")
+            w = await self._api().get("/server/webcams/list")
             cams = [c for c in w.json().get("result", {}).get("webcams", []) if c.get("enabled", True)]
             if cams and cams[0].get("snapshot_url"):
-                url = cams[0]["snapshot_url"]
-                if url.startswith("/"):
-                    url = f"http://{self.printer['host']}{url}"
-                self._camera = {"kind": "snapshot", "url": url, "flip_h": cams[0].get("flip_horizontal", False),
-                                "flip_v": cams[0].get("flip_vertical", False), "rotation": cams[0].get("rotation", 0)}
-        except Exception:  # noqa: BLE001
+                url = self._abs_url(cams[0]["snapshot_url"])
+                self._camera = {
+                    "kind": "snapshot",
+                    "url": url,
+                    "stream_url": mjpeg_stream_url(cams[0], url),
+                    "flip_h": cams[0].get("flip_horizontal", False),
+                    "flip_v": cams[0].get("flip_vertical", False),
+                    "rotation": cams[0].get("rotation", 0),
+                }
+        except _ANSWER_ERRORS:
             self._camera = None
 
-    def camera(self) -> dict | None:
+    def camera(self) -> Camera | None:
         return self._camera
+
+    def _abs_url(self, url: str) -> str:
+        return f"http://{self.printer['host']}{url}" if url.startswith("/") else url
 
     async def _loop(self) -> None:
         while True:
@@ -184,14 +299,16 @@ class MoonrakerAdapter(Adapter):
                     await self._discover()
                     if time.monotonic() >= self._ws_retry_at:
                         continue  # printer is there: try the socket right away
-                r = await self.client.get(f"/printer/objects/query?{self._query}")
+                r = await self._api().get(f"/printer/objects/query?{self._query}")
                 r.raise_for_status()
                 status = r.json()["result"]["status"]
                 await self._changed(await self._normalize(status))
                 self._fails = 0
             except asyncio.CancelledError:
                 raise
-            except Exception as e:  # noqa: BLE001 – printer off, network gone
+            except Exception as e:  # noqa: BLE001 – printer off, network gone; the loop must keep polling
+                if not isinstance(e, _UNREACHABLE):
+                    _errors.exception(f"{self.id}:poll", "Klipper %s: polling", self.printer.get("host"))
                 self._fails += 1
                 if self._fails >= 2 and self.state["status"] != "offline":
                     log.info("Klipper %s not reachable: %s", self.printer.get("host"), e)
@@ -200,7 +317,7 @@ class MoonrakerAdapter(Adapter):
             # poll again right after a control command (_wake), otherwise on schedule
             try:
                 await asyncio.wait_for(self._wake.wait(), self._interval())
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 pass
             self._wake.clear()
 
@@ -217,10 +334,24 @@ class MoonrakerAdapter(Adapter):
         started = time.monotonic()
         subscribed = False
         try:
-            async with websockets.connect(self._ws_url(), open_timeout=WS_OPEN_TIMEOUT, ping_interval=10,
-                                          ping_timeout=10, close_timeout=2, max_size=WS_MAX_SIZE) as ws:
-                await ws.send(json.dumps({"jsonrpc": "2.0", "method": "printer.objects.subscribe",
-                                          "params": {"objects": self._subscribe}, "id": 1}))
+            async with websockets.connect(
+                self._ws_url(),
+                open_timeout=WS_OPEN_TIMEOUT,
+                ping_interval=WS_PING_INTERVAL,
+                ping_timeout=WS_PING_TIMEOUT,
+                close_timeout=2,
+                max_size=WS_MAX_SIZE,
+            ) as ws:
+                await ws.send(
+                    json.dumps(
+                        {
+                            "jsonrpc": "2.0",
+                            "method": "printer.objects.subscribe",
+                            "params": {"objects": self._subscribe},
+                            "id": 1,
+                        }
+                    )
+                )
                 while True:  # notifications may come before the answer
                     msg = json.loads(await asyncio.wait_for(ws.recv(), 10))
                     if msg.get("id") == 1:
@@ -241,9 +372,15 @@ class MoonrakerAdapter(Adapter):
         except _Resubscribe as e:
             log.info("Klipper %s: %s, discovering again", self.printer.get("host"), e)
             self._objects = None
-        except Exception as e:  # noqa: BLE001 – no socket, refused, dropped, timeout
-            log.info("Klipper %s: WebSocket %s: %s", self.printer.get("host"),
-                     "dropped" if subscribed else "not available", str(e) or type(e).__name__)
+        except Exception as e:  # noqa: BLE001 – no socket, refused, dropped, timeout; falls back to polling
+            if not isinstance(e, _UNREACHABLE):
+                _errors.exception(f"{self.id}:ws", "Klipper %s: WebSocket", self.printer.get("host"))
+            log.info(
+                "Klipper %s: WebSocket %s: %s",
+                self.printer.get("host"),
+                "dropped" if subscribed else "not available",
+                str(e) or type(e).__name__,
+            )
         finally:
             self.link = "http"
         if subscribed and time.monotonic() - started >= WS_STABLE_S:
@@ -254,14 +391,14 @@ class MoonrakerAdapter(Adapter):
             self._ws_retry_at = time.monotonic() + self._ws_backoff
             self._ws_backoff = min(self._ws_backoff * 2, WS_BACKOFF_MAX)
 
-    async def _ws_read(self, ws) -> None:
+    async def _ws_read(self, ws: Any) -> None:
         """Apply notify_status_update as it comes. On the polling schedule the state is evaluated anyway:
         time-based parts (the refill decision) and the held back temperatures."""
         while True:
             wait = max(0.0, self._applied_at + self._interval() - time.monotonic())
             try:
                 raw = await asyncio.wait_for(ws.recv(), wait)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 self._wake.clear()
                 await self._apply(force=True)
                 continue
@@ -284,7 +421,7 @@ class MoonrakerAdapter(Adapter):
         self._applied_at = time.monotonic()
         await self._changed(new)
 
-    def _only_temps(self, new: dict) -> bool:
+    def _only_temps(self, new: PrinterState) -> bool:
         if time.monotonic() - self._applied_at >= self._interval():
             return False
         if new.get("tools") != self.reported_tools:
@@ -293,16 +430,16 @@ class MoonrakerAdapter(Adapter):
             return False
         return _targets(new.get("temps")) == _targets(self.state.get("temps"))
 
-    async def _metadata(self, filename: str) -> dict:
+    async def _metadata(self, filename: str) -> JSON:
         if filename not in self._meta:
             try:
-                r = await self.client.get("/server/files/metadata", params={"filename": filename})
+                r = await self._api().get("/server/files/metadata", params={"filename": filename})
                 self._meta[filename] = r.json().get("result", {}) if r.status_code == 200 else {}
-            except Exception:  # noqa: BLE001
+            except _ANSWER_ERRORS:
                 return {}
         return self._meta[filename]
 
-    async def _normalize(self, s: dict) -> dict:
+    async def _normalize(self, s: JSON) -> PrinterState:
         st = empty_state()
         ps = s.get("print_stats", {})
         wh = s.get("webhooks", {})
@@ -342,7 +479,7 @@ class MoonrakerAdapter(Adapter):
         if status == "error":
             st["error"] = st["error"] or ps.get("message") or exc.get("message") or "error"
 
-        temps = {"nozzle": [], "bed": None, "chamber": None}
+        temps: Temps = {"nozzle": [], "bed": None, "chamber": None}
         for name in self._extruders or ["extruder"]:
             e = s.get(name)
             if e:
@@ -358,18 +495,38 @@ class MoonrakerAdapter(Adapter):
             st["nozzle"] = {"diameter": self._nozzle, "type": None}
 
         if not self._u1:
-            # any other Klipper printer: one tool per extruder or per lane set by hand, filament unknown
-            st["tools"] = [{"index": i, "label": str(i + 1), "type": None, "sub_type": None, "vendor": None,
-                            "color": None, "empty": False, "detected": False, "loaded": None, "remain": None,
-                            "spool_id": None, "card_uid": None, "weight": None}
-                           for i in range(max(1, len(self._extruders), self._lanes()))]
+            variables = (s.get("save_variables") or {}).get("variables") or {}
+            self._box = qidibox.box_count(variables) > 0
+            if self._box:
+                st["tools"] = qidibox.tools(variables, await self._qidi_filas())
+                st["changer"] = "qidi_box"
+            else:
+                # any other Klipper printer: one tool per extruder or per lane set by hand, filament unknown
+                st["tools"] = [
+                    {
+                        "index": i,
+                        "label": str(i + 1),
+                        "type": None,
+                        "sub_type": None,
+                        "vendor": None,
+                        "color": None,
+                        "empty": False,
+                        "detected": False,
+                        "loaded": None,
+                        "remain": None,
+                        "spool_id": None,
+                        "card_uid": None,
+                        "weight": None,
+                    }
+                    for i in range(max(1, len(self._extruders), self._lanes()))
+                ]
         ptc = s.get("print_task_config") or {}
-        feed = {}
+        feed: Feed = {}
         for side in ("left", "right"):
             for k, v in (s.get(f"filament_feed {side}") or {}).items():
                 if k.startswith("extruder"):
                     feed[int(k[8:] or 0)] = v
-        tools = st["tools"] if not self._u1 else []
+        tools: list[Tool] = st["tools"] if not self._u1 else []
         types = ptc.get("filament_type") or [] if self._u1 else []
         cards = ((s.get("filament_detect") or {}).get("info")) or []
         for i in range((len(types) or 4) if self._u1 else 0):
@@ -377,21 +534,23 @@ class MoonrakerAdapter(Adapter):
             empty = t.upper() == "NONE"
             fd = feed.get(i, {})
             channel = fd.get("channel_state")
-            tools.append({
-                "index": i,
-                "label": str(i + 1),
-                "type": None if empty else t,
-                "sub_type": None if empty else (_at(ptc.get("filament_sub_type"), i) or None),
-                "vendor": None if empty else (_at(ptc.get("filament_vendor"), i) or None),
-                "color": None if empty else _rgba_to_hex(_at(ptc.get("filament_color_rgba"), i)),
-                "empty": empty and not fd.get("filament_detected"),
-                "detected": bool(fd.get("filament_detected")),
-                "loaded": channel == "load_finish" if channel else None,
-                "remain": None,
-                "spool_id": _at(ptc.get("filament_spool_id"), i) or None,
-                "card_uid": None if empty else _card_uid(_at(cards, i)),
-                "weight": None,
-            })
+            tools.append(
+                {
+                    "index": i,
+                    "label": str(i + 1),
+                    "type": None if empty else t,
+                    "sub_type": None if empty else (_at(ptc.get("filament_sub_type"), i) or None),
+                    "vendor": None if empty else (_at(ptc.get("filament_vendor"), i) or None),
+                    "color": None if empty else _rgba_to_hex(_at(ptc.get("filament_color_rgba"), i)),
+                    "empty": empty and not fd.get("filament_detected"),
+                    "detected": bool(fd.get("filament_detected")),
+                    "loaded": channel == "load_finish" if channel else None,
+                    "remain": None,
+                    "spool_id": _at(ptc.get("filament_spool_id"), i) or None,
+                    "card_uid": None if empty else _card_uid(_at(cards, i)),
+                    "weight": None,
+                }
+            )
         st["tools"] = tools
 
         for led in self._leds:
@@ -405,8 +564,11 @@ class MoonrakerAdapter(Adapter):
         st["fans"] = {k: round((s.get(o) or {}).get("speed") or 0, 2) for k, o in self._fans.items()}
         st["homed"] = (s.get("toolhead") or {}).get("homed_axes") or ""
         ex = s.get("exclude_object") or {}
-        self._printer_objects = [{"id": o.get("name"), "polygon": o.get("polygon") or []}
-                                 for o in ex.get("objects") or [] if o.get("name")] if status in ("printing", "paused") else []
+        self._printer_objects = (
+            [{"id": o.get("name"), "polygon": o.get("polygon") or []} for o in ex.get("objects") or [] if o.get("name")]
+            if status in ("printing", "paused")
+            else []
+        )
         if self._printer_objects:
             st["skipped_objects"] = list(ex.get("excluded_objects") or [])
             st["current_object"] = ex.get("current_object")
@@ -417,7 +579,7 @@ class MoonrakerAdapter(Adapter):
             self._refill(st, s, ptc, feed)
         return st
 
-    def _refill(self, st: dict, s: dict, ptc: dict, feed: dict) -> None:
+    def _refill(self, st: PrinterState, s: JSON, ptc: JSON, feed: Feed) -> None:
         """U1 refills from another slot by itself: report it as printing with an info, not as a pause."""
         if st["status"] in ("printing", "paused", "preparing"):
             done = refills_done(ptc)
@@ -429,15 +591,29 @@ class MoonrakerAdapter(Adapter):
         now = time.monotonic()
         if self._paused_at is None:
             self._paused_at = now
-        info = refill_info(s.get("print_stats") or {}, s.get("machine_state_manager") or {}, ptc, feed,
-                           now - self._paused_at)
+        info = refill_info(
+            s.get("print_stats") or {}, s.get("machine_state_manager") or {}, ptc, feed, now - self._paused_at
+        )
         if info:
             st["status"], st["stage"], st["message"], st["refill"] = "printing", "refilling", None, info
 
+    async def _qidi_filas(self) -> qidibox.Filas:
+        """The QIDI printer's filament list, fetched once per connection (again after a minute if it failed)."""
+        if self._filas is None and time.monotonic() >= self._filas_retry:
+            try:
+                r = await self._api().get(qidibox.FILAS_URL)
+                if r.status_code == 200:
+                    self._filas = qidibox.parse_filas(r.text)
+                else:
+                    self._filas_retry = time.monotonic() + 60
+            except httpx.HTTPError:
+                self._filas_retry = time.monotonic() + 60
+        return self._filas or {}
+
     def _lanes(self) -> int:
         """Filament lanes set by hand in the printer settings (filament changers Klipper doesn't report),
-        0 = not set. Never on the U1: it reports its slots itself."""
-        if self._u1:
+        0 = not set. Never on the U1 or with a QIDI Box: they report their slots themselves."""
+        if self._u1 or self._box:
             return 0
         try:
             n = int((self.printer.get("settings") or {}).get("lanes") or 0)
@@ -454,7 +630,12 @@ class MoonrakerAdapter(Adapter):
     # --- Aktionen ----------------------------------------------------------------
     def check_mapping(self, mapping: list[int]) -> None:
         """Lanes set by hand: the printer gets the G-code as sliced and can't switch lanes, so filament n
-        has to come from lane n."""
+        has to come from lane n. QIDI Box: any lane, but only 16 filaments (value_t0 … value_t15)."""
+        if self._box:
+            used = [i + 1 for i, m in enumerate(mapping) if m is not None and m >= 0]
+            if any(i > qidibox.MAX_TOOLS for i in used):
+                raise PrinterError("box_too_many_filaments", str(qidibox.MAX_TOOLS), max=qidibox.MAX_TOOLS)
+            return
         if not self._lanes():
             return
         wrong = [i + 1 for i, m in enumerate(mapping) if m is not None and m >= 0 and m != i]
@@ -464,16 +645,16 @@ class MoonrakerAdapter(Adapter):
     def check_ready(self, mapping: list[int]) -> None:
         super().check_ready(mapping)
         tools = {t["index"]: t for t in self.state.get("tools", [])}
-        not_loaded = [m + 1 for m in mapping if m >= 0 and tools.get(m, {}).get("loaded") is False]
+        not_loaded = [m + 1 for m in mapping if m >= 0 and m in tools and tools[m].get("loaded") is False]
         if not_loaded:
             raise PrinterError("tool_not_loaded", ",".join(map(str, not_loaded)), tools=not_loaded)
 
     # --- Timelapse: Moonraker root "timelapse" (MP4 and JPG with the same name) ---
-    async def timelapses(self) -> list[dict]:
+    async def timelapses(self) -> list[JSON]:
         if not self.client:
             raise PrinterError("printer_offline")
         try:
-            r = await self.client.get("/server/files/list", params={"root": "timelapse"})
+            r = await self._api().get("/server/files/list", params={"root": "timelapse"})
         except httpx.HTTPError as e:
             raise PrinterError("printer_offline", str(e)) from None
         if r.status_code == 404:
@@ -486,16 +667,23 @@ class MoonrakerAdapter(Adapter):
             if not n.lower().endswith((".mp4", ".webm", ".mkv")) or "/" in n:
                 continue
             jpg = n.rsplit(".", 1)[0] + ".jpg"
-            out.append({"name": n, "size": f.get("size"), "modified": f.get("modified"),
-                        "thumb": jpg if jpg in names else None})
+            out.append(
+                {
+                    "name": n,
+                    "size": f.get("size"),
+                    "modified": f.get("modified"),
+                    "thumb": jpg if jpg in names else None,
+                }
+            )
         return out
 
-    async def timelapse_fetch(self, name: str, dest) -> None:
+    async def timelapse_fetch(self, name: str, dest: Path) -> None:
         if not self.client:
             raise PrinterError("printer_offline")
         try:
-            async with self.client.stream("GET", f"/server/files/timelapse/{quote(name)}",
-                                          timeout=httpx.Timeout(600, connect=5)) as r:
+            async with self.client.stream(
+                "GET", f"/server/files/timelapse/{quote(name)}", timeout=httpx.Timeout(600, connect=5)
+            ) as r:
                 if r.status_code >= 300:
                     raise PrinterError("timelapse_not_found")
                 with open(dest, "wb") as fh:
@@ -508,7 +696,7 @@ class MoonrakerAdapter(Adapter):
         if not self.client:
             return None
         try:
-            r = await self.client.get(f"/server/files/timelapse/{quote(thumb)}")
+            r = await self._api().get(f"/server/files/timelapse/{quote(thumb)}")
         except httpx.HTTPError:
             return None
         return r.content if r.status_code < 300 else None
@@ -518,13 +706,13 @@ class MoonrakerAdapter(Adapter):
             raise PrinterError("printer_offline")
         for n in [name] + ([thumb] if thumb else []):
             try:
-                r = await self.client.delete(f"/server/files/timelapse/{quote(n)}")
+                r = await self._api().delete(f"/server/files/timelapse/{quote(n)}")
             except httpx.HTTPError as e:
                 raise PrinterError("printer_offline", str(e)) from None
             if r.status_code >= 300 and r.status_code != 404:
                 raise PrinterError("timelapse_delete_failed", r.text[:200])
 
-    async def send_job(self, path, remote_name: str, mapping: list[int], start: bool, options: dict) -> str:
+    async def send_job(self, path: Path, remote_name: str, mapping: list[int], start: bool, options: JobOptions) -> str:
         if not self.client:
             raise PrinterError("printer_offline")
         remote = f"{UPLOAD_DIR}/{remote_name}"
@@ -532,17 +720,23 @@ class MoonrakerAdapter(Adapter):
             self.check_mapping(mapping)
         try:
             with open(path, "rb") as fh:
-                r = await self.client.post(
-                    "/server/files/upload", data={"root": "gcodes", "path": UPLOAD_DIR},
+                r = await self._api().post(
+                    "/server/files/upload",
+                    data={"root": "gcodes", "path": UPLOAD_DIR},
                     files={"file": (remote_name, fh, "application/octet-stream")},
-                    timeout=httpx.Timeout(600, connect=5))
+                    timeout=httpx.Timeout(600, connect=5),
+                )
             if r.status_code >= 300:
                 raise PrinterError("upload_failed", r.text[:200])
         except httpx.HTTPError as e:
             raise PrinterError("upload_failed", str(e)) from None
         if start and not self._u1:
+            if self._box:
+                # stored in the printer's variables file: stays set after this print
+                for cmd in qidibox.map_commands(mapping):
+                    await self._gcode(cmd)
             try:
-                r = await self.client.post("/printer/print/start", params={"filename": remote}, timeout=120)
+                r = await self._api().post("/printer/print/start", params={"filename": remote}, timeout=120)
             except httpx.HTTPError as e:
                 raise PrinterError("printer_offline", str(e)) from None
             if r.status_code >= 300:
@@ -562,8 +756,9 @@ class MoonrakerAdapter(Adapter):
 
     async def _gcode(self, script: str, timeout: float = 30) -> None:
         try:
-            r = await self.client.post("/printer/gcode/script", params={"script": script},
-                                       timeout=httpx.Timeout(timeout, connect=5))
+            r = await self._api().post(
+                "/printer/gcode/script", params={"script": script}, timeout=httpx.Timeout(timeout, connect=5)
+            )
         except httpx.HTTPError as e:
             raise PrinterError("printer_unreachable", str(e)) from None
         if r.status_code >= 300:
@@ -574,7 +769,7 @@ class MoonrakerAdapter(Adapter):
             raise PrinterError("printer_refused", str(msg)[:300])
         self._wake.set()
 
-    async def control(self, kind: str, args: dict) -> None:
+    async def control(self, kind: str, args: JSON) -> None:
         if not self.client or self.state["status"] == "offline":
             raise PrinterError("printer_offline")
         if kind == "light":
@@ -642,14 +837,14 @@ class MoonrakerAdapter(Adapter):
         else:
             raise PrinterError("invalid_action")
 
-    async def set_filament(self, index: int, entry: dict, info: dict) -> None:
+    async def set_filament(self, index: int, entry: JSON, info: JSON) -> None:
         """U1 with the extended firmware: set the channel's filament like on the printer's screen."""
         if not self._u1:
             raise PrinterError("not_supported")
         if not self.client or self.state["status"] == "offline":
             raise PrinterError("printer_offline")
         try:
-            r = await self.client.post("/printer/filament_detect/set", json=slots.u1_body(index, entry, info))
+            r = await self._api().post("/printer/filament_detect/set", json=slots.u1_body(index, entry, info))
         except httpx.HTTPError as e:
             raise PrinterError("printer_unreachable", str(e)) from None
         if r.status_code == 404:
@@ -668,35 +863,38 @@ class MoonrakerAdapter(Adapter):
         """Link a Spoolman spool to the channel (SpoolLink); after that Moonraker books the usage itself."""
         await self._gcode(f"SET_SPOOL_ID CHANNEL={int(index)} SPOOL_ID={int(spool_id or 0)}")
 
-    async def macros(self) -> list[dict]:
+    async def macros(self) -> list[JSON]:
         if not self.client:
             return []
         names = [o[12:] for o in (self._objects or []) if o.startswith("gcode_macro ")]
         names = [n for n in names if not HIDDEN_MACRO.match(n.upper())]
         desc: dict[str, str] = {}
         try:
-            r = await self.client.get("/printer/objects/query?configfile=settings")
+            r = await self._api().get("/printer/objects/query?configfile=settings")
             settings = r.json()["result"]["status"]["configfile"]["settings"]
             for n in names:
                 d = (settings.get(f"gcode_macro {n.lower()}") or {}).get("description") or ""
                 if d and d != "G-Code macro":
                     desc[n] = d
-        except Exception:  # noqa: BLE001
+        except _ANSWER_ERRORS:
             pass
         return [{"name": n, "description": desc.get(n, "")} for n in sorted(names)]
 
-    async def console(self) -> list[dict]:
+    async def console(self) -> list[JSON]:
         if not self.client:
             return []
         try:
-            r = await self.client.get("/server/gcode_store", params={"count": 150})
+            r = await self._api().get("/server/gcode_store", params={"count": 150})
             items = r.json().get("result", {}).get("gcode_store", [])
-        except Exception:  # noqa: BLE001
+        except _ANSWER_ERRORS:
             return []
-        return [{"time": i.get("time"), "type": i.get("type"), "text": i.get("message", "")} for i in items
-                if not (i.get("type") == "response" and TEMP_REPORT.match(i.get("message", "")))]
+        return [
+            {"time": i.get("time"), "type": i.get("type"), "text": i.get("message", "")}
+            for i in items
+            if not (i.get("type") == "response" and TEMP_REPORT.match(i.get("message", "")))
+        ]
 
-    def printer_objects(self) -> list[dict]:
+    def printer_objects(self) -> list[JSON]:
         return self._printer_objects
 
     async def skip_objects(self, ids: list[str]) -> None:
@@ -718,25 +916,28 @@ class MoonrakerAdapter(Adapter):
         if action not in paths:
             raise PrinterError("invalid_action")
         try:
-            r = await self.client.post(paths[action])
+            r = await self._api().post(paths[action])
         except httpx.HTTPError as e:
             raise PrinterError("printer_unreachable", str(e)) from None
         if r.status_code >= 300:
             raise PrinterError("printer_refused", r.text[:300])
 
 
-def _label(i) -> str | None:
+def _label(i: object) -> str | None:
     return str(i + 1) if isinstance(i, int) and i >= 0 else None
 
 
-def refills_done(ptc: dict) -> list[dict]:
+def refills_done(ptc: JSON) -> list[Refill]:
     """Slots the printer has replaced in this print: extruders_replenished[old] = new."""
     rep = ptc.get("extruders_replenished") or []
-    return [{"from": _label(i), "to": _label(r)} for i, r in enumerate(rep)
-            if isinstance(r, int) and 0 <= r < len(rep) and r != i]
+    return [
+        {"from": _label(i), "to": _label(r)}
+        for i, r in enumerate(rep)
+        if isinstance(r, int) and 0 <= r < len(rep) and r != i
+    ]
 
 
-def refill_info(ps: dict, msm: dict, ptc: dict, feed: dict, paused_for: float) -> dict | None:
+def refill_info(ps: JSON, msm: JSON, ptc: JSON, feed: Feed, paused_for: float) -> Refill | None:
     """While print_stats is "paused": is the U1 refilling by itself? {"from": "4", "to": "3" | None} or None.
 
     Sure once the action code is PRINT_REPLENISHING. In the seconds before (runout reported, action still
@@ -762,7 +963,7 @@ def refill_info(ps: dict, msm: dict, ptc: dict, feed: dict, paused_for: float) -
     return {"from": _label(src), "to": _label(cand)} if cand is not None else None
 
 
-def refill_candidate(src: int | None, ptc: dict, feed: dict) -> int | None:
+def refill_candidate(src: int | None, ptc: JSON, feed: Feed) -> int | None:
     """Which slot the U1 will take (like the firmware: the same slot if refilled, else the same vendor,
     type and sub-type and colour (any colour with replenish_ignore_color) in a slot that is loaded or ready)."""
     if src is None:
@@ -781,7 +982,8 @@ def refill_candidate(src: int | None, ptc: dict, feed: dict) -> int | None:
             continue
         fd = feed.get(i) or {}
         if fd.get("channel_state") != "load_finish" and not (
-                fd.get("module_exist") and not fd.get("disable_auto") and fd.get("filament_detected")):
+            fd.get("module_exist") and not fd.get("disable_auto") and fd.get("filament_detected")
+        ):
             continue
         if _at(ptc.get("filament_color_rgba"), i) == color:
             return i
@@ -790,7 +992,7 @@ def refill_candidate(src: int | None, ptc: dict, feed: dict) -> int | None:
     return near
 
 
-def _num(v, lo: float, hi: float) -> float:
+def _num(v: Any, lo: float, hi: float) -> float:
     try:
         x = float(v)
     except (TypeError, ValueError):
@@ -800,7 +1002,7 @@ def _num(v, lo: float, hi: float) -> float:
     return x
 
 
-def _card_uid(card) -> str | None:
+def _card_uid(card: Any) -> str | None:
     """Card UID of the RFID card (OpenRFID) as SpoolLink stores it in Spoolman: hex in upper case."""
     raw = (card or {}).get("CARD_UID") if isinstance(card, dict) else None
     if isinstance(raw, list) and raw and any(raw):
@@ -808,16 +1010,17 @@ def _card_uid(card) -> str | None:
     return None
 
 
-def _at(lst, i):
+def _at(lst: Any, i: int) -> Any:
     try:
         return lst[i]
     except (TypeError, IndexError):
         return None
 
 
-async def probe(host: str, port: int = 7125, timeout: float = 3) -> dict | None:
+async def probe(host: str, port: int = 7125, timeout: float = 3) -> JSON | None:
     """Is there a Moonraker at host:port? Returns a model suggestion and the name."""
     try:
+        # own short-lived client: one host per call (network scan, adding a printer), nothing to reuse
         async with httpx.AsyncClient(base_url=f"http://{host}:{port}", timeout=timeout) as c:
             r = await c.get("/printer/info")
             if r.status_code != 200:
@@ -825,9 +1028,13 @@ async def probe(host: str, port: int = 7125, timeout: float = 3) -> dict | None:
             info = r.json().get("result", {})
             q = await c.get("/printer/objects/query?print_task_config")
             is_u1 = q.status_code == 200 and "print_task_config" in q.json().get("result", {}).get("status", {})
-            return {"protocol": "moonraker", "host": host, "port": port,
-                    "model": "snapmaker_u1" if is_u1 else None,
-                    "name": "Snapmaker U1" if is_u1 else (info.get("hostname") or "Klipper"),
-                    "serial": None}
+            return {
+                "protocol": "moonraker",
+                "host": host,
+                "port": port,
+                "model": "snapmaker_u1" if is_u1 else None,
+                "name": "Snapmaker U1" if is_u1 else (info.get("hostname") or "Klipper"),
+                "serial": None,
+            }
     except (httpx.HTTPError, ValueError):
         return None

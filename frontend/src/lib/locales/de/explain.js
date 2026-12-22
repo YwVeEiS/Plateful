@@ -13,31 +13,36 @@ export default {
       layer_height: {
         what: 'Wie dick jede gedruckte Schicht ist. Das Modell entsteht Schicht für Schicht von unten nach oben.',
         when: 'Wenn der Druck feiner aussehen oder schneller fertig sein soll.',
-        effect: 'Dünnere Schichten: glattere Rundungen und Schrägen, aber der Druck dauert länger. Dickere Schichten: schneller, dafür sieht man die Stufen mehr.',
+        effect:
+          'Dünnere Schichten: glattere Rundungen und Schrägen, aber der Druck dauert länger. Dickere Schichten: schneller, dafür sieht man die Stufen mehr.',
         example: '0,2 mm passt fast immer. 0,12 mm für Figuren, 0,28 mm für schnelle Halter.',
       },
       initial_layer_print_height: {
         what: 'Wie dick die allererste Schicht auf dem Druckbett ist.',
         when: 'Selten. Höchstens, wenn die erste Schicht schlecht hält.',
-        effect: 'Etwas dicker verzeiht ein unebenes Bett und hält besser. Zu dünn kann Lücken geben oder die Düse kratzt.',
+        effect:
+          'Etwas dicker verzeiht ein unebenes Bett und hält besser. Zu dünn kann Lücken geben oder die Düse kratzt.',
         example: '0,2 mm ist der übliche Wert für eine 0,4-mm-Düse.',
       },
       seam_position: {
         what: 'Wo jede Runde der Außenwand anfängt und aufhört. An dieser Stelle bleibt eine kleine Naht sichtbar.',
         when: 'Wenn die Naht auf einer Sichtseite stört.',
-        effect: '„Ausgerichtet“ und „Hinten“ legen die Naht in eine Linie, oft an eine Kante. „Zufällig“ verteilt kleine Punkte über die ganze Fläche.',
+        effect:
+          '„Ausgerichtet“ und „Hinten“ legen die Naht in eine Linie, oft an eine Kante. „Zufällig“ verteilt kleine Punkte über die ganze Fläche.',
         example: 'Bei einer Vase „Hinten“ wählen und die schöne Seite nach vorn drehen.',
       },
       ironing_type: {
         what: 'Bügeln: Die Düse fährt nach der obersten Schicht noch einmal heiß darüber und glättet sie mit ganz wenig Material.',
         when: 'Wenn flache Oberseiten ganz glatt werden sollen, z. B. bei Schildern oder Deckeln.',
-        effect: 'Glattere, fast glänzende Oberseiten. Der Druck dauert dafür spürbar länger. Bei runden Oberseiten bringt es wenig.',
+        effect:
+          'Glattere, fast glänzende Oberseiten. Der Druck dauert dafür spürbar länger. Bei runden Oberseiten bringt es wenig.',
         example: '„Nur ganz oben“ für ein Namensschild mit flacher Oberseite.',
       },
       wall_generator: {
         what: 'Wie die Wände berechnet werden. „Arachne“ passt die Linienbreite an, „Klassisch“ druckt immer gleich breite Linien.',
         when: 'Selten. Arachne ist bei feinen Details und Schrift meist besser.',
-        effect: 'Arachne füllt schmale Stellen sauberer und lässt weniger Lücken. Klassisch ist bei einfachen, eckigen Teilen manchmal etwas gleichmäßiger.',
+        effect:
+          'Arachne füllt schmale Stellen sauberer und lässt weniger Lücken. Klassisch ist bei einfachen, eckigen Teilen manchmal etwas gleichmäßiger.',
         example: 'Erhabene Schrift mit dünnen Strichen: Arachne.',
       },
       fuzzy_skin: {
@@ -62,13 +67,15 @@ export default {
       wall_loops: {
         what: 'Wie viele Linien nebeneinander die Außenwand bilden.',
         when: 'Wenn ein Teil stabiler sein soll. Wände bringen mehr Festigkeit als mehr Füllung.',
-        effect: 'Mehr Wände: deutlich stabiler, braucht mehr Material und Zeit. Weniger: leichter und schneller, aber zerbrechlicher.',
+        effect:
+          'Mehr Wände: deutlich stabiler, braucht mehr Material und Zeit. Weniger: leichter und schneller, aber zerbrechlicher.',
         example: '2–3 Wände reichen für Deko, 4–5 für Halter und Teile mit Schrauben.',
       },
       top_shell_layers: {
         what: 'Wie viele geschlossene Schichten die Oberseite bilden.',
         when: 'Wenn man auf der Oberseite Löcher oder das Füllmuster durchscheinen sieht.',
-        effect: 'Mehr: geschlossene, glatte Oberseite. Weniger: spart Material, aber die Oberseite kann löchrig werden.',
+        effect:
+          'Mehr: geschlossene, glatte Oberseite. Weniger: spart Material, aber die Oberseite kann löchrig werden.',
         example: 'Bei wenig Füllung (10 %) lieber 5 statt 3 Deckschichten.',
       },
       bottom_shell_layers: {
@@ -86,25 +93,29 @@ export default {
       sparse_infill_pattern: {
         what: 'Die Form des Gitters im Inneren.',
         when: 'Selten. Meist passt die Vorgabe.',
-        effect: 'Gyroid und Kubisch halten aus allen Richtungen gut. Gitter und Linien sind schnell. Blitz stützt nur die Oberseite und ist am schnellsten, aber kaum belastbar.',
+        effect:
+          'Gyroid und Kubisch halten aus allen Richtungen gut. Gitter und Linien sind schnell. Blitz stützt nur die Oberseite und ist am schnellsten, aber kaum belastbar.',
         example: 'Gyroid für einen Halter, Blitz für eine Figur.',
       },
       top_surface_pattern: {
         what: 'In welchem Muster die oberste Schicht gefüllt wird.',
         when: 'Wenn die Oberseite eine Sichtfläche ist.',
-        effect: 'Monoton gibt eine gleichmäßige Oberfläche ohne Streifen. Konzentrisch folgt der Form, z. B. Kreisen. Die anderen Muster sind eher Geschmackssache.',
+        effect:
+          'Monoton gibt eine gleichmäßige Oberfläche ohne Streifen. Konzentrisch folgt der Form, z. B. Kreisen. Die anderen Muster sind eher Geschmackssache.',
         example: 'Eine runde Untersetzer-Oberseite: Konzentrisch.',
       },
       only_one_wall_top: {
         what: 'Auf der obersten Schicht wird nur eine Wand gedruckt statt aller Wände.',
         when: 'Wenn die Oberseite schöner aussehen soll, vor allem mit Schrift oder Mustern.',
-        effect: 'Mehr Platz für das Oberflächenmuster, dadurch meist schönere Oberseiten. Auf die Festigkeit hat es kaum Einfluss.',
+        effect:
+          'Mehr Platz für das Oberflächenmuster, dadurch meist schönere Oberseiten. Auf die Festigkeit hat es kaum Einfluss.',
         example: 'Bei einem Deckel mit Logo einschalten.',
       },
       detect_thin_wall: {
         what: 'Druckt auch Wände, die schmaler als zwei Linien sind, statt sie wegzulassen.',
         when: 'Wenn dünne Stellen im Druck fehlen.',
-        effect: 'Feine Teile bleiben erhalten. Kann bei manchen Modellen kleine Unregelmäßigkeiten geben. Mit Arachne meist nicht nötig.',
+        effect:
+          'Feine Teile bleiben erhalten. Kann bei manchen Modellen kleine Unregelmäßigkeiten geben. Mit Arachne meist nicht nötig.',
         example: 'Dünne Flossen an einer Figur fehlen: einschalten.',
       },
       // Geschwindigkeit
@@ -117,7 +128,8 @@ export default {
       inner_wall_speed: {
         what: 'Wie schnell die inneren Wände gedruckt werden. Man sieht sie später nicht.',
         when: 'Selten. Die Vorgabe des Druckers passt meist.',
-        effect: 'Schneller spart Zeit. Zu schnell kann die Wände schwächer machen, wenn das Filament nicht schnell genug schmilzt.',
+        effect:
+          'Schneller spart Zeit. Zu schnell kann die Wände schwächer machen, wenn das Filament nicht schnell genug schmilzt.',
         example: 'Meist die Vorgabe lassen.',
       },
       sparse_infill_speed: {
@@ -142,19 +154,22 @@ export default {
       support_type: {
         what: 'Wie die Stützen unter Überhängen aussehen. Stützen bricht man nach dem Druck ab.',
         when: 'Wenn Stützen schwer abgehen oder zu viel Material brauchen.',
-        effect: 'Baum: wächst wie Äste zu den Überhängen, braucht weniger Material und geht leichter ab. Normal: gerade Stützen, gut für große flache Überhänge. „Nur gemalt“: nur dort, wo du Stützen markiert hast.',
+        effect:
+          'Baum: wächst wie Äste zu den Überhängen, braucht weniger Material und geht leichter ab. Normal: gerade Stützen, gut für große flache Überhänge. „Nur gemalt“: nur dort, wo du Stützen markiert hast.',
         example: 'Eine Figur mit ausgestreckten Armen: Baum.',
       },
       support_threshold_angle: {
         what: 'Ab welcher Neigung ein Überhang Stützen bekommt. Gemessen wird von der Waagerechten aus.',
         when: 'Wenn zu viele oder zu wenige Stellen Stützen bekommen.',
-        effect: 'Größerer Winkel: mehr Stellen bekommen Stützen. Kleinerer: weniger Stützen, flache Überhänge können dann durchhängen.',
+        effect:
+          'Größerer Winkel: mehr Stellen bekommen Stützen. Kleinerer: weniger Stützen, flache Überhänge können dann durchhängen.',
         example: '30° ist üblich. Bei gut gekühltem PLA gehen oft auch 25°.',
       },
       support_top_z_distance: {
         what: 'Der Abstand zwischen Stütze und Modell nach oben.',
         when: 'Wenn Stützen schwer abgehen oder die Unterseite unschön wird.',
-        effect: 'Größer: Stützen gehen leichter ab, die Unterseite wird rauer. Kleiner: schönere Unterseite, aber die Stütze klebt fester.',
+        effect:
+          'Größer: Stützen gehen leichter ab, die Unterseite wird rauer. Kleiner: schönere Unterseite, aber die Stütze klebt fester.',
         example: '0,2 mm bei PLA ist ein guter Start.',
       },
       brim_width: {
@@ -173,7 +188,8 @@ export default {
       nozzle_temperature: {
         what: 'Wie heiß die Düse ist, nachdem die erste Schicht fertig ist.',
         when: 'Wenn Schichten schlecht aneinander halten, Fäden ziehen oder der Druck glänzt, wo er matt sein soll.',
-        effect: 'Heißer: Schichten halten besser, aber mehr Fäden und Tropfen. Kälter: weniger Fäden, aber Teile werden spröder.',
+        effect:
+          'Heißer: Schichten halten besser, aber mehr Fäden und Tropfen. Kälter: weniger Fäden, aber Teile werden spröder.',
         example: 'PLA meist 200–220 °C, PETG 230–250 °C. Werte auf der Spule beachten.',
       },
       nozzle_temperature_initial_layer: {
@@ -191,7 +207,8 @@ export default {
       fan_max_speed: {
         what: 'Wie stark der Lüfter das frisch gedruckte Material höchstens kühlt.',
         when: 'Bei Überhängen, die durchhängen, oder bei Teilen, die sich verziehen.',
-        effect: 'Mehr Kühlung: schönere Überhänge und Brücken. Weniger: Schichten halten besser, Teile verziehen sich weniger.',
+        effect:
+          'Mehr Kühlung: schönere Überhänge und Brücken. Weniger: Schichten halten besser, Teile verziehen sich weniger.',
         example: 'PLA 100 %, PETG etwa 50 %, ABS und ASA wenig oder gar nicht.',
       },
       fan_min_speed: {
@@ -203,7 +220,8 @@ export default {
       filament_flow_ratio: {
         what: 'Wie viel Filament gefördert wird, verglichen mit der Berechnung. 1,0 heißt genau wie berechnet.',
         when: 'Wenn Oberseiten Lücken haben oder zu dick und wulstig werden. Am besten mit der Fluss-Kalibrierung bestimmen.',
-        effect: 'Mehr: dichtere Flächen, bei zu viel werden sie wulstig. Weniger: feinere Flächen, bei zu wenig entstehen Lücken.',
+        effect:
+          'Mehr: dichtere Flächen, bei zu viel werden sie wulstig. Weniger: feinere Flächen, bei zu wenig entstehen Lücken.',
         example: 'Typisch 0,95–1,0. Kleine Schritte von 0,01–0,02 ändern.',
       },
       filament_retraction_length: {
@@ -215,7 +233,8 @@ export default {
       filament_max_volumetric_speed: {
         what: 'Wie viel Filament die Düse pro Sekunde höchstens schmelzen kann. Beim Slicen wird der Druck gebremst, damit diese Grenze nicht überschritten wird.',
         when: 'Bei neuem Filament oder wenn Wände bei schnellem Druck schwach werden. Am besten mit einer Kalibrierung bestimmen.',
-        effect: 'Höher: schnellerer Druck, aber bei zu hohem Wert schmilzt das Filament nicht ganz und die Teile werden schwach. Niedriger: sicher, aber langsamer.',
+        effect:
+          'Höher: schnellerer Druck, aber bei zu hohem Wert schmilzt das Filament nicht ganz und die Teile werden schwach. Niedriger: sicher, aber langsamer.',
         example: 'Normales PLA etwa 15–20 mm³/s, schnelles PLA deutlich mehr.',
       },
       enable_pressure_advance: {
@@ -279,11 +298,24 @@ export default {
         effect: 'Schneller: weniger Fäden. Zu schnell: das Filament kann im Extruder abschaben.',
         example: 'Direktextruder meist 30 bis 40 mm/s.',
       },
+      filament_shrink: {
+        what: 'Manche Materialien schrumpfen beim Abkühlen. Dieser Wert sagt, wie groß ein Teil danach noch ist. Plateful druckt es dafür etwas größer.',
+        when: 'Bei ASA, ABS, PA und PC, wenn Maße genau stimmen müssen. Den Wert misst der Schrumpfungstest unter Kalibrieren.',
+        effect: 'Kleiner: das Teil wird etwas größer gedruckt. 100 % heißt: kein Ausgleich.',
+        example: 'ABS oft 99,3 bis 99,6 %, PLA 100 %.',
+      },
+      filament_shrinkage_compensation_z: {
+        what: 'Wie der Schrumpfausgleich XY, aber für die Höhe des Teils.',
+        when: 'Nur wenn auch die Höhe genau stimmen muss. Der Schrumpfungstest misst sie mit.',
+        effect: 'Kleiner: das Teil wird etwas höher gedruckt. 100 % heißt: kein Ausgleich.',
+        example: 'Meist 100 %, bei ABS manchmal 99,5 %.',
+      },
       // Sonstiges
       enable_prime_tower: {
         what: 'Ein kleiner Turm neben dem Modell. Bei jedem Farbwechsel druckt der Drucker dort zuerst etwas, bis die neue Farbe sauber kommt.',
         when: 'Bei mehrfarbigen Drucken. Bei einer Farbe braucht man ihn nicht.',
-        effect: 'An: saubere Farbwechsel, kostet etwas Material und Platz auf dem Bett. Aus: Farben können sich am Anfang vermischen.',
+        effect:
+          'An: saubere Farbwechsel, kostet etwas Material und Platz auf dem Bett. Aus: Farben können sich am Anfang vermischen.',
         example: 'Ein zweifarbiges Schild: an lassen.',
       },
       enable_arc_fitting: {
@@ -295,7 +327,8 @@ export default {
       print_sequence: {
         what: 'Bei mehreren Teilen auf dem Bett: alle Teile Schicht für Schicht gleichzeitig, oder ein Teil nach dem anderen ganz fertig.',
         when: 'Wenn viele kleine Teile auf dem Bett liegen und ein Fehler nicht alle verderben soll.',
-        effect: 'Objekt für Objekt: weniger Fahrwege, ein Fehler trifft nur ein Teil. Geht aber nur mit niedrigen Teilen, weil der Druckkopf sonst an fertigen Teilen hängen bleibt.',
+        effect:
+          'Objekt für Objekt: weniger Fahrwege, ein Fehler trifft nur ein Teil. Geht aber nur mit niedrigen Teilen, weil der Druckkopf sonst an fertigen Teilen hängen bleibt.',
         example: 'Zehn flache Anhänger: Objekt für Objekt.',
       },
     },

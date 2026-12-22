@@ -1,26 +1,43 @@
 """Holds one connection (adapter) per printer, spreads the state over the live channel
 and reports state changes to the queue."""
+
 from __future__ import annotations
 
 import asyncio
 import json
 import logging
+import sqlite3
 import time
+from collections.abc import Awaitable, Callable, Mapping
+from typing import Any
 
 from .. import db
+from ..engine import catalog
 from ..live import hub
+from .anycubic import AnycubicAdapter
 from .bambu import BambuAdapter
-from .base import Adapter
+from .base import CAPABILITIES, Adapter
 from .moonraker import MoonrakerAdapter
 from .prusalink import PrusaLinkAdapter
+from .types import JSON, Camera, PrinterState, Tool
 
 log = logging.getLogger("plateful.printers")
 
-ADAPTERS = {"moonraker": MoonrakerAdapter, "bambu": BambuAdapter, "prusalink": PrusaLinkAdapter}
+ADAPTERS: dict[str, type[Adapter]] = {
+    "moonraker": MoonrakerAdapter,
+    "bambu": BambuAdapter,
+    "prusalink": PrusaLinkAdapter,
+    "anycubic": AnycubicAdapter,
+}
 BROADCAST_EVERY = 1.0
 
+# async fn(printer_id, old_state, new_state); old_state is {} before the first state
+StateListener = Callable[[int, Mapping[str, Any], PrinterState], Awaitable[None]]
+# async fn(printer_id, tools), when spools change
+ToolListener = Callable[[int, list[Tool]], Awaitable[None]]
 
-def load_row(conn, printer_id: int) -> dict | None:
+
+def load_row(conn: sqlite3.Connection, printer_id: int) -> JSON | None:
     r = db.row(conn.execute("SELECT * FROM printers WHERE id = ?", (printer_id,)))
     if r:
         r["settings"] = json.loads(r["settings"] or "{}")
@@ -28,21 +45,34 @@ def load_row(conn, printer_id: int) -> dict | None:
 
 
 def _power_default(model_id: str) -> int:
-    from ..engine import catalog  # engine imports are heavy, only when needed
     return catalog.power_watts(model_id)
+
+
+def capabilities_for(row: JSON | None, adapter: Adapter | None = None) -> JSON:
+    """What a printer can do: its model's (catalog.capabilities) and its connection's (adapter, see base.py).
+    Without a connected adapter the adapter class's static values."""
+    if not row:
+        return {**catalog.capabilities(None), **CAPABILITIES}
+    caps = catalog.capabilities(row.get("model"))
+    if adapter is not None:
+        caps.update(adapter.capabilities(row))
+    else:
+        cls = ADAPTERS.get(row.get("protocol") or "")
+        caps.update(cls.static_capabilities(row) if cls else CAPABILITIES)
+    return caps
 
 
 class Manager:
     def __init__(self) -> None:
         self.adapters: dict[int, Adapter] = {}
-        self.rows: dict[int, dict] = {}
+        self.rows: dict[int, JSON] = {}
         self._last_sent: dict[int, float] = {}
         self._pending: set[int] = set()
-        self.listeners: list = []   # async fn(printer_id, old_state, new_state)
-        self.tool_listeners: list = []  # async fn(printer_id, tools), when spools change
+        self.listeners: list[StateListener] = []
+        self.tool_listeners: list[ToolListener] = []
         self.spool_links: dict[int, dict[int, int]] = {}  # printer → tool → Spoolman spool (from spools.py)
-        self._prev: dict[int, dict] = {}
-        self._tool_sig: dict[int, tuple] = {}
+        self._prev: dict[int, PrinterState] = {}
+        self._tool_sig: dict[int, tuple[tuple[object, ...], ...]] = {}
 
     async def start(self) -> None:
         conn = db.connect()
@@ -52,14 +82,15 @@ class Manager:
         finally:
             conn.close()
         for r in rows:
-            await self._spawn(r)
+            if r:
+                await self._spawn(r)
 
     async def stop(self) -> None:
         for a in list(self.adapters.values()):
             await a.stop()
         self.adapters.clear()
 
-    async def _spawn(self, row: dict) -> None:
+    async def _spawn(self, row: JSON) -> None:
         cls = ADAPTERS.get(row["protocol"])
         if not cls:
             return
@@ -68,7 +99,7 @@ class Manager:
         self.adapters[row["id"]] = a
         try:
             await a.start()
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001 – boundary: one printer must not stop the others from starting
             log.exception("Printer %s doesn't start", row["id"])
 
     async def reload(self, printer_id: int) -> None:
@@ -87,17 +118,30 @@ class Manager:
             self.rows.pop(printer_id, None)
             await hub.broadcast({"type": "printer_removed", "id": printer_id})
 
-    def update_settings(self, printer_id: int, settings: dict) -> None:
+    def capabilities(self, printer_id: int) -> JSON:
+        return capabilities_for(self.rows.get(printer_id), self.adapters.get(printer_id))
+
+    async def save_settings(self, conn: sqlite3.Connection, printer_id: int, settings: JSON) -> None:
+        """Store changed printer settings (e.g. slots set by hand), apply them and send the printer again."""
+        with db.transaction(conn):
+            conn.execute("UPDATE printers SET settings = ? WHERE id = ?", (json.dumps(settings), printer_id))
+        self.update_settings(printer_id, settings)
+        a = self.adapters.get(printer_id)
+        if a:
+            await a.refresh_slots()
+        await self._send(printer_id)
+
+    def update_settings(self, printer_id: int, settings: JSON) -> None:
         if printer_id in self.rows:
             self.rows[printer_id]["settings"] = settings
 
     # --- State to the outside ------------------------------------------------------------
-    def public(self, printer_id: int) -> dict | None:
+    def public(self, printer_id: int) -> JSON | None:
         row = self.rows.get(printer_id)
         if not row:
             return None
         a = self.adapters.get(printer_id)
-        state = dict(a.state) if a else {}
+        state: JSON = dict(a.state) if a else {}
         links = self.spool_links.get(printer_id) or {}
         if links and state.get("tools"):
             # spool per tool: on the U1 the printer reports it itself, otherwise the assignment from spools.py
@@ -107,16 +151,22 @@ class Manager:
         if state.get("status") == "finished":
             plate_clear = settings.get("cleared") == state.get("job_file")
         return {
-            "id": row["id"], "name": row["name"], "model": row["model"], "protocol": row["protocol"],
-            "host": row["host"], "serial": row.get("serial"), "has_access_code": bool(row.get("access_code")),
+            "id": row["id"],
+            "name": row["name"],
+            "model": row["model"],
+            "protocol": row["protocol"],
+            "host": row["host"],
+            "serial": row.get("serial"),
+            "has_access_code": bool(row.get("access_code")),
             "settings": {k: v for k, v in settings.items() if k not in ("cleared", "cameras", "spools", "slots")},
             "plate_clear": plate_clear,
             "power_w_default": _power_default(row["model"]),
+            "capabilities": capabilities_for(row, a),
             "cameras": self.cameras(printer_id),
             "state": state,
         }
 
-    def cameras(self, printer_id: int) -> list[dict]:
+    def cameras(self, printer_id: int) -> list[JSON]:
         """Cameras of the printer: built-in ("main") and additional ones from the settings."""
         out = []
         a = self.adapters.get(printer_id)
@@ -126,7 +176,7 @@ class Manager:
             out.append({"id": str(i + 1), "name": c.get("name") or ""})
         return out
 
-    def camera_source(self, printer_id: int, cam: str) -> dict | None:
+    def camera_source(self, printer_id: int, cam: str) -> Camera | None:
         a = self.adapters.get(printer_id)
         if not a:
             return None
@@ -138,31 +188,33 @@ class Manager:
             return {"kind": c.get("kind", "mjpeg"), "url": c["url"]}
         return None
 
-    def all_public(self) -> list[dict]:
+    def all_public(self) -> list[JSON]:
         out = [self.public(i) for i in sorted(self.rows, key=lambda i: (self.rows[i].get("sort", 0), i))]
         return [p for p in out if p]
 
     async def _on_change(self, printer_id: int) -> None:
         a = self.adapters.get(printer_id)
         if a:
-            prev = self._prev.get(printer_id) or {}
+            prev: Mapping[str, Any] = self._prev.get(printer_id) or {}
             cur = a.state
             refill = (prev.get("stage") == "refilling") != (cur.get("stage") == "refilling")  # info push
             if prev.get("status") != cur.get("status") or prev.get("job_file") != cur.get("job_file") or refill:
                 for fn in self.listeners:
                     try:
                         await fn(printer_id, prev, cur)
-                    except Exception:  # noqa: BLE001
+                    except Exception:  # noqa: BLE001 – boundary: a listener must not stop the state update
                         log.exception("Queue: error on state change")
-            self._prev[printer_id] = dict(cur)
-            sig = tuple((t.get("type"), t.get("color"), t.get("uuid"), t.get("card_uid"), t.get("spool_id"),
-                         t.get("remain")) for t in cur.get("tools") or [])
+            self._prev[printer_id] = cur.copy()
+            sig = tuple(
+                (t.get("type"), t.get("color"), t.get("uuid"), t.get("card_uid"), t.get("spool_id"), t.get("remain"))
+                for t in cur.get("tools") or []
+            )
             if sig != self._tool_sig.get(printer_id):
                 self._tool_sig[printer_id] = sig
-                for fn in self.tool_listeners:
+                for tool_fn in self.tool_listeners:
                     try:
-                        await fn(printer_id, cur.get("tools") or [])
-                    except Exception:  # noqa: BLE001
+                        await tool_fn(printer_id, cur.get("tools") or [])
+                    except Exception:  # noqa: BLE001 – boundary: a listener must not stop the state update
                         log.exception("Spools: error on tool change")
         # send throttled (temperatures change all the time)
         now = time.monotonic()

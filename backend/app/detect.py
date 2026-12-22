@@ -14,6 +14,7 @@ row in `detections`. The notification carries the frame as a signed, time-limite
 in the Android notification) and buttons "resume (false alarm)" / "cancel". A false alarm raises the thresholds one
 step for the rest of that print.
 """
+
 import asyncio
 import hashlib
 import hmac
@@ -22,6 +23,7 @@ import logging
 import os
 import secrets
 import socket
+import sqlite3
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -32,32 +34,35 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel
 
 from . import config as appconfig
-from . import db, push
+from . import db, net, push
 from .auth import admin_user, current_user
+from .background import LogThrottle
 from .cameras import CameraError, relay
 from .live import hub
 from .printers.base import PrinterError
 from .printers.manager import manager
 
 log = logging.getLogger("plateful.detect")
+_errors = LogThrottle(log)
 router = APIRouter(prefix="/api")
 
-INTERVAL = 20          # seconds between two frames per printer
-WARMUP = 180           # seconds after the print start without scoring
-ALPHA = 0.3            # smoothing
-FRAME_TTL = 60         # how long a provided frame can be fetched
-SENSITIVITY = {        # (warn, pause) for the smoothed sum of the confidences
+INTERVAL = 20  # seconds between two frames per printer
+WARMUP = 180  # seconds after the print start without scoring
+ALPHA = 0.3  # smoothing
+FRAME_TTL = 60  # how long a provided frame can be fetched
+ML_TIMEOUT = 30.0  # seconds per request to the ML API
+SENSITIVITY = {  # (warn, pause) for the smoothed sum of the confidences
     "low": (0.6, 0.95),
     "normal": (0.4, 0.7),
     "high": (0.25, 0.5),
 }
-ORDER = ("high", "normal", "low")   # each false alarm moves one step to the right
-RELAX = 1.4            # beyond "low": thresholds × 1.4 per further false alarm
+ORDER = ("high", "normal", "low")  # each false alarm moves one step to the right
+RELAX = 1.4  # beyond "low": thresholds × 1.4 per further false alarm
 PORT = 8321
-HIT_DAYS = 30          # hits (frame and row) are kept this long
+HIT_DAYS = 30  # hits (frame and row) are kept this long
 HIT_MAX_BYTES = 500 * 1024 * 1024
-SIG_TTL = 3 * 86400    # signed frame URLs (notifications) are valid this long
-SAMPLE = Path(__file__).parent / "assets" / "detect-sample.jpg"   # hit 0: picture of the test notification
+SIG_TTL = 3 * 86400  # signed frame URLs (notifications) are valid this long
+SAMPLE = Path(__file__).parent / "assets" / "detect-sample.jpg"  # hit 0: picture of the test notification
 
 _frames: dict[str, tuple[float, bytes]] = {}
 
@@ -65,18 +70,19 @@ _frames: dict[str, tuple[float, bytes]] = {}
 @dataclass
 class Watch:
     """State per printer during a print."""
+
     job: str | None = None
     since: float = 0.0
     ewm: float = 0.0
-    last: float = 0.0          # last sum
-    at: float = 0.0            # time of the last scoring
+    last: float = 0.0  # last sum
+    at: float = 0.0  # time of the last scoring
     frames: int = 0
     warned: bool = False
     paused: bool = False
     error: str | None = None
     boxes: list = field(default_factory=list)
-    relax: int = 0             # false alarms in this print (thresholds one step higher each)
-    hit: int | None = None     # latest detection of this print (banner on the printer page)
+    relax: int = 0  # false alarms in this print (thresholds one step higher each)
+    hit: int | None = None  # latest detection of this print (banner on the printer page)
 
 
 watches: dict[int, Watch] = {}
@@ -102,14 +108,20 @@ def config(conn=None) -> dict:
     finally:
         if own:
             conn.close()
-    return {"url": (s.get("detect_url") or "").rstrip("/"), "token": s.get("detect_token") or "",
-            "base": (s.get("detect_base") or "").rstrip("/") or f"http://{lan_ip()}:{PORT}"}
+    return {
+        "url": (s.get("detect_url") or "").rstrip("/"),
+        "token": s.get("detect_token") or "",
+        "base": (s.get("detect_base") or "").rstrip("/") or f"http://{lan_ip()}:{PORT}",
+    }
 
 
 def printer_cfg(printer_id: int) -> dict:
     d = ((manager.rows.get(printer_id) or {}).get("settings") or {}).get("detect") or {}
-    return {"on": bool(d.get("on")), "action": d.get("action") if d.get("action") in ("notify", "pause") else "notify",
-            "sensitivity": d.get("sensitivity") if d.get("sensitivity") in SENSITIVITY else "normal"}
+    return {
+        "on": bool(d.get("on")),
+        "action": d.get("action") if d.get("action") in ("notify", "pause") else "notify",
+        "sensitivity": d.get("sensitivity") if d.get("sensitivity") in SENSITIVITY else "normal",
+    }
 
 
 def thresholds(sensitivity: str, relax: int = 0) -> tuple[float, float]:
@@ -123,6 +135,7 @@ def thresholds(sensitivity: str, relax: int = 0) -> tuple[float, float]:
 
 
 # --- Hits: frame archive and signed URLs ---------------------------------------------------
+
 
 def hits_dir():
     return appconfig.DATA_DIR / "detect"
@@ -154,13 +167,17 @@ def image_url(hit: int | str, now: float | None = None) -> str:
     return f"/api/detect/hits/{hit}.jpg?exp={exp}&sig={_sig(str(hit), exp)}"
 
 
+push.sample_image = lambda: image_url(0)
+
+
 def check_sig(hit: str, exp: int, sig: str, now: float | None = None) -> bool:
     return exp >= (now or time.time()) and hmac.compare_digest(_sig(hit, exp), sig or "")
 
 
 def _current_job(conn, printer_id: int) -> int | None:
-    r = conn.execute("SELECT id FROM jobs WHERE printer_id = ? AND status = 'printing' ORDER BY id DESC LIMIT 1",
-                     (printer_id,)).fetchone()
+    r = conn.execute(
+        "SELECT id FROM jobs WHERE printer_id = ? AND status = 'printing' ORDER BY id DESC LIMIT 1", (printer_id,)
+    ).fetchone()
     return r["id"] if r else None
 
 
@@ -168,23 +185,24 @@ def save_hit(printer_id: int, w: Watch, action: str, jpg: bytes | None) -> int |
     """Keep a hit (row and frame). Returns its id, None if that went wrong (the notification goes out anyway)."""
     conn = db.connect()
     try:
-        hid = conn.execute("INSERT INTO detections(printer_id, job_id, score, boxes, action) VALUES (?,?,?,?,?)",
-                           (printer_id, _current_job(conn, printer_id), round(w.ewm, 3), json.dumps(w.boxes),
-                            action)).lastrowid
+        hid = conn.execute(
+            "INSERT INTO detections(printer_id, job_id, score, boxes, action) VALUES (?,?,?,?,?)",
+            (printer_id, _current_job(conn, printer_id), round(w.ewm, 3), json.dumps(w.boxes), action),
+        ).lastrowid
         if jpg:
             d = hits_dir() / str(printer_id)
             d.mkdir(parents=True, exist_ok=True)
             (d / f"{hid}.jpg").write_bytes(jpg)
             conn.execute("UPDATE detections SET image = ? WHERE id = ?", (f"{printer_id}/{hid}.jpg", hid))
         conn.commit()
-    except Exception as e:  # noqa: BLE001 – a full disk must not stop the pause/notification
+    except (OSError, sqlite3.Error) as e:  # a full disk must not stop the pause/notification
         log.warning("Keeping detection of printer %s: %s", printer_id, e)
         return None
     finally:
         conn.close()
     try:
         cleanup()
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 – housekeeping must not lose the detection just kept
         log.exception("Cleaning up detections")
     return hid
 
@@ -226,20 +244,36 @@ def cleanup(now: float | None = None, max_bytes: int | None = None) -> int:
 
 
 def hit_public(r) -> dict:
-    return {"id": r["id"], "printer_id": r["printer_id"], "job_id": r["job_id"], "score": r["score"],
-            "boxes": json.loads(r["boxes"] or "[]"), "action": r["action"], "feedback": r["feedback"],
-            "created_at": r["created_at"], "image_url": image_url(r["id"]) if r["image"] else None}
+    return {
+        "id": r["id"],
+        "printer_id": r["printer_id"],
+        "job_id": r["job_id"],
+        "score": r["score"],
+        "boxes": json.loads(r["boxes"] or "[]"),
+        "action": r["action"],
+        "feedback": r["feedback"],
+        "created_at": r["created_at"],
+        "image_url": image_url(r["id"]) if r["image"] else None,
+    }
 
 
 def actions(hid: int, paused: bool) -> list[dict]:
     """Buttons of a hit's notification: each one is a POST the service worker / the Android app sends."""
     post = f"/api/detections/{hid}/feedback"
     if paused:
-        return [{"action": "resume", "title": "Weiterdrucken (Fehlalarm)", "post": post,
-                 "body": {"feedback": "false", "then": "resume"}},
-                {"action": "cancel", "title": "Abbrechen", "post": post, "body": {"feedback": "real", "then": "cancel"}}]
-    return [{"action": "pause", "title": "Pausieren", "post": post, "body": {"then": "pause"}},
-            {"action": "false", "title": "Fehlalarm", "post": post, "body": {"feedback": "false"}}]
+        return [
+            {
+                "action": "resume",
+                "title": "Weiterdrucken (Fehlalarm)",
+                "post": post,
+                "body": {"feedback": "false", "then": "resume"},
+            },
+            {"action": "cancel", "title": "Abbrechen", "post": post, "body": {"feedback": "real", "then": "cancel"}},
+        ]
+    return [
+        {"action": "pause", "title": "Pausieren", "post": post, "body": {"then": "pause"}},
+        {"action": "false", "title": "Fehlalarm", "post": post, "body": {"feedback": "false"}},
+    ]
 
 
 def offer_frame(jpg: bytes) -> str:
@@ -266,20 +300,16 @@ def score(detections) -> tuple[float, list]:
     return total, boxes
 
 
-async def ask_ml(cfg: dict, jpg: bytes, client: httpx.AsyncClient | None = None) -> list:
+async def ask_ml(cfg: dict, jpg: bytes) -> list:
     tok = offer_frame(jpg)
     img = f"{cfg['base']}/api/detect/frame/{tok}.jpg"
     headers = {"Authorization": f"Bearer {cfg['token']}"} if cfg["token"] else {}
-    own = client is None
-    client = client or httpx.AsyncClient(timeout=30)
     try:
-        r = await client.get(f"{cfg['url']}/p/?img={quote(img, safe='')}", headers=headers)
+        r = await net.client().get(f"{cfg['url']}/p/?img={quote(img, safe='')}", headers=headers, timeout=ML_TIMEOUT)
         r.raise_for_status()
         return r.json().get("detections") or []
     finally:
         _frames.pop(tok, None)
-        if own:
-            await client.aclose()
 
 
 async def snapshot(printer_id: int) -> bytes | None:
@@ -349,20 +379,36 @@ async def check(printer_id: int, cfg: dict, ask=ask_ml, now: float | None = None
         await announce(printer_id)
         extra = {"image": image_url(hid), "actions": actions(hid, paused=not failed)} if hid else {}
         if not failed:
-            await push.notify("problem", f"{name}: pausiert – sieht nach Spaghetti aus",
-                              "Die Fehlererkennung hat den Druck angehalten. War es ein Fehlalarm, druck einfach weiter.",
-                              url, tag, **extra)
+            await push.notify(
+                "problem",
+                f"{name}: pausiert – sieht nach Spaghetti aus",
+                "Die Fehlererkennung hat den Druck angehalten. War es ein Fehlalarm, druck einfach weiter.",
+                url,
+                tag,
+                **extra,
+            )
         else:
-            await push.notify("problem", f"{name}: Druck sieht schief aus", f"Pausieren ging nicht ({failed}). "
-                              "Bitte nachsehen.", url, tag, **extra)
+            await push.notify(
+                "problem",
+                f"{name}: Druck sieht schief aus",
+                f"Pausieren ging nicht ({failed}). Bitte nachsehen.",
+                url,
+                tag,
+                **extra,
+            )
     elif w.ewm >= warn and not w.warned:
         w.warned = True
         hid = w.hit = save_hit(printer_id, w, "warn", jpg)
         await announce(printer_id)
         extra = {"image": image_url(hid), "actions": actions(hid, paused=False)} if hid else {}
-        await push.notify("problem", f"{name}: Druck sieht schief aus",
-                          "Die Fehlererkennung sieht etwas, das nach Spaghetti aussieht. Bitte nachsehen.",
-                          url, tag, **extra)
+        await push.notify(
+            "problem",
+            f"{name}: Druck sieht schief aus",
+            "Die Fehlererkennung sieht etwas, das nach Spaghetti aussieht. Bitte nachsehen.",
+            url,
+            tag,
+            **extra,
+        )
     return w
 
 
@@ -373,8 +419,17 @@ def public(printer_id: int) -> dict:
     if w:
         warn, pause = thresholds(pc["sensitivity"], w.relax)
         level = "ok" if w.ewm < warn else ("warn" if w.ewm < pause else "bad")
-        out.update({"level": level if w.frames >= 3 else "learning", "score": round(w.ewm, 3), "frames": w.frames,
-                    "checked": w.at or None, "error": w.error, "paused": w.paused, "relaxed": w.relax})
+        out.update(
+            {
+                "level": level if w.frames >= 3 else "learning",
+                "score": round(w.ewm, 3),
+                "frames": w.frames,
+                "checked": w.at or None,
+                "error": w.error,
+                "paused": w.paused,
+                "relaxed": w.relax,
+            }
+        )
         if w.hit:
             conn = db.connect()
             try:
@@ -394,8 +449,8 @@ async def loop() -> None:
             tidy = time.time()
             try:
                 await asyncio.to_thread(cleanup)
-            except Exception:  # noqa: BLE001
-                log.exception("Cleaning up detections")
+            except Exception:  # noqa: BLE001 – loop boundary: the loop must not die
+                _errors.exception("cleanup", "Cleaning up detections")
         try:
             cfg = config()
             if not cfg["url"]:
@@ -403,13 +458,14 @@ async def loop() -> None:
             for pid in list(manager.adapters):
                 try:
                     await check(pid, cfg)
-                except Exception:  # noqa: BLE001 – the loop must not die
-                    log.exception("Failure detection printer %s", pid)
-        except Exception:  # noqa: BLE001
-            log.exception("Failure detection")
+                except Exception:  # noqa: BLE001 – loop boundary: one printer must not stop the others
+                    _errors.exception(f"printer:{pid}", "Failure detection printer %s", pid)
+        except Exception:  # noqa: BLE001 – loop boundary: the loop must not die
+            _errors.exception("loop", "Failure detection")
 
 
 # --- API ------------------------------------------------------------------------------
+
 
 @router.get("/detect/frame/{tok}.jpg")
 def frame(tok: str):
@@ -449,16 +505,18 @@ def list_detections(printer_id: int, limit: int = 30, user: dict = Depends(curre
         raise HTTPException(404, {"code": "printer_not_found"})
     conn = db.connect()
     try:
-        items = conn.execute("SELECT * FROM detections WHERE printer_id = ? ORDER BY id DESC LIMIT ?",
-                             (printer_id, max(1, min(limit, 100)))).fetchall()
+        items = conn.execute(
+            "SELECT * FROM detections WHERE printer_id = ? ORDER BY id DESC LIMIT ?",
+            (printer_id, max(1, min(limit, 100))),
+        ).fetchall()
     finally:
         conn.close()
     return {"detections": [hit_public(r) for r in items]}
 
 
 class FeedbackIn(BaseModel):
-    feedback: str | None = None   # "real" | "false"
-    then: str | None = None       # "resume" | "pause" | "cancel"
+    feedback: str | None = None  # "real" | "false"
+    then: str | None = None  # "resume" | "pause" | "cancel"
 
 
 @router.post("/detections/{hit}/feedback")
@@ -541,19 +599,18 @@ async def test(user: dict = Depends(admin_user)):
     cfg = config()
     if not cfg["url"]:
         raise HTTPException(400, {"code": "detect_not_configured"})
-    async with httpx.AsyncClient(timeout=30) as c:
-        try:
-            r = await c.get(f"{cfg['url']}/hc/")
-            r.raise_for_status()
-        except httpx.HTTPError:
-            raise HTTPException(502, {"code": "detect_unreachable"}) from None
-        for pid in list(manager.adapters):
-            jpg = await snapshot(pid)
-            if jpg:
-                try:
-                    dets = await ask_ml(cfg, jpg, c)
-                except (httpx.HTTPError, ValueError):
-                    raise HTTPException(502, {"code": "detect_no_image", "detail": cfg["base"]}) from None
-                total, _ = score(dets)
-                return {"ok": True, "image": True, "printer_id": pid, "score": round(total, 3)}
+    try:
+        r = await net.client().get(f"{cfg['url']}/hc/", timeout=ML_TIMEOUT)
+        r.raise_for_status()
+    except httpx.HTTPError:
+        raise HTTPException(502, {"code": "detect_unreachable"}) from None
+    for pid in list(manager.adapters):
+        jpg = await snapshot(pid)
+        if jpg:
+            try:
+                dets = await ask_ml(cfg, jpg)
+            except (httpx.HTTPError, ValueError):
+                raise HTTPException(502, {"code": "detect_no_image", "detail": cfg["base"]}) from None
+            total, _ = score(dets)
+            return {"ok": True, "image": True, "printer_id": pid, "score": round(total, 3)}
     return {"ok": True, "image": False}

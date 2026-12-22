@@ -1,4 +1,5 @@
-"""Objects sunk below the bed (engine/sinking.py): Orca 2.4.1's CLI crashes on them."""
+"""Objects sunk below the bed (engine/sinking.py): Orca's CLI (2.4.1, 2.4.2) crashes on them."""
+
 import re
 import zipfile
 from collections import Counter
@@ -6,14 +7,28 @@ from collections import Counter
 from app.engine import sinking
 
 CUBE_V = [(0, 0, 0), (10, 0, 0), (10, 10, 0), (0, 10, 0), (0, 0, 10), (10, 0, 10), (10, 10, 10), (0, 10, 10)]
-CUBE_T = [(0, 2, 1), (0, 3, 2), (4, 5, 6), (4, 6, 7), (0, 1, 5), (0, 5, 4), (1, 2, 6), (1, 6, 5), (2, 3, 7),
-          (2, 7, 6), (3, 0, 4), (3, 4, 7)]
+CUBE_T = [
+    (0, 2, 1),
+    (0, 3, 2),
+    (4, 5, 6),
+    (4, 6, 7),
+    (0, 1, 5),
+    (0, 5, 4),
+    (1, 2, 6),
+    (1, 6, 5),
+    (2, 3, 7),
+    (2, 7, 6),
+    (3, 0, 4),
+    (3, 4, 7),
+]
 
 
 def mesh(paint=None):
     vx = "".join(f'<vertex x="{x}" y="{y}" z="{z}"/>' for x, y, z in CUBE_V)
-    tri = "".join(f'<triangle v1="{a}" v2="{b}" v3="{c}"{f" paint_color={chr(34)}{paint}{chr(34)}" if paint else ""}/>'
-                  for a, b, c in CUBE_T)
+    tri = "".join(
+        f'<triangle v1="{a}" v2="{b}" v3="{c}"{f" paint_color={chr(34)}{paint}{chr(34)}" if paint else ""}/>'
+        for a, b, c in CUBE_T
+    )
     return f"<mesh><vertices>{vx}</vertices><triangles>{tri}</triangles></mesh>"
 
 
@@ -44,10 +59,12 @@ def test_nothing_below_the_bed_stays():
 
 def test_project(tmp_path):
     src, dst = tmp_path / "in.3mf", tmp_path / "out.3mf"
-    root = ('<model><resources><object id="1" type="model">' + mesh("1C2") + '</object>'
-            '<object id="2" type="model">' + mesh() + '</object></resources>'
-            '<build><item objectid="1" transform="1 0 0 0 1 0 0 0 1 5 5 -2"/>'
-            '<item objectid="2" transform="1 0 0 0 1 0 0 0 1 50 5 0"/></build></model>')
+    root = (
+        '<model><resources><object id="1" type="model">' + mesh("1C2") + "</object>"
+        '<object id="2" type="model">' + mesh() + "</object></resources>"
+        '<build><item objectid="1" transform="1 0 0 0 1 0 0 0 1 5 5 -2"/>'
+        '<item objectid="2" transform="1 0 0 0 1 0 0 0 1 50 5 0"/></build></model>'
+    )
     with zipfile.ZipFile(src, "w") as z:
         z.writestr(sinking.ROOT, root)
         z.writestr("Metadata/other.txt", "x")
@@ -58,6 +75,8 @@ def test_project(tmp_path):
     obj1 = re.search(r'<object id="1".*?</object>', xml, re.S)[0]
     assert min(z for _, _, z in parse(obj1)[0]) == 2  # world z 0
     assert 'paint_color="1C2"' in obj1  # unsplit triangles keep their tree
-    assert re.search(r'<object id="2".*?</object>', xml, re.S)[0] == re.search(
-        r'<object id="2".*?</object>', root, re.S)[0]
+    assert (
+        re.search(r'<object id="2".*?</object>', xml, re.S)[0]
+        == re.search(r'<object id="2".*?</object>', root, re.S)[0]
+    )
     assert sinking.flatten_project(dst, tmp_path / "again.3mf") == []

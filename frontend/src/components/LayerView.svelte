@@ -7,7 +7,15 @@
   import { api } from '../lib/api.js';
   import Segmented from './Segmented.svelte';
   import { renderOnDemand } from '../lib/renderOnDemand.js';
-  import { toolColors, usedTools, filamentLegend, pickMode, rememberMode, loadModes, saveModes } from '../lib/layerColors.js';
+  import {
+    toolColors,
+    usedTools,
+    filamentLegend,
+    pickMode,
+    rememberMode,
+    loadModes,
+    saveModes,
+  } from '../lib/layerColors.js';
 
   // filaments: per filament { color, type, slot } of the slot it was mapped to (lib/layerColors.js). The G-code only
   // knows Orca's default colour (single-colour STL) or the colours saved in the 3MF, not what is loaded in the printer.
@@ -15,12 +23,36 @@
 
   // colours per feature as in Orca (order = TYPES in the backend)
   const TYPE_COLORS = [
-    '#ff7d38', '#ffe7a0', '#2b5ce6', '#b03029', '#9654cc', '#f04040', '#66b8ff',
-    '#4d80ba', '#e6e6e6', '#ff9f80', '#3fbf5f', '#00876e', '#b3e3ab', '#8a8a8a',
+    '#ff7d38',
+    '#ffe7a0',
+    '#2b5ce6',
+    '#b03029',
+    '#9654cc',
+    '#f04040',
+    '#66b8ff',
+    '#4d80ba',
+    '#e6e6e6',
+    '#ff9f80',
+    '#3fbf5f',
+    '#00876e',
+    '#b3e3ab',
+    '#8a8a8a',
   ];
   const TYPE_KEYS = [
-    'outer_wall', 'inner_wall', 'overhang', 'sparse_infill', 'solid_infill', 'top', 'bottom',
-    'bridge', 'gap', 'ironing', 'support', 'skirt', 'prime_tower', 'other',
+    'outer_wall',
+    'inner_wall',
+    'overhang',
+    'sparse_infill',
+    'solid_infill',
+    'top',
+    'bottom',
+    'bridge',
+    'gap',
+    'ironing',
+    'support',
+    'skirt',
+    'prime_tower',
+    'other',
   ];
 
   let box = $state();
@@ -89,7 +121,17 @@
     const c = off + 10 * N;
     const colors = [];
     for (let i = 0; i < dv.getUint8(c); i++) {
-      colors.push('#' + [0, 1, 2].map((k) => dv.getUint8(c + 1 + 3 * i + k).toString(16).padStart(2, '0')).join(''));
+      colors.push(
+        '#' +
+          [0, 1, 2]
+            .map((k) =>
+              dv
+                .getUint8(c + 1 + 3 * i + k)
+                .toString(16)
+                .padStart(2, '0'),
+            )
+            .join(''),
+      );
     }
     return { L, N, lz, start, co, kinds, tools, colors };
   }
@@ -116,17 +158,29 @@
     const h = bed / 2;
     const pos = new Float32Array(N * 6);
     const layerOf = new Uint32Array(N);
-    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    let minX = Infinity,
+      maxX = -Infinity,
+      minY = Infinity,
+      maxY = -Infinity;
     for (let l = 0; l < L; l++) {
       const z = lz[l];
       for (let i = start[l]; i < start[l + 1]; i++) {
         layerOf[i] = l;
-        const x0 = co[4 * i] / 100, y0 = co[4 * i + 1] / 100, x1 = co[4 * i + 2] / 100, y1 = co[4 * i + 3] / 100;
+        const x0 = co[4 * i] / 100,
+          y0 = co[4 * i + 1] / 100,
+          x1 = co[4 * i + 2] / 100,
+          y1 = co[4 * i + 3] / 100;
         const p = 6 * i;
-        pos[p] = x0 - h; pos[p + 1] = z; pos[p + 2] = h - y0;
-        pos[p + 3] = x1 - h; pos[p + 4] = z; pos[p + 5] = h - y1;
-        minX = Math.min(minX, x0, x1); maxX = Math.max(maxX, x0, x1);
-        minY = Math.min(minY, y0, y1); maxY = Math.max(maxY, y0, y1);
+        pos[p] = x0 - h;
+        pos[p + 1] = z;
+        pos[p + 2] = h - y0;
+        pos[p + 3] = x1 - h;
+        pos[p + 4] = z;
+        pos[p + 5] = h - y1;
+        minX = Math.min(minX, x0, x1);
+        maxX = Math.max(maxX, x0, x1);
+        minY = Math.min(minY, y0, y1);
+        maxY = Math.max(maxY, y0, y1);
       }
     }
     const geo = new THREE.BufferGeometry();
@@ -140,7 +194,7 @@
       // read the spool colours each time: they can change while the preview is open (spool swapped, Spoolman)
       const toolCols = palette(toolColors(filaments, colors));
       for (let i = 0; i < N; i++) {
-        const c = mode === 'type' ? typeCols[kinds[i]] ?? typeCols[13] : toolCols[tools[i]] ?? toolCols[0];
+        const c = mode === 'type' ? (typeCols[kinds[i]] ?? typeCols[13]) : (toolCols[tools[i]] ?? toolCols[0]);
         // alternately a bit lighter/darker so the layers can be told apart
         const f = layerOf[i] % 2 ? 0.86 : 1;
         const p = 6 * i;
@@ -174,7 +228,12 @@
     grid.material.transparent = true;
     grid.material.opacity = 0.45;
     scene.add(grid);
-    const front = bedFront(THREE, { bed, accent: css.getPropertyValue('--accent').trim(), text: t('layers.front'), textColor: css.getPropertyValue('--text-2').trim() });
+    const front = bedFront(THREE, {
+      bed,
+      accent: css.getPropertyValue('--accent').trim(),
+      text: t('layers.front'),
+      textColor: css.getPropertyValue('--text-2').trim(),
+    });
     scene.add(front);
     scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f99, 1.6));
 
@@ -288,7 +347,10 @@
       <!-- on the view itself, so it is seen at once (also on a phone, where the page below is long) -->
       <div class="modes">
         <Segmented
-          options={[{ value: 'type', label: t('layers.by_type') }, { value: 'tool', label: t('layers.by_filament') }]}
+          options={[
+            { value: 'type', label: t('layers.by_type') },
+            { value: 'tool', label: t('layers.by_filament') },
+          ]}
           bind:value={mode}
           onchange={chooseMode}
           label={t('layers.color_by')}
@@ -320,7 +382,9 @@
       <div class="legend fil" aria-label={t('layers.filaments')}>
         {#each legend as e (e.tool)}
           <span data-tool={e.tool}>
-            <i style:background={e.color}></i>{e.type || t('print.color_n', { n: e.tool + 1 })}{#if e.slot}<small>{slotText(e.slot)}</small>{/if}
+            <i style:background={e.color}></i>{e.type || t('print.color_n', { n: e.tool + 1 })}{#if e.slot}<small>
+                {slotText(e.slot)}
+              </small>{/if}
           </span>
         {/each}
       </div>

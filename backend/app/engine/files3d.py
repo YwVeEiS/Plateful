@@ -1,4 +1,5 @@
 """Check model files (STL, OBJ, 3MF, STEP) and prepare 3MF projects for the engine."""
+
 from __future__ import annotations
 
 import json
@@ -16,8 +17,13 @@ RANGES_CFG = "Metadata/layer_config_ranges.xml"
 ROOT_MODEL = "3D/3dmodel.model"
 # Version of the analysis: raise it on changes, older files are analysed again on start
 ANALYSIS_VERSION = 2
-FILAMENT_INDEX_KEYS = ("solid_infill_filament", "sparse_infill_filament", "wall_filament",
-                       "support_filament", "support_interface_filament")
+FILAMENT_INDEX_KEYS = (
+    "solid_infill_filament",
+    "sparse_infill_filament",
+    "wall_filament",
+    "support_filament",
+    "support_interface_filament",
+)
 # Orca wants ≥ 1 for these; for the supports 0 is fine there too ("default": the filament being printed, no
 # extra filament change). 1 would print every support layer in filament 1, with a change and a purge each layer.
 MIN_ONE_KEYS = ("solid_infill_filament", "sparse_infill_filament", "wall_filament")
@@ -34,8 +40,14 @@ def analyze(path: Path, name: str) -> dict:
     ext = Path(name).suffix.lower()
     if ext not in EXTENSIONS:
         raise FileError("file_type")
-    info: dict = {"v": ANALYSIS_VERSION, "type": ext.lstrip("."), "plates": [{"index": 1, "name": "", "objects": []}],
-                  "filaments": [], "creator_settings": False, "creator_printer": None}
+    info: dict = {
+        "v": ANALYSIS_VERSION,
+        "type": ext.lstrip("."),
+        "plates": [{"index": 1, "name": "", "objects": []}],
+        "filaments": [],
+        "creator_settings": False,
+        "creator_printer": None,
+    }
     if ext == ".stl":
         info["size_mm"] = stl_size(path)
         info["filaments"] = [{"color": None, "type": None}]
@@ -71,7 +83,7 @@ def stl_size(path: Path) -> list[float] | None:
                 return [round(hi[j] - lo[j], 2) for j in range(3)]
         lo = [float("inf")] * 3
         hi = [float("-inf")] * 3
-        with open(path, "r", errors="ignore") as fh:
+        with open(path, errors="ignore") as fh:
             for line in fh:
                 line = line.strip()
                 if line.startswith("vertex"):
@@ -110,11 +122,13 @@ def analyze_3mf(path: Path) -> dict:
             types = cfg.get("filament_type") or []
             ids = cfg.get("filament_ids") or []
             for i in range(max(len(colors), len(types), 1)):
-                out["filaments"].append({
-                    "color": colors[i] if i < len(colors) else None,
-                    "type": types[i] if i < len(types) else None,
-                    "id": ids[i] if i < len(ids) else None,
-                })
+                out["filaments"].append(
+                    {
+                        "color": colors[i] if i < len(colors) else None,
+                        "type": types[i] if i < len(types) else None,
+                        "id": ids[i] if i < len(ids) else None,
+                    }
+                )
             out["process_name"] = cfg.get("print_settings_id")
             out["layer_height"] = cfg.get("layer_height")
         else:
@@ -141,13 +155,22 @@ def analyze_3mf(path: Path) -> dict:
                 for plate in root.findall("plate"):
                     meta = {m.get("key"): m.get("value") for m in plate.findall("metadata")}
                     idx = int(meta.get("plater_id") or len(plates) + 1)
-                    objs = [objects.get(inst.find("metadata[@key='object_id']").get("value"), "")
-                            for inst in plate.findall("model_instance")
-                            if inst.find("metadata[@key='object_id']") is not None]
-                    entry = {"index": idx, "name": meta.get("plater_name") or "", "objects": objs,
-                             "thumbnail": f"Metadata/plate_{idx}.png" in names}
-                    ids = [inst.find("metadata[@key='object_id']").get("value") for inst in plate.findall("model_instance")
-                           if inst.find("metadata[@key='object_id']") is not None]
+                    objs = [
+                        objects.get(inst.find("metadata[@key='object_id']").get("value"), "")
+                        for inst in plate.findall("model_instance")
+                        if inst.find("metadata[@key='object_id']") is not None
+                    ]
+                    entry = {
+                        "index": idx,
+                        "name": meta.get("plater_name") or "",
+                        "objects": objs,
+                        "thumbnail": f"Metadata/plate_{idx}.png" in names,
+                    }
+                    ids = [
+                        inst.find("metadata[@key='object_id']").get("value")
+                        for inst in plate.findall("model_instance")
+                        if inst.find("metadata[@key='object_id']") is not None
+                    ]
                     used: set[int] = set()
                     for oid in ids:
                         u = uses.get(oid)
@@ -173,6 +196,7 @@ def _painted(data: bytes) -> bool:
 def _object_filaments(z: zipfile.ZipFile, cfg_root, n_fil: int) -> dict[str, set[int] | None]:
     """Which filaments (0-based) does each object use? Object filament, parts, modifiers and height ranges.
     None = painted (colours live in the triangles); then it can't be told without evaluating the painting."""
+
     def ext(v) -> int | None:
         try:
             n = int(v)
@@ -266,13 +290,21 @@ def project_values(src: Path) -> dict:
 
 
 # Filament values without "filament_" in the name that Bambu Studio stores per filament and nozzle variant
-_PER_FILAMENT = {"flush_volumes_vector", "long_retractions_when_ec", "retraction_distances_when_ec",
-                 "volumetric_speed_coefficients", "override_process_overhang_speed", "nozzle_temperature",
-                 "nozzle_temperature_initial_layer", "slow_down_min_speed"}
+_PER_FILAMENT = {
+    "flush_volumes_vector",
+    "long_retractions_when_ec",
+    "retraction_distances_when_ec",
+    "volumetric_speed_coefficients",
+    "override_process_overhang_speed",
+    "nozzle_temperature",
+    "nozzle_temperature_initial_layer",
+    "slow_down_min_speed",
+}
 
 
-def grow_filaments(cfg: dict, total: int, skip: set[str], fil_keys: set[str] = frozenset(),
-                   colors: list[str] | None = None) -> None:
+def grow_filaments(
+    cfg: dict, total: int, skip: set[str], fil_keys: set[str] = frozenset(), colors: list[str] | None = None
+) -> None:
     """Extend the project to `total` filaments, otherwise Orca drops painted areas in filaments
     the project doesn't know when loading (Snapmaker Orca 2.4.1). Lists with one entry per filament get the last
     value added, lists with k entries per filament (Bambu: per nozzle variant) the last block, the flush matrix
@@ -289,7 +321,7 @@ def grow_filaments(cfg: dict, total: int, skip: set[str], fil_keys: set[str] = f
                 hi = str(max((float(x) for x in v if _num(x)), default=280.0)).removesuffix(".0")
                 out = []
                 for blk in range(len(v) // (n * n)):
-                    m = v[blk * n * n:(blk + 1) * n * n]
+                    m = v[blk * n * n : (blk + 1) * n * n]
                     for r in range(total):
                         for c in range(total):
                             out.append("0" if r == c else (m[r * n + c] if r < n and c < n else hi))
@@ -297,8 +329,11 @@ def grow_filaments(cfg: dict, total: int, skip: set[str], fil_keys: set[str] = f
             continue
         if len(v) == n:
             cfg[k] = v + [v[-1]] * add
-        elif len(v) % n == 0 and len(v) // n in (2, 3, 4) and (
-                k.startswith("filament_") or k in fil_keys or k in _PER_FILAMENT):
+        elif (
+            len(v) % n == 0
+            and len(v) // n in (2, 3, 4)
+            and (k.startswith("filament_") or k in fil_keys or k in _PER_FILAMENT)
+        ):
             per = len(v) // n
             last = v[-per:]
             for i in range(n, total):
@@ -328,8 +363,11 @@ def swap_filament(cfg: dict, index: int, profile: dict, name: str = "") -> None:
     variants = [j for j, x in enumerate(owner) if str(x) == str(index + 1)] if isinstance(owner, list) else []
     values = dict(profile)
     # a filament of the same material elsewhere in the project: its bed temperatures for beds the profile lacks
-    want = str((profile.get("filament_type") or [""])[0] if isinstance(profile.get("filament_type"), list)
-               else profile.get("filament_type") or "").upper()
+    want = str(
+        (profile.get("filament_type") or [""])[0]
+        if isinstance(profile.get("filament_type"), list)
+        else profile.get("filament_type") or ""
+    ).upper()
     types = [str(x).upper() for x in cfg.get("filament_type") or []]
     twin = next((j for j, x in enumerate(types) if j != index and x == want), None) if want else None
     for bed, alt in _BED_FALLBACK.items():
@@ -345,8 +383,11 @@ def swap_filament(cfg: dict, index: int, profile: dict, name: str = "") -> None:
     for pk, val in values.items():
         k = _PROFILE_TO_PROJECT.get(pk, pk)
         cur = cfg.get(k)
-        if k in ("filament_colour", "filament_settings_id", "filament_self_index", "filament_extruder_variant") \
-                or not isinstance(cur, list) or not cur:
+        if (
+            k in ("filament_colour", "filament_settings_id", "filament_self_index", "filament_extruder_variant")
+            or not isinstance(cur, list)
+            or not cur
+        ):
             continue
         vals = [str(x) for x in val] if isinstance(val, list) else [str(val)]
         if not vals:
@@ -368,8 +409,13 @@ def _num(x) -> bool:
         return False
 
 
-def prepare_project(src: Path, dst: Path, overrides: dict | None = None,
-                    grow: tuple | None = None, swap: dict[int, tuple[str, dict]] | None = None) -> int:
+def prepare_project(
+    src: Path,
+    dst: Path,
+    overrides: dict | None = None,
+    grow: tuple | None = None,
+    swap: dict[int, tuple[str, dict]] | None = None,
+) -> int:
     """Make a Bambu Studio project readable for Orca; optionally set values in the project.
 
     Bambu Studio writes e.g. `wall_filament = 0` ("default"), Orca expects ≥ 1 (except for the supports).
@@ -402,7 +448,7 @@ def prepare_project(src: Path, dst: Path, overrides: dict | None = None,
     return max(n, 1)
 
 
-# Bambu Studio file without project settings (e.g. Orca's own test models): Orca 2.4.1 crashes while slicing
+# Bambu Studio file without project settings (e.g. Orca's own test models): Orca 2.4.1 and 2.4.2 crash while slicing
 # (segfault) as long as the model names Bambu Studio as the application
 _BAMBU_APP = re.compile(rb'\s*<metadata name="Application">BambuStudio[^<]*</metadata>')
 
@@ -428,6 +474,7 @@ def clamp_project(path: Path, ranges: dict[str, tuple[float, float]]) -> list[st
     Bambu Studio stores e.g. `tree_support_wall_count = -1` ("automatic"), Orca only allows 0 to 2.
     Returns the changed keys, empty if there was nothing to change.
     """
+
     def fix(v, lo, hi):
         try:
             x = float(v)

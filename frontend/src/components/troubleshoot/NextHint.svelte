@@ -37,19 +37,35 @@
       .then((r) => fitsFor === printerId && (fits = r.fits ?? []))
       .catch(() => (fits = []));
   });
-  const base = (m) => String(m ?? '').toUpperCase().split(/[-\s]/)[0];
+  const base = (m) =>
+    String(m ?? '')
+      .toUpperCase()
+      .split(/[-\s]/)[0];
   const fit = $derived.by(() => {
     if (!material) return null;
     const own = fits.filter((f) => f.printer_id === printerId);
-    return own.find((f) => f.material === String(material).toUpperCase()) ?? own.find((f) => f.material === base(material)) ?? null;
+    return (
+      own.find((f) => f.material === String(material).toUpperCase()) ??
+      own.find((f) => f.material === base(material)) ??
+      null
+    );
   });
-  const offerFit = $derived(ready && !!fit && !(next?.items ?? []).some((it) => it.field === 'xy_hole_compensation')
-    && Number(hole ?? 0) !== fit.clearance);
+  const offerFit = $derived(
+    ready &&
+      !!fit &&
+      !(next?.items ?? []).some((it) => it.field === 'xy_hole_compensation') &&
+      Number(hole ?? 0) !== fit.clearance,
+  );
 
   async function takeFit() {
     taking = true;
     try {
-      const r = await post('/calibrations/fits/apply', { file_id: fileId, printer_id: printerId, material, before: Number(hole ?? 0) });
+      const r = await post('/calibrations/fits/apply', {
+        file_id: fileId,
+        printer_id: printerId,
+        material,
+        before: Number(hole ?? 0),
+      });
       if (next) onundo?.(next); // the page goes back to its own values, then takes the whole suggestion again
       next = r.next;
       onapply?.(r.next);
@@ -61,8 +77,11 @@
     }
   }
 
-  const onlyFit = $derived((next?.items ?? []).length > 0 && next.items.every((it) => it.field === 'xy_hole_compensation'));
-  const fmt = (v) => new Intl.NumberFormat(i18n.lang === 'de' ? 'de-DE' : 'en-GB', { maximumFractionDigits: 3 }).format(v);
+  const onlyFit = $derived(
+    (next?.items ?? []).length > 0 && next.items.every((it) => it.field === 'xy_hole_compensation'),
+  );
+  const fmt = (v) =>
+    new Intl.NumberFormat(i18n.lang === 'de' ? 'de-DE' : 'en-GB', { maximumFractionDigits: 3 }).format(v);
   const lines = $derived((next?.items || []).map((it) => changeText(t, it, fmt)));
 
   async function undo() {

@@ -14,6 +14,7 @@ longest. Then the order is sliced for that printer (printing.start_slice). After
 Nothing ever starts without the plate being confirmed clear (printing._ensure_can_start). In local mode (Android,
 Mac) this only runs while the local server runs.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -24,8 +25,11 @@ import time
 
 from fastapi import HTTPException
 
-from . import db, orders, push
+from . import config, db, hooks, printing, push
+from .auth import iso, now_utc
 from .db import row, rows
+from .engine import catalog, nozzle, scene
+from .engine.profiles import PROFILE_ERRORS, first_value
 from .live import hub
 from .printers import matching
 from .printers.manager import manager
@@ -33,23 +37,39 @@ from .printers.manager import manager
 log = logging.getLogger("plateful.dispatch")
 
 FREE = ("idle", "finished")
-BED_MARGIN = 0.5   # mm the arrangement may stick out (rounding in the web app)
-free_since: dict[int, float] = {}   # printer → when it became free (the one free longest goes first)
+BED_MARGIN = 0.5  # mm the arrangement may stick out (rounding in the web app)
+free_since: dict[int, float] = {}  # printer → when it became free (the one free longest goes first)
+
+
+# --- Orders in the queue (orders.py has the API) --------------------------------------------------
+
+
+def load_order(conn, order_id: int) -> dict | None:
+    return row(conn.execute("SELECT * FROM orders WHERE id = ?", (order_id,)))
+
+
+def set_order(conn, order_id: int, **values) -> None:
+    values["updated_at"] = iso(now_utc())
+    cols = ", ".join(f"{k} = ?" for k in values)
+    conn.execute(f"UPDATE orders SET {cols} WHERE id = ?", (*values.values(), order_id))
+
+
+async def _announce(order_id: int) -> None:
+    """Tell orders.py (hooks.order_changed), which sends the order over the live channel."""
+    for fn in list(hooks.order_changed):
+        await fn(order_id)
 
 
 # --- What a printer offers -----------------------------------------------------------------------
 
+
 @functools.lru_cache(maxsize=64)
 def _machine(model_id: str) -> dict:
-    from .engine import catalog, slicer
-    m = catalog.model(model_id)
-    return m.get("machine_flat") or slicer.library().flat("machine", m["machine"], m["vendor"])
+    return catalog.machine_flat(catalog.model(model_id))
 
 
 def bed_of(model_id: str) -> tuple[float, float, float | None] | None:
     """Bed width, depth and printable height in mm (None if the profile is missing)."""
-    from .engine import scene
-    from .engine.profiles import first_value
     try:
         flat = _machine(model_id)
         w, d = scene.bed_size(flat)
@@ -58,19 +78,18 @@ def bed_of(model_id: str) -> tuple[float, float, float | None] | None:
         except (TypeError, ValueError):
             h = None
         return w, d, h
-    except Exception:  # noqa: BLE001 – engine missing: don't block the queue on it
+    except PROFILE_ERRORS:  # engine or profile missing: don't block the queue on it
         return None
 
 
 def hard_nozzle(model_id: str, settings: dict, state: dict) -> bool:
     """Hardened nozzle: the printer setting, what the printer reports, otherwise the profile."""
-    from .engine import nozzle
     t = nozzle.effective_type(settings, state)
     if t:
         return t == "hardened_steel"
     try:
         return nozzle.machine_hrc(_machine(model_id), None) >= 40
-    except Exception:  # noqa: BLE001
+    except PROFILE_ERRORS:
         return False
 
 
@@ -99,8 +118,9 @@ def check(order: dict, pid: int) -> tuple[tuple[list[int], float] | None, str | 
             return None, "bed_small"
     a = manager.adapters.get(pid)
     state = a.state if a else {}
-    if any(matching.needs_hardened(w.get("type")) for w in wants) and \
-            not hard_nozzle(prow["model"], prow.get("settings") or {}, state):
+    if any(matching.needs_hardened(w.get("type")) for w in wants) and not hard_nozzle(
+        prow["model"], prow.get("settings") or {}, state
+    ):
         return None, "nozzle_soft"
     got = matching.fit(wants, _tools(pid), order["color_mode"])
     if not got:
@@ -128,10 +148,18 @@ def fitting(order: dict) -> dict:
 
 def _busy(conn) -> set[int]:
     """Printers that can't take an order now: reserved, a Plateful job is waiting or running, not free."""
-    taken = {r[0] for r in conn.execute(
-        "SELECT printer_id FROM orders WHERE status IN ('slicing','ready','sending') AND printer_id IS NOT NULL")}
-    taken |= {r[0] for r in conn.execute(
-        "SELECT printer_id FROM jobs WHERE status IN ('queued','sending','printing') AND printer_id IS NOT NULL")}
+    taken = {
+        r[0]
+        for r in conn.execute(
+            "SELECT printer_id FROM orders WHERE status IN ('slicing','ready','sending') AND printer_id IS NOT NULL"
+        )
+    }
+    taken |= {
+        r[0]
+        for r in conn.execute(
+            "SELECT printer_id FROM jobs WHERE status IN ('queued','sending','printing') AND printer_id IS NOT NULL"
+        )
+    }
     for pid in list(manager.rows):
         a = manager.adapters.get(pid)
         if not a or a.state.get("status") not in FREE:
@@ -159,7 +187,7 @@ def choose(order: dict, busy: set[int]) -> tuple[int, list[int]] | None:
 _lock = asyncio.Lock()
 _task: asyncio.Task | None = None
 _again = False
-enabled = True   # tests switch the automatic runs off and call run() themselves
+enabled = True  # tests switch the automatic runs off and call run() themselves
 
 
 def kick() -> None:
@@ -184,7 +212,7 @@ async def _runner() -> None:
         await asyncio.sleep(0.3)
         try:
             await run()
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001 – task boundary: the queue runner must survive one bad run
             log.exception("Queue across printers")
         if not _again:
             break
@@ -196,31 +224,42 @@ def _recover(conn) -> tuple[list[int], list[int]]:
     changed, ended = [], []
     running = _running_slices()
     for o in rows(conn.execute("SELECT * FROM orders WHERE status IN ('slicing', 'ready')")):
-        s = row(conn.execute("SELECT status, result, error FROM slices WHERE id = ?", (o["slice_id"],))) \
-            if o["slice_id"] else None
+        s = (
+            row(conn.execute("SELECT status, result, error FROM slices WHERE id = ?", (o["slice_id"],)))
+            if o["slice_id"]
+            else None
+        )
         a = manager.adapters.get(o["printer_id"]) if o["printer_id"] else None
         gone = not a or a.state.get("status") == "offline"
         lost = not s
-        if o["status"] == "slicing" and s and s["status"] in ("done", "failed", "cancelled") \
-                and o["slice_id"] not in running:
+        if (
+            o["status"] == "slicing"
+            and s
+            and s["status"] in ("done", "failed", "cancelled")
+            and o["slice_id"] not in running
+        ):
             restart = s["status"] == "failed" and json.loads(s["error"] or "{}").get("detail") == "restart"
             if restart or s["status"] == "cancelled":
                 lost = True
             elif not gone:
                 ended.append(o["slice_id"])
         if o["status"] == "ready" and s:
-            from . import config
             out = json.loads(s["result"] or "{}").get("output")
             lost = lost or not out or not (config.SLICES_DIR / str(o["slice_id"]) / out).exists()
         if gone or lost:
-            orders.set_order(conn, o["id"], status="waiting", printer_id=None, slice_id=None,
-                             reason="printer_offline" if gone else None)
+            set_order(
+                conn,
+                o["id"],
+                status="waiting",
+                printer_id=None,
+                slice_id=None,
+                reason="printer_offline" if gone else None,
+            )
             changed.append(o["id"])
     return changed, ended
 
 
 def _running_slices() -> set[int]:
-    from . import printing
     return set(printing._slice_tasks)
 
 
@@ -233,8 +272,18 @@ def _can_auto_start(pid: int) -> bool:
     return _auto(pid) and pub.get("plate_clear") and (pub.get("state") or {}).get("status") in FREE
 
 
+def _warm_machines() -> None:
+    """Load the printers' machine profiles once (Orca profile files, flattened): then check() only uses the cache."""
+    for prow in list(manager.rows.values()):
+        try:
+            _machine(prow["model"])
+        except PROFILE_ERRORS:  # engine missing: bed_of() handles it
+            pass
+
+
 async def run() -> None:
     async with _lock:
+        await asyncio.to_thread(_warm_machines)
         conn = db.connect()
         try:
             changed, ended = _recover(conn)
@@ -245,12 +294,17 @@ async def run() -> None:
                 if got:
                     busy.add(got[0])
                     plan.append((o, *got))
-            auto = [o for o in rows(conn.execute("SELECT * FROM orders WHERE status = 'ready' AND reason IS NULL "
-                                                 "ORDER BY position, id")) if _can_auto_start(o["printer_id"])]
+            auto = [
+                o
+                for o in rows(
+                    conn.execute("SELECT * FROM orders WHERE status = 'ready' AND reason IS NULL ORDER BY position, id")
+                )
+                if _can_auto_start(o["printer_id"])
+            ]
         finally:
             conn.close()
         for i in changed:
-            await orders.announce(i)
+            await _announce(i)
         for sid in ended:
             await on_slice_end(sid)
         for o, pid, mapping in plan:
@@ -266,8 +320,6 @@ async def run() -> None:
 def _slice_body(order: dict, pid: int, mapping: list[int]):
     """Slice request for this printer: the order's settings, mapping from the wished filaments, bed plate from the
     printer settings, arrangement moved to the middle of this bed."""
-    from .engine import scene
-    from .printing import SliceIn
     spec = json.loads(order["spec"] or "{}")
     edit = spec.get("edit")
     if edit:
@@ -276,57 +328,65 @@ def _slice_body(order: dict, pid: int, mapping: list[int]):
         b = spec.get("bounds")
         if bed and b:
             dx, dy = bed[0] / 2 - (b[0] + b[2]) / 2, bed[1] / 2 - (b[1] + b[3]) / 2
-        elif bed and old:   # copies: same place relative to the middle of the bed
+        elif bed and old:  # copies: same place relative to the middle of the bed
             dx, dy = (bed[0] - old[0]) / 2, (bed[1] - old[1]) / 2
         else:
             dx = dy = 0.0
         if abs(dx) > 0.001 or abs(dy) > 0.001:
             edit = scene.shift_edit(edit, dx, dy)
-    return SliceIn(
-        file_id=order["file_id"], printer_id=pid, plate=spec.get("plate", 1),
-        use_creator=bool(spec.get("use_creator")), basic=spec.get("basic") or {},
-        advanced=spec.get("advanced") or {}, mapping=mapping, thumbnail=spec.get("thumbnail"), edit=edit,
-        paint=spec.get("paint"), parts=spec.get("parts"), mixes=spec.get("mixes") or [],
-        base_filament=spec.get("base_filament"), process_profile=spec.get("process_profile"),
-        filament_profiles=spec.get("filament_profiles") or [])
+    return printing.SliceIn(
+        file_id=order["file_id"],
+        printer_id=pid,
+        plate=spec.get("plate", 1),
+        use_creator=bool(spec.get("use_creator")),
+        basic=spec.get("basic") or {},
+        advanced=spec.get("advanced") or {},
+        mapping=mapping,
+        thumbnail=spec.get("thumbnail"),
+        edit=edit,
+        paint=spec.get("paint"),
+        parts=spec.get("parts"),
+        mixes=spec.get("mixes") or [],
+        base_filament=spec.get("base_filament"),
+        process_profile=spec.get("process_profile"),
+        filament_profiles=spec.get("filament_profiles") or [],
+    )
 
 
 async def _slice_for(order: dict, pid: int, mapping: list[int]) -> None:
-    from . import printing
     conn = db.connect()
     try:
-        cur = orders.load(conn, order["id"])
+        cur = load_order(conn, order["id"])
         if not cur or cur["status"] != "waiting":
             return
         user = row(conn.execute("SELECT * FROM users WHERE id = ?", (order["user_id"],)))
-        orders.set_order(conn, order["id"], status="slicing", printer_id=pid, reason=None)
+        set_order(conn, order["id"], status="slicing", printer_id=pid, reason=None)
         try:
             if not user:
                 raise HTTPException(404, {"code": "user_not_found"})
             s = await printing.start_slice(conn, user, _slice_body(order, pid, mapping), order_id=order["id"])
-            orders.set_order(conn, order["id"], slice_id=s["id"])
+            set_order(conn, order["id"], slice_id=s["id"])
         except HTTPException as e:
             code = e.detail.get("code", "slice_failed") if isinstance(e.detail, dict) else "slice_failed"
             log.warning("Order %s on printer %s: %s", order["id"], pid, code)
-            orders.set_order(conn, order["id"], status="failed", reason=code)
-        except Exception:  # noqa: BLE001
+            set_order(conn, order["id"], status="failed", reason=code)
+        except Exception:  # noqa: BLE001 – any other error fails this order, not the whole queue
             log.exception("Order %s", order["id"])
-            orders.set_order(conn, order["id"], status="failed", reason="slice_failed")
+            set_order(conn, order["id"], status="failed", reason="slice_failed")
     finally:
         conn.close()
-    await orders.announce(order["id"])
+    await _announce(order["id"])
 
 
 async def start(conn, order: dict, plate_confirmed: bool) -> dict:
     """Start a ready order on its printer (HTTPException if it can't, e.g. 409 plate_not_clear)."""
-    from . import printing
     s = row(conn.execute("SELECT * FROM slices WHERE id = ?", (order["slice_id"],)))
     if not s:
         raise HTTPException(409, {"code": "slice_missing"})
     options = json.loads(order["spec"] or "{}").get("options") or {}
     job = await printing._new_job(conn, s, order["user_id"], "print", options, plate_confirmed)
-    orders.set_order(conn, order["id"], status="sending", job_id=job["id"], reason=None)
-    await orders.announce(order["id"])
+    set_order(conn, order["id"], status="sending", job_id=job["id"], reason=None)
+    await _announce(order["id"])
     return job
 
 
@@ -338,8 +398,8 @@ async def _try_start(conn, order: dict) -> bool:
     except HTTPException as e:
         code = e.detail.get("code") if isinstance(e.detail, dict) else None
         if code != "plate_not_clear":
-            orders.set_order(conn, order["id"], reason=code or "send_failed")
-            await orders.announce(order["id"])
+            set_order(conn, order["id"], reason=code or "send_failed")
+            await _announce(order["id"])
         return False
 
 
@@ -349,7 +409,6 @@ def _printer_name(pid: int | None) -> str:
 
 async def on_slice_end(sid: int) -> None:
     """The slice of an order is done (or failed): start it, or ask."""
-    from . import printing
     conn = db.connect()
     try:
         s = row(conn.execute("SELECT * FROM slices WHERE id = ?", (sid,)))
@@ -360,33 +419,55 @@ async def on_slice_end(sid: int) -> None:
         printer = _printer_name(o["printer_id"])
         if s["status"] != "done":
             err = json.loads(s["error"] or "{}") if s["error"] else {}
-            orders.set_order(conn, o["id"], status="failed", reason=err.get("code") or "slice_failed")
-            await orders.announce(o["id"])
-            await push.notify("problem", "Auftrag nicht gesliced", f"{title} ließ sich für {printer} nicht slicen.",
-                              "#/queue", f"order-{o['id']}", user_id=o["user_id"])
+            set_order(conn, o["id"], status="failed", reason=err.get("code") or "slice_failed")
+            await _announce(o["id"])
+            await push.notify(
+                "problem",
+                "Auftrag nicht gesliced",
+                f"{title} ließ sich für {printer} nicht slicen.",
+                "#/queue",
+                f"order-{o['id']}",
+                user_id=o["user_id"],
+            )
             kick()
             return
         reason = printing._hold_reason(s)
-        orders.set_order(conn, o["id"], status="ready", reason=reason)
-        o = orders.load(conn, o["id"])
+        set_order(conn, o["id"], status="ready", reason=reason)
+        o = load_order(conn, o["id"])
         started = False
         if not reason and _can_auto_start(o["printer_id"]):
             started = await _try_start(conn, o)
         if not started:
-            await orders.announce(o["id"])
+            await _announce(o["id"])
             if reason:
-                await push.notify("problem", "Auftrag wartet auf dich",
-                                  f"{title} ist für {printer} bereit, bitte vorher ansehen.",
-                                  f"#/queue?order={o['id']}", f"order-{o['id']}", user_id=o["user_id"])
+                await push.notify(
+                    "problem",
+                    "Auftrag wartet auf dich",
+                    f"{title} ist für {printer} bereit, bitte vorher ansehen.",
+                    f"#/queue?order={o['id']}",
+                    f"order-{o['id']}",
+                    user_id=o["user_id"],
+                )
             else:
-                await push.notify("queue", f"{title} ist bereit für {printer}", "Platte frei? Dann starten.",
-                                  f"#/queue?start={o['id']}", f"order-{o['id']}", user_id=o["user_id"])
+                await push.notify(
+                    "queue",
+                    f"{title} ist bereit für {printer}",
+                    "Platte frei? Dann starten.",
+                    f"#/queue?start={o['id']}",
+                    f"order-{o['id']}",
+                    user_id=o["user_id"],
+                )
     finally:
         conn.close()
 
 
-JOB_TO_ORDER = {"sending": "sending", "printing": "printing", "done": "done", "failed": "failed",
-                "cancelled": "cancelled"}
+JOB_TO_ORDER = {
+    "sending": "sending",
+    "printing": "printing",
+    "done": "done",
+    "failed": "failed",
+    "cancelled": "cancelled",
+}
 
 
 async def on_job(job: dict) -> None:
@@ -396,15 +477,16 @@ async def on_job(job: dict) -> None:
         return
     conn = db.connect()
     try:
-        o = row(conn.execute("SELECT * FROM orders WHERE job_id = ? AND status IN "
-                             "('sending', 'printing')", (job["id"],)))
+        o = row(
+            conn.execute("SELECT * FROM orders WHERE job_id = ? AND status IN ('sending', 'printing')", (job["id"],))
+        )
         if not o or o["status"] == status:
             return
         reason = ((job.get("error") or {}).get("code") or "printer_error") if status == "failed" else None
-        orders.set_order(conn, o["id"], status=status, reason=reason)
+        set_order(conn, o["id"], status=status, reason=reason)
     finally:
         conn.close()
-    await orders.announce(o["id"])
+    await _announce(o["id"])
     if status not in ("sending", "printing"):
         kick()
 

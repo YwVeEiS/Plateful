@@ -7,6 +7,7 @@ one line "nameserver <IP>" per server) and updates it on every network change. i
 socket.getaddrinfo: it asks these servers for names itself over UDP (A, otherwise AAAA); addresses and
 everything else go to the original unchanged. "localhost" is always 127.0.0.1 or ::1.
 """
+
 import ipaddress
 import os
 import secrets
@@ -70,7 +71,7 @@ def _parse(msg: bytes, qid: int, qtype: int) -> tuple[list[str], int]:
         i = _skip_name(msg, i)
         rtype, _cls, rttl, rlen = struct.unpack_from(">HHIH", msg, i)
         i += 10
-        data = msg[i:i + rlen]
+        data = msg[i : i + rlen]
         i += rlen
         if rtype == qtype == 1 and rlen == 4:
             ips.append(socket.inet_ntop(socket.AF_INET, data))

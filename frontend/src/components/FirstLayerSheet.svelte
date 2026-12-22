@@ -1,6 +1,6 @@
 <script>
   // Printer page → look at the first layer (B7, backend/app/firstlayer.py). Never automatic: the account setting
-  // (Appearance) switches it on for own prints, here it's switched per print while the first layer is printing.
+  // (Help & notes) switches it on for own prints, here it's switched per print while the first layer is printing.
   // After layer 1 the camera frame comes (live event + notification): banner, and a sheet with the frame, three
   // comparison pictures (too high / good / too low) and "Looks bad" → cancel the print? and what helps.
   import List from './List.svelte';
@@ -124,7 +124,10 @@
         </button>
       {/if}
       <div class="txt">
-        <strong><Icon name="layers" size={16} stroke={2.2} /> {info.shot.image_url ? t('firstlayer.ready') : t('firstlayer.ready_no_camera')}</strong>
+        <strong>
+          <Icon name="layers" size={16} stroke={2.2} />
+          {info.shot.image_url ? t('firstlayer.ready') : t('firstlayer.ready_no_camera')}
+        </strong>
         <Button kind="secondary" size="sm" onclick={show}>{t('firstlayer.open')}</Button>
       </div>
     </section>

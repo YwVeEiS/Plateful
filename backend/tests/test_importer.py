@@ -1,4 +1,5 @@
 """Open from link: without internet, downloads are faked."""
+
 import shutil
 import zipfile
 
@@ -22,6 +23,7 @@ def _fake_fetch(monkeypatch, tmp_path, name, data, seen=None):
 
 def _zip(entries: dict) -> bytes:
     import io
+
     b = io.BytesIO()
     with zipfile.ZipFile(b, "w") as z:
         for n, d in entries.items():
@@ -60,8 +62,13 @@ def test_zip_single_and_3mf(client, admin, monkeypatch, tmp_path):
 
 
 def test_blocked_links(client, admin):
-    for u in ["http://192.168.1.1/a.stl", "http://localhost:8321/x", "http://127.0.0.1/a.stl", "file:///etc/passwd",
-              "ftp://example.com/a.stl"]:
+    for u in [
+        "http://192.168.1.1/a.stl",
+        "http://localhost:8321/x",
+        "http://127.0.0.1/a.stl",
+        "file:///etc/passwd",
+        "ftp://example.com/a.stl",
+    ]:
         r = client.post("/api/import/resolve", json={"url": u})
         assert r.status_code == 400 and r.json()["detail"]["code"] in ("link_private", "link_invalid"), (u, r.text)
 
@@ -134,18 +141,39 @@ def test_search_printables(client, admin, monkeypatch):
     async def fake_get_json(c, method, url, **kw):
         seen.update(kw["json"]["variables"])
         seen["accept"] = c.headers["accept-language"]
-        return {"data": {"searchPrints2": {"totalCount": 30, "items": [
-            {"id": "359285", "name": "KLAMMA", "slug": "klamma-clip", "image": {"filePath": "media/a.png"},
-             "user": {"publicUsername": "FH"}, "likesCount": 5, "downloadCount": 9}]}}}
+        return {
+            "data": {
+                "searchPrints2": {
+                    "totalCount": 30,
+                    "items": [
+                        {
+                            "id": "359285",
+                            "name": "KLAMMA",
+                            "slug": "klamma-clip",
+                            "image": {"filePath": "media/a.png"},
+                            "user": {"publicUsername": "FH"},
+                            "likesCount": 5,
+                            "downloadCount": 9,
+                        }
+                    ],
+                }
+            }
+        }
 
     monkeypatch.setattr(importer, "_get_json", fake_get_json)
     r = client.get("/api/import/search", params={"q": " clip ", "order": "popular", "offset": 24, "lang": "de"})
     assert r.status_code == 200, r.text
     d = r.json()
     assert seen == {"q": "clip", "limit": 24, "offset": 24, "o": "popular", "accept": "de"}
-    assert d["items"][0] == {"id": "359285", "title": "KLAMMA", "author": "FH",
-                             "cover": "https://media.printables.com/media/a.png", "likes": 5, "downloads": 9,
-                             "url": "https://www.printables.com/model/359285-klamma-clip"}
+    assert d["items"][0] == {
+        "id": "359285",
+        "title": "KLAMMA",
+        "author": "FH",
+        "cover": "https://media.printables.com/media/a.png",
+        "likes": 5,
+        "downloads": 9,
+        "url": "https://www.printables.com/model/359285-klamma-clip",
+    }
     assert d["more"] is True  # 24 + 1 < 30
     assert client.get("/api/import/search", params={"q": "  "}).status_code == 400
 
@@ -157,12 +185,24 @@ def test_site_lang():
     assert [sl(x) for x in ("", None, "xx", "nl", "zh-CN", "de;q=0.9")] == ["en", "en", "en", "en", "en", "de"]
 
 
-_DESIGN = {"id": 7, "title": "Haken", "coverUrl": "https://img/c.png", "license": "BY", "defaultInstanceId": 2,
-           "designCreator": {"name": "maker"},
-           "instances": [
-               {"id": 1, "title": "", "materialCnt": 4, "profileId": 11,
-                "extention": {"modelInfo": {"compatibility": {"devProductName": "P1S"}, "f3mf": {"size": 1000}}}},
-               {"id": 2, "title": "Schnell", "materialCnt": 1, "profileId": 12, "extention": {}}]}
+_DESIGN = {
+    "id": 7,
+    "title": "Haken",
+    "coverUrl": "https://img/c.png",
+    "license": "BY",
+    "defaultInstanceId": 2,
+    "designCreator": {"name": "maker"},
+    "instances": [
+        {
+            "id": 1,
+            "title": "",
+            "materialCnt": 4,
+            "profileId": 11,
+            "extention": {"modelInfo": {"compatibility": {"devProductName": "P1S"}, "f3mf": {"size": 1000}}},
+        },
+        {"id": 2, "title": "Schnell", "materialCnt": 1, "profileId": 12, "extention": {}},
+    ],
+}
 
 
 def test_makerworld_language_and_no_fixed_words(client, admin, monkeypatch):

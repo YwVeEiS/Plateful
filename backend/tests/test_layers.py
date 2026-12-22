@@ -38,10 +38,10 @@ def read(b):
     lay = [struct.unpack_from("<fI", b, 12 + 8 * i) for i in range(L)]
     co = struct.unpack_from(f"<{4 * N}h", b, 12 + 8 * L)
     off = 12 + 8 * L + 8 * N
-    segs = [tuple(c / 100 for c in co[4 * i:4 * i + 4]) for i in range(N)]
+    segs = [tuple(c / 100 for c in co[4 * i : 4 * i + 4]) for i in range(N)]
     c = off + 2 * N
-    colours = [b[c + 1 + 3 * i:c + 4 + 3 * i].hex() for i in range(b[c])]
-    return lay, segs, list(b[off:off + N]), list(b[off + N:off + 2 * N]), colours
+    colours = [b[c + 1 + 3 * i : c + 4 + 3 * i].hex() for i in range(b[c])]
+    return lay, segs, list(b[off : off + N]), list(b[off + N : off + 2 * N]), colours
 
 
 def test_parse(tmp_path):

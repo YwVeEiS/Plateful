@@ -1,4 +1,5 @@
 """Streaming upload (body straight into the target file, SHA-256 on the way) and packed STL downloads."""
+
 import asyncio
 import gzip
 import hashlib
@@ -12,7 +13,7 @@ import pytest
 from fastapi import HTTPException
 from starlette.requests import Request
 
-from app import config, db, printing
+from app import config, db, printing, store
 
 from .test_library import _stl, _upload
 from .test_samples import write_3mf
@@ -32,15 +33,21 @@ def _big_stl(triangles: int, seed: int = 1) -> bytes:
 
 def _body(name: str, data: bytes, extra_field: bool = False) -> bytes:
     head = b""
-    if extra_field:   # a plain form field before the file must be skipped
-        head = (f"--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\nhallo\r\n").encode()
-    return (head + f"--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\n"
-            "Content-Type: application/octet-stream\r\n\r\n".encode() + data + f"\r\n--{BOUNDARY}--\r\n".encode())
+    if extra_field:  # a plain form field before the file must be skipped
+        head = (f'--{BOUNDARY}\r\nContent-Disposition: form-data; name="note"\r\n\r\nhallo\r\n').encode()
+    return (
+        head
+        + f'--{BOUNDARY}\r\nContent-Disposition: form-data; name="file"; filename="{name}"\r\n'
+        "Content-Type: application/octet-stream\r\n\r\n".encode()
+        + data
+        + f"\r\n--{BOUNDARY}--\r\n".encode()
+    )
 
 
 def _post(client, body, path="/api/files", **headers):
-    return client.post(path, content=body,
-                       headers={"Content-Type": f"multipart/form-data; boundary={BOUNDARY}", **headers})
+    return client.post(
+        path, content=body, headers={"Content-Type": f"multipart/form-data; boundary={BOUNDARY}", **headers}
+    )
 
 
 def _leftovers():
@@ -57,19 +64,19 @@ def _row(fid):
 
 
 def test_large_upload_streams_and_hashes(client, admin, monkeypatch):
-    data = _big_stl(150_000)   # ~7.5 MB: several flushes of 1 MB
+    data = _big_stl(150_000)  # ~7.5 MB: several flushes of 1 MB
     flushes = []
-    real = printing._write_hash
+    real = printing.files._write_hash
 
     def spy(out, h, parts):
-        with pytest.raises(RuntimeError):   # writing and hashing run in a worker thread, not in the event loop
+        with pytest.raises(RuntimeError):  # writing and hashing run in a worker thread, not in the event loop
             asyncio.get_running_loop()
         flushes.append(sum(len(p) for p in parts))
         real(out, h, parts)
 
-    monkeypatch.setattr(printing, "_write_hash", spy)
+    monkeypatch.setattr(printing.files, "_write_hash", spy)
     hashed = []
-    monkeypatch.setattr(printing, "_sha256", lambda p: hashed.append(p))   # no second pass over the file
+    monkeypatch.setattr(store, "_sha256", lambda p: hashed.append(p))  # no second pass over the file
     r = client.post("/api/files", files={"file": ("Groß.stl", data, "model/stl")})
     assert r.status_code == 200, r.text
     f = r.json()
@@ -87,7 +94,7 @@ def test_extra_fields_and_duplicate(client, admin):
     a = _post(client, _body("Dup.stl", data, extra_field=True))
     assert a.status_code == 200, a.text
     b = _post(client, _body("Dup.stl", data))
-    assert b.status_code == 200 and b.json()["id"] == a.json()["id"]   # same hash and name: same file
+    assert b.status_code == 200 and b.json()["id"] == a.json()["id"]  # same hash and name: same file
     c = _post(client, _body("Anders.stl", data))
     assert c.json()["id"] != a.json()["id"]
     assert _leftovers() == []
@@ -95,13 +102,13 @@ def test_extra_fields_and_duplicate(client, admin):
 
 def test_limit(client, admin, monkeypatch):
     monkeypatch.setattr(config, "MAX_UPLOAD_MB", 1)
-    data = _big_stl(60_000)   # ~3 MB
+    data = _big_stl(60_000)  # ~3 MB
     # announced too big: refused before the body is read
     r = _post(client, _body("big.stl", data))
     assert r.status_code == 413 and r.json()["detail"] == {"code": "file_too_big", "max_mb": 1}
     # without Content-Length (chunked): refused once the limit is passed
     body = _body("big.stl", data)
-    r = _post(client, (body[i:i + 65536] for i in range(0, len(body), 65536)))
+    r = _post(client, (body[i : i + 65536] for i in range(0, len(body), 65536)))
     assert r.status_code == 413 and r.json()["detail"]["code"] == "file_too_big"
     # just below the limit still goes
     ok = _post(client, _body("ok.stl", _big_stl(20_000)))
@@ -134,15 +141,21 @@ def _request(messages):
     async def receive():
         return next(it)
 
-    scope = {"type": "http", "method": "POST", "path": "/api/files", "query_string": b"",
-             "headers": [(b"content-type", f"multipart/form-data; boundary={BOUNDARY}".encode())]}
+    scope = {
+        "type": "http",
+        "method": "POST",
+        "path": "/api/files",
+        "query_string": b"",
+        "headers": [(b"content-type", f"multipart/form-data; boundary={BOUNDARY}".encode())],
+    }
     return Request(scope, receive)
 
 
 def test_client_disconnect(tmp_path):
     body = _body("a.stl", os.urandom(3 * 1024 * 1024))
-    msgs = [{"type": "http.request", "body": body[i:i + 300_000], "more_body": True}
-            for i in range(0, 2_000_000, 300_000)]
+    msgs = [
+        {"type": "http.request", "body": body[i : i + 300_000], "more_body": True} for i in range(0, 2_000_000, 300_000)
+    ]
     msgs.append({"type": "http.disconnect"})
     dest = tmp_path / "part"
     with pytest.raises(HTTPException) as e:
@@ -154,7 +167,7 @@ def test_small_messages(tmp_path):
     """Many tiny network chunks, boundary split across them, name with umlauts."""
     data = os.urandom(2 * 1024 * 1024 + 123)
     body = _body("Würfel.3mf", data)
-    msgs = [{"type": "http.request", "body": body[i:i + 997], "more_body": True} for i in range(0, len(body), 997)]
+    msgs = [{"type": "http.request", "body": body[i : i + 997], "more_body": True} for i in range(0, len(body), 997)]
     msgs.append({"type": "http.request", "body": b"", "more_body": False})
     dest = tmp_path / "part"
     name, (digest, size) = asyncio.run(printing.receive_upload(_request(msgs), dest, "x.stl", lambda n: None))
@@ -181,16 +194,17 @@ def test_import_upload_streams(client, admin, tmp_path):
 
 # --- packed STL downloads ----------------------------------------------------------------
 
+
 def test_stl_served_packed(client, admin):
     f = _upload(client, "Pack.stl", 25.0)
     model = config.FILES_DIR / str(f["id"]) / "model.stl"
-    gz = printing._pack_stl(model)   # what the background task does after the upload
+    gz = store._pack_stl(model)  # what the background task does after the upload
     assert gz and gz.name == "model.stl.gz" and gzip.decompress(gz.read_bytes()) == model.read_bytes()
     r = client.get(f"/api/files/{f['id']}/model", headers={"Accept-Encoding": "gzip"})
     assert r.status_code == 200
     assert r.headers["content-encoding"] == "gzip" and r.headers["content-type"] == "model/stl"
     assert "Accept-Encoding" in r.headers["vary"]
-    assert r.content == model.read_bytes()   # httpx unpacks
+    assert r.content == model.read_bytes()  # httpx unpacks
     raw = client.get(f"/api/files/{f['id']}/model", headers={"Accept-Encoding": "identity"})
     assert "content-encoding" not in raw.headers and raw.content == model.read_bytes()
     assert int(raw.headers["content-length"]) == model.stat().st_size
@@ -199,14 +213,14 @@ def test_stl_served_packed(client, admin):
 def test_stl_not_worth_packing(client, admin):
     data = _big_stl(2000)
     noise = bytearray(data)
-    noise[84:] = os.urandom(len(data) - 84)   # random floats: gzip saves next to nothing
+    noise[84:] = os.urandom(len(data) - 84)  # random floats: gzip saves next to nothing
     r = client.post("/api/files", files={"file": ("Rauschen.stl", bytes(noise), "model/stl")})
-    if r.status_code != 200:   # analysis may refuse NaN coordinates; the packing rule is what matters here
+    if r.status_code != 200:  # analysis may refuse NaN coordinates; the packing rule is what matters here
         pytest.skip(r.text)
     model = config.FILES_DIR / str(r.json()["id"]) / "model.stl"
-    assert printing._pack_stl(model) is None
+    assert store._pack_stl(model) is None
     assert (model.parent / "model.stl.nogz").exists() and not (model.parent / "model.stl.gz").exists()
-    assert printing._pack_stl(model) is None   # not tried again
+    assert store._pack_stl(model) is None  # not tried again
     g = client.get(f"/api/files/{r.json()['id']}/model", headers={"Accept-Encoding": "gzip"})
     assert "content-encoding" not in g.headers
 
@@ -215,10 +229,10 @@ def test_first_request_packs_in_background(client, admin):
     f = _upload(client, "Spaeter.stl", 30.0)
     model = config.FILES_DIR / str(f["id"]) / "model.stl"
     gz = model.with_name("model.stl.gz")
-    gz.unlink(missing_ok=True)   # e.g. a file from before this change
+    gz.unlink(missing_ok=True)  # e.g. a file from before this change
     r = client.get(f"/api/files/{f['id']}/model", headers={"Accept-Encoding": "gzip"})
     assert r.status_code == 200 and r.content == model.read_bytes()
-    for _ in range(100):   # packing runs in a worker thread
+    for _ in range(100):  # packing runs in a worker thread
         if gz.exists():
             break
         asyncio.run(asyncio.sleep(0.02))
@@ -239,6 +253,6 @@ def test_3mf_not_packed(client, admin, tmp_path):
 def test_delete_removes_packed_copy(client, admin):
     f = _upload(client, "Weg.stl", 18.0)
     d = config.FILES_DIR / str(f["id"])
-    printing._pack_stl(d / "model.stl")
+    store._pack_stl(d / "model.stl")
     assert client.delete(f"/api/files/{f['id']}").status_code == 200
     assert not d.exists()

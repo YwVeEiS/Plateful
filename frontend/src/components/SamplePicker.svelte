@@ -8,13 +8,16 @@
   import { go } from '../lib/router.svelte.js';
   import { toast } from '../lib/ui.svelte.js';
   import { sampleGroups, watchKey } from '../lib/learnmodels.js';
+  import { session } from '../lib/session.svelte.js';
+  import { isExpert } from '../lib/hints.js';
 
   let { open = $bindable(false), models = [] } = $props();
 
   let busy = $state(null); // id being taken
   let noThumb = $state({});
   // B9: models marked "learn" come first, in the group "For learning", with what to watch for
-  const groups = $derived(sampleGroups(models));
+  // experienced mode (lib/hints.js): one list without the learning group and its notes
+  const groups = $derived(isExpert(session.user?.settings) ? { learn: [], other: models } : sampleGroups(models));
 
   async function take(m) {
     if (busy) return;
@@ -33,28 +36,33 @@
 
 {#snippet grid(list, learn)}
   {#if list.length}
-  <ul class="grid">
-    {#each list as m (m.id)}
-      <li>
-        <button type="button" class="card" onclick={() => take(m)} disabled={!!busy} aria-busy={busy === m.id}>
-          <span class="thumb">
-            {#if noThumb[m.id]}
-              <Icon name="cube" size={36} stroke={1.4} />
-            {:else}
-              <img src={`/api/samples/${encodeURIComponent(m.id)}/thumb.png`} alt="" loading="lazy" onerror={() => (noThumb[m.id] = true)} />
-            {/if}
-            {#if busy === m.id}<span class="spinner" aria-hidden="true"></span>{/if}
-          </span>
-          <span class="text">
-            <span class="name">{m.title}</span>
-            <span class="desc">{t(`samples.desc.${m.id}`)}</span>
-            {#if learn}<span class="watch"><b>{t('learnmodels.watch_label')}</b> {t(watchKey(m.id))}</span>{/if}
-            <span class="src">{m.source} · {m.license || t('samples.unknown_license')}</span>
-          </span>
-        </button>
-      </li>
-    {/each}
-  </ul>
+    <ul class="grid">
+      {#each list as m (m.id)}
+        <li>
+          <button type="button" class="card" onclick={() => take(m)} disabled={!!busy} aria-busy={busy === m.id}>
+            <span class="thumb">
+              {#if noThumb[m.id]}
+                <Icon name="cube" size={36} stroke={1.4} />
+              {:else}
+                <img
+                  src={`/api/samples/${encodeURIComponent(m.id)}/thumb.png`}
+                  alt=""
+                  loading="lazy"
+                  onerror={() => (noThumb[m.id] = true)}
+                />
+              {/if}
+              {#if busy === m.id}<span class="spinner" aria-hidden="true"></span>{/if}
+            </span>
+            <span class="text">
+              <span class="name">{m.title}</span>
+              <span class="desc">{t(`samples.desc.${m.id}`)}</span>
+              {#if learn}<span class="watch"><b>{t('learnmodels.watch_label')}</b> {t(watchKey(m.id))}</span>{/if}
+              <span class="src">{m.source} · {m.license || t('samples.unknown_license')}</span>
+            </span>
+          </button>
+        </li>
+      {/each}
+    </ul>
   {/if}
 {/snippet}
 

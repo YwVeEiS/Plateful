@@ -106,7 +106,7 @@
         {/each}
       </List>
       <div class="tests">
-        <Button kind="secondary" full busy={busy} onclick={() => test()}>{t('notify.test')}</Button>
+        <Button kind="secondary" full {busy} onclick={() => test()}>{t('notify.test')}</Button>
         {#if session.user?.is_admin}
           <Button kind="gray" full {busy} onclick={() => test(true)}>{t('detect.test_picture')}</Button>
         {/if}

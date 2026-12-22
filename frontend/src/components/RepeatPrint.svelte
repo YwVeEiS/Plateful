@@ -1,7 +1,7 @@
 <script>
   // "Print again": the same G-code once more, optionally with its colours in other slots. Bambu and the U1 take
   // another assignment at the start; another material, a deleted result or other printers need slicing again
-  // (then on to the print setup with the old settings). Backend: printing.py (repeat).
+  // (then on to the print setup with the old settings). Backend: printing/repeat.py.
   import Sheet from './Sheet.svelte';
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
@@ -59,15 +59,20 @@
   }
 
   // to the print setup with the old settings and the new slots
-  const sliceHref = $derived(info?.file_id
-    ? `#/print/${info.file_id}?from=${info.slice_id}${changed.length ? `&slots=${changed.map((f) => `${f.index}:${slots[f.index]}`).join(',')}` : ''}`
-    : null);
+  const sliceHref = $derived(
+    info?.file_id
+      ? `#/print/${info.file_id}?from=${info.slice_id}${changed.length ? `&slots=${changed.map((f) => `${f.index}:${slots[f.index]}`).join(',')}` : ''}`
+      : null,
+  );
 
   async function print(plateConfirmed = false) {
     busy = true;
     try {
-      const body = { slots: Object.fromEntries(changed.map((f) => [f.index, slots[f.index]])),
-                     action: busyPrinter ? 'queue' : 'print', plate_confirmed: plateConfirmed };
+      const body = {
+        slots: Object.fromEntries(changed.map((f) => [f.index, slots[f.index]])),
+        action: busyPrinter ? 'queue' : 'print',
+        plate_confirmed: plateConfirmed,
+      };
       upsertJob(await post(`/jobs/${jobId}/repeat`, body));
       toast(busyPrinter ? t('repeat.queued') : t('repeat.started'));
       open = false;
@@ -88,7 +93,11 @@
     <p class="sheet-text">{t('print.plate_text', { name: printer?.name ?? '', job: info.name })}</p>
   {:else}
     <div class="head">
-      <img src={`/api/history/${info.job_id}/thumb.png`} alt="" onerror={(e) => (e.currentTarget.style.display = 'none')} />
+      <img
+        src={`/api/history/${info.job_id}/thumb.png`}
+        alt=""
+        onerror={(e) => (e.currentTarget.style.display = 'none')}
+      />
       <div>
         <p class="name"><Name name={info.name} /></p>
         <p class="sub">{printer?.name ?? ''}</p>
@@ -101,8 +110,18 @@
         <Icon name="arrow_right" size={16} stroke={2} />
         <div class="slots">
           {#each tools as tl (tl.index)}
-            <button type="button" class="slot" class:on={slots[f.index] === tl.index} style:background={tl.color || 'var(--fill)'}
-                    style:color={onColor(tl.color)} title={`${toolLabel(tl)} · ${tl.type || '?'}`} onclick={() => { slots[f.index] = tl.index; serverReason = null; }}>
+            <button
+              type="button"
+              class="slot"
+              class:on={slots[f.index] === tl.index}
+              style:background={tl.color || 'var(--fill)'}
+              style:color={onColor(tl.color)}
+              title={`${toolLabel(tl)} · ${tl.type || '?'}`}
+              onclick={() => {
+                slots[f.index] = tl.index;
+                serverReason = null;
+              }}
+            >
               {toolLabel(tl)}
             </button>
           {/each}
@@ -115,12 +134,12 @@
   {/if}
   {#snippet actions()}
     {#if info && askPlate}
-      <Button size="lg" full busy={busy} onclick={() => print(true)}>{t('print.plate_yes')}</Button>
+      <Button size="lg" full {busy} onclick={() => print(true)}>{t('print.plate_yes')}</Button>
     {:else if info && reason}
       {#if sliceHref}<Button size="lg" full href={sliceHref} onclick={() => (open = false)}>{t('repeat.slice')}</Button>
       {:else}<p class="sheet-text warn">{t('repeat.file_gone')}</p>{/if}
     {:else if info}
-      <Button size="lg" full busy={busy} disabled={printer?.state?.status === 'offline'} onclick={() => print()}>
+      <Button size="lg" full {busy} disabled={printer?.state?.status === 'offline'} onclick={() => print()}>
         {busyPrinter ? t('repeat.queue') : t('repeat.print')}
       </Button>
     {/if}

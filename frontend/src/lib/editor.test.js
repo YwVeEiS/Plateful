@@ -38,10 +38,26 @@ function editorWith(sizes, bed = 256, at = null) {
     geo.translate(0, 0, h / 2);
     return { src: i, object: new THREE.Mesh(geo) };
   });
-  const initial = sizes.map((_, i) => ({ src: i, m: new THREE.Matrix4().makeTranslation(...(at?.[i] ?? [bed / 2 + i * 20, bed / 2]), 0) }));
+  const initial = sizes.map((_, i) => ({
+    src: i,
+    m: new THREE.Matrix4().makeTranslation(...(at?.[i] ?? [bed / 2 + i * 20, bed / 2]), 0),
+  }));
   const events = [];
-  const dom = { addEventListener() {}, removeEventListener() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 1, height: 1 }) };
-  const ed = createEditor(THREE, { root, bed, camera: new THREE.PerspectiveCamera(), dom, controls: {}, sources, initial, onchange: (e) => events.push(e) });
+  const dom = {
+    addEventListener() {},
+    removeEventListener() {},
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 1, height: 1 }),
+  };
+  const ed = createEditor(THREE, {
+    root,
+    bed,
+    camera: new THREE.PerspectiveCamera(),
+    dom,
+    controls: {},
+    sources,
+    initial,
+    onchange: (e) => events.push(e),
+  });
   return { ed, events };
 }
 
@@ -77,7 +93,10 @@ test('fitToBed: ein Schritt rückgängig', () => {
 });
 
 test('fitToBed: mehrere Objekte ohne Auswahl', () => {
-  const { ed } = editorWith([[300, 40, 20], [30, 30, 30]]);
+  const { ed } = editorWith([
+    [300, 40, 20],
+    [30, 30, 30],
+  ]);
   const f = ed.fitToBed(4);
   assert.ok(f < 1);
   assert.equal(ed.outside(), false);
@@ -111,9 +130,15 @@ test('turn: nichts zu tun → kein Rückgängig-Schritt', () => {
 });
 
 test('turn: überlappen sich Objekte danach, wird neu angeordnet', () => {
-  const { ed } = editorWith([[10, 10, 60], [10, 10, 10]]); // 20 mm apart
+  const { ed } = editorWith([
+    [10, 10, 60],
+    [10, 10, 10],
+  ]); // 20 mm apart
   assert.deepEqual(ed.targetIndices(), [0, 1]);
-  ed.turn([{ index: 0, r: SIDE }, { index: 1, r: FLIP }]);
+  ed.turn([
+    { index: 0, r: SIDE },
+    { index: 1, r: FLIP },
+  ]);
   const [a, c] = ed.objects().map((o) => new THREE.Box3().setFromObject(o));
   // compare in the bed frame: both objects share the root, so x/y overlap in world space means overlap on the bed
   const overlap = a.min.x < c.max.x && a.max.x > c.min.x && a.min.z < c.max.z && a.max.z > c.min.z;
@@ -142,7 +167,83 @@ test('centerSingle: schon mittig → nichts, kein Rückgängig-Schritt', () => {
 });
 
 test('centerSingle: mehrere Objekte bleiben, wie sie sind', () => {
-  const { ed } = editorWith([[10, 10, 10], [10, 10, 10]], 256, [[30, 30], [60, 30]]);
+  const { ed } = editorWith(
+    [
+      [10, 10, 10],
+      [10, 10, 10],
+    ],
+    256,
+    [
+      [30, 30],
+      [60, 30],
+    ],
+  );
   assert.equal(ed.centerSingle(), false);
   assert.ok(Math.abs(ed.bounds().min.x - 25) < 1e-6);
+});
+
+test('Löcher verstärken: Ring sitzt am Loch, auch gedreht; zweimal drücken legt nichts doppelt an', async () => {
+  const { trianglesOf } = await import('./cut.js');
+  const { findHoles } = await import('./holes.js');
+  const { partGeometry } = await import('./parts.js');
+  const root = new THREE.Group();
+  root.rotation.x = -Math.PI / 2;
+  root.updateMatrixWorld(true);
+  // block 30 × 20 × 10 with a vertical hole at x = 8 and a horizontal one along X at y = 4, z = 5
+  const s = new THREE.Shape();
+  s.moveTo(-15, -10).lineTo(15, -10).lineTo(15, 10).lineTo(-15, 10).closePath();
+  s.holes.push(new THREE.Path().absarc(8, 0, 2, 0, Math.PI * 2, true));
+  const geo = new THREE.ExtrudeGeometry(s, { depth: 10, bevelEnabled: false, curveSegments: 32 });
+  const side = new THREE.Shape(); // second block next to it (x 20 … 40), hole along X
+  side.moveTo(-10, 0).lineTo(10, 0).lineTo(10, 10).lineTo(-10, 10).closePath();
+  side.holes.push(new THREE.Path().absarc(4, 5, 1.5, 0, Math.PI * 2, true));
+  const sg = new THREE.ExtrudeGeometry(side, { depth: 20, bevelEnabled: false, curveSegments: 32 });
+  sg.rotateX(Math.PI / 2)
+    .rotateZ(-Math.PI / 2)
+    .translate(40, 0, 0); // shape (x, y) → bed (y, z), extruded along X: x 20 … 40
+  const obj = new THREE.Group();
+  obj.add(new THREE.Mesh(geo), new THREE.Mesh(sg));
+  const dom = {
+    addEventListener() {},
+    removeEventListener() {},
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 1, height: 1 }),
+  };
+  // placed on the bed turned by 90° about Z
+  const m = new THREE.Matrix4().makeTranslation(100, 120, 0).multiply(new THREE.Matrix4().makeRotationZ(Math.PI / 2));
+  const ed = createEditor(THREE, {
+    root,
+    bed: 256,
+    camera: new THREE.PerspectiveCamera(),
+    dom,
+    controls: {},
+    sources: [{ src: 0, object: obj }],
+    initial: [{ src: 0, m }],
+  });
+  const target = ed.partsObject();
+  const holes = findHoles(trianglesOf(THREE, target, root));
+  assert.equal(holes.length, 2, JSON.stringify(holes));
+  const r = ed.addHoleRings(holes, (h) => `Ø ${h.d}`);
+  assert.deepEqual(r, { found: 2, added: 2, known: 0, full: 0 });
+  const parts = ed.partsTarget().parts;
+  assert.equal(parts.length, 2);
+  assert.deepEqual(parts[0].settings, { wall_loops: 6, sparse_infill_density: 100 });
+  // the part geometry, placed like the object, is centred on each hole in bed coordinates
+  for (const [k, h] of holes.entries()) {
+    const g = await partGeometry(THREE, parts[k]);
+    g.applyMatrix4(target.matrix);
+    g.computeBoundingBox();
+    const c = g.boundingBox.getCenter(new THREE.Vector3());
+    const sz = g.boundingBox.getSize(new THREE.Vector3());
+    assert.ok(c.distanceTo(new THREE.Vector3(...h.center)) < 0.01, `${h.axis}: ${c.toArray()} vs ${h.center}`);
+    const along = { x: sz.x, y: sz.y, z: sz.z }[h.axis];
+    assert.ok(Math.abs(along - h.size[2]) < 0.01, `${h.axis}: length ${along}`);
+  }
+  // pressed again: nothing new
+  assert.deepEqual(ed.addHoleRings(findHoles(trianglesOf(THREE, target, root))), {
+    found: 2,
+    added: 0,
+    known: 2,
+    full: 0,
+  });
+  assert.equal(ed.partsTarget().parts.length, 2);
 });
