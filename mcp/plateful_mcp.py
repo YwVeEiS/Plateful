@@ -27,7 +27,7 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-VERSION = "0.1.6"
+VERSION = "0.1.7"
 PROTOCOL = "2025-06-18"
 
 
