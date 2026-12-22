@@ -13,6 +13,7 @@ import os
 import re
 import shutil
 import sqlite3
+import tempfile
 import threading
 import time
 import zipfile
@@ -181,6 +182,31 @@ def advanced_fields(
 @router.post("/slices")
 async def create_slice(body: SliceIn, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
     return await start_slice(conn, user, body)
+
+
+@router.post("/slices/adaptive")
+async def adaptive_preview(
+    body: SliceIn, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)
+):
+    """Adaptive layer height as slicing would write it (same request as POST /slices, nothing stored, no Orca):
+    {"objects": {"<src>": {"height", "profile": [z0, h0, z1, h1, …]}}, "limits", "shared", "skipped"}."""
+    a = manager.adapters.get(body.printer_id)
+    state = dict(a.state) if a else None
+    tools = list(state.get("tools") or []) if state else []
+    return await asyncio.to_thread(_adaptive_preview, conn, user, body, tools, state)
+
+
+def _adaptive_preview(conn, user: dict, body: SliceIn, tools: list[dict], state: dict | None) -> dict:
+    body = body.model_copy(update={"thumbnail": None, "then": None, "extra_edits": [], "extra_plates": []})
+    p = _plan_slice(conn, user, body, tools)
+    if not any(spec.get("adaptive") for spec in (p.s.parts or {}).values()):
+        return {"objects": {}}
+    config.SLICES_DIR.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="adaptive-", dir=config.SLICES_DIR) as tmp:
+        try:
+            return slicer.adaptive_preview(_make_job(p, Path(tmp), tools, state))
+        except slicer.SliceError as e:
+            raise HTTPException(400, {"code": e.code, "detail": e.detail[:300]}) from None
 
 
 @dataclasses.dataclass
@@ -476,11 +502,33 @@ def _store_slices(
     return old, sid, extras, more, copies
 
 
-def _prepare_slice(
-    conn, user: dict, body: SliceIn, order_id: int | None, tools: list[dict], state: dict | None
-) -> _PreparedSlice:
-    """The synchronous part of start_slice (worker thread): check, store, build the slicer job.
-    tools/state: snapshot of the printer's live state, taken in the event loop."""
+@dataclasses.dataclass
+class _Plan:
+    """What a slice request comes to before anything is stored: file, printer, scene, filaments, profiles."""
+
+    body: SliceIn
+    f: dict
+    prow: dict
+    test: dict | None
+    model_id: str
+    analysis: dict
+    use_creator: bool
+    plate_type: str
+    basic: dict
+    advanced: dict
+    s: SceneEdits
+    fp: FilamentPlan
+    mapping: list[int]
+    filaments: list[str]
+    process_name: str | None
+    sys_info: dict
+    own_process: dict | None
+    own_fils: list
+    own_info: dict
+
+
+def _plan_slice(conn, user: dict, body: SliceIn, tools: list[dict]) -> _Plan:
+    """Steps 1 to 3 of _prepare_slice: check the request, read the file and the profiles. Stores nothing."""
     # 1. the request: file, printer, calibration plate
     f = _get_file(conn, body.file_id, user)
     prow = load_row(conn, body.printer_id)
@@ -540,57 +588,92 @@ def _prepare_slice(
             own_info.setdefault("filaments", {})[str(i)] = info
         else:
             own_fils.append(None)
+    return _Plan(
+        body,
+        f,
+        prow,
+        test,
+        model_id,
+        analysis,
+        bool(use_creator),
+        plate_type,
+        basic,
+        advanced,
+        s,
+        fp,
+        mapping,
+        filaments,
+        process_name,
+        sys_info,
+        own_process,
+        own_fils,
+        own_info,
+    )
+
+
+def _make_job(p: _Plan, workdir: Path, tools: list[dict], state: dict | None) -> slicer.SliceJob:
+    """Step 5 of _prepare_slice: the slicer job for a plan."""
+    return slicer.SliceJob(
+        source=model_path(p.f),
+        source_name=p.f["name"],
+        model_id=p.model_id,
+        workdir=workdir,
+        plate=1 if p.s.edit else p.body.plate,  # edited projects only have one plate left
+        basic=p.basic,
+        advanced=p.advanced,
+        plate_type=p.plate_type,
+        filaments=p.filaments,
+        use_creator=p.use_creator,
+        creator_foreign=p.use_creator and not catalog.same_printer(p.model_id, p.analysis.get("creator_printer")),
+        thumbnail=_decode_png(p.body.thumbnail),
+        edit=p.s.edit,
+        paint=p.s.paint,
+        parts=p.s.parts,
+        mixes=p.fp.mix_defs,
+        base_extruder=p.fp.base_ext,
+        colors=filament_colors(tools, p.mapping, p.fp.wanted),
+        process_profile=p.own_process,
+        filament_data=p.own_fils,
+        process_name=p.process_name,
+        nozzle_type=nozzle.effective_type(p.prow["settings"], state),
+        calib=p.test["calib"] if p.test else None,
+        adaptive_mesh=p.prow["settings"].get("adaptive_mesh", True) is not False,
+    )
+
+
+def _prepare_slice(
+    conn, user: dict, body: SliceIn, order_id: int | None, tools: list[dict], state: dict | None
+) -> _PreparedSlice:
+    """The synchronous part of start_slice (worker thread): check, store, build the slicer job.
+    tools/state: snapshot of the printer's live state, taken in the event loop."""
+    p = _plan_slice(conn, user, body, tools)
+    body, f, prow, s, fp = p.body, p.f, p.prow, p.s, p.fp
     # 4. store: params, the printer's build plate, the slice rows
     params = slice_params(
         body,
-        use_creator=bool(use_creator),
-        basic=basic,
-        advanced=advanced,
-        plate_type=plate_type,
-        mapping=mapping,
-        filaments=filaments,
-        own_info=own_info,
-        sys_info=sys_info,
+        use_creator=p.use_creator,
+        basic=p.basic,
+        advanced=p.advanced,
+        plate_type=p.plate_type,
+        mapping=p.mapping,
+        filaments=p.filaments,
+        own_info=p.own_info,
+        sys_info=p.sys_info,
         s=s,
         fp=fp,
-        calibration_id=test["id"] if test else None,
+        calibration_id=p.test["id"] if p.test else None,
         order_id=order_id,
     )
     printer_settings = None  # remember the build plate per printer
-    if prow["settings"].get("plate") != plate_type:
-        prow["settings"]["plate"] = plate_type
+    if prow["settings"].get("plate") != p.plate_type:
+        prow["settings"]["plate"] = p.plate_type
         conn.execute("UPDATE printers SET settings = ? WHERE id = ?", (json.dumps(prow["settings"]), prow["id"]))
         printer_settings = prow["settings"]
     old, sid, extras, more, copies = _store_slices(
-        conn, f, user, prow, model_id, params, body, s.edit, s.extra_edits, analysis
+        conn, f, user, prow, p.model_id, params, body, s.edit, s.extra_edits, p.analysis
     )
     # 5. the slicer job(s), the group, the start that follows
-    job = slicer.SliceJob(
-        source=model_path(f),
-        source_name=f["name"],
-        model_id=model_id,
-        workdir=config.SLICES_DIR / str(sid),
-        plate=1 if s.edit else body.plate,  # edited projects only have one plate left
-        basic=basic,
-        advanced=advanced,
-        plate_type=plate_type,
-        filaments=filaments,
-        use_creator=bool(use_creator),
-        creator_foreign=bool(use_creator) and not catalog.same_printer(model_id, analysis.get("creator_printer")),
-        thumbnail=_decode_png(body.thumbnail),
-        edit=s.edit,
-        paint=s.paint,
-        parts=s.parts,
-        mixes=fp.mix_defs,
-        base_extruder=fp.base_ext,
-        colors=filament_colors(tools, mapping, fp.wanted),
-        process_profile=own_process,
-        filament_data=own_fils,
-        process_name=process_name,
-        nozzle_type=nozzle.effective_type(prow["settings"], state),
-        calib=test["calib"] if test else None,
-        adaptive_mesh=prow["settings"].get("adaptive_mesh", True) is not False,
-    )
+    job = _make_job(p, config.SLICES_DIR / str(sid), tools, state)
     more_jobs = [(i, dataclasses.replace(job, workdir=config.SLICES_DIR / str(i), edit=e)) for i, e in more]
     group = slice_group(sid, body.plate, extras, copies)
     if body.then:

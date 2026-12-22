@@ -81,13 +81,13 @@ export function createEditor(
   root.add(cutPlane);
 
   // parts per source (lib/parts.js); preview as a group of its own per object that follows its placement
-  const partsMap = new Map(); // src → {parts: [...], ranges: [...]}
+  const partsMap = new Map(); // src → {parts: [...], ranges: [...], adaptive: {quality} | null}
   const ghostGeo = new Map(); // src → [BufferGeometry per part]
   const ghostMat = {};
   const ghostVer = new Map();
 
   function spec(src) {
-    if (!partsMap.has(src)) partsMap.set(src, { parts: [], ranges: [] });
+    if (!partsMap.has(src)) partsMap.set(src, { parts: [], ranges: [], adaptive: null });
     return partsMap.get(src);
   }
 
@@ -748,6 +748,7 @@ export function createEditor(
         src: it.src,
         parts: sp.parts,
         ranges: sp.ranges,
+        adaptive: sp.adaptive ?? null,
         height: b.max.z - b.min.z,
         w: b.max.x - b.min.x,
         d: b.max.y - b.min.y,
@@ -874,6 +875,11 @@ export function createEditor(
     },
     setRanges(src, ranges) {
       spec(src).ranges = ranges.slice(0, MAX_RANGES);
+      emit();
+    },
+    // adaptive layer height of a source (lib/adaptive.js): {quality} or null = off
+    setAdaptive(src, value) {
+      spec(src).adaptive = value ? { quality: value.quality } : null;
       emit();
     },
     partsPayload() {

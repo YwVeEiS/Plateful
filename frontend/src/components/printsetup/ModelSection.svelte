@@ -8,7 +8,7 @@
   import EditPanel from '../EditPanel.svelte';
   import PaintPanel from '../PaintPanel.svelte';
   import { t } from '../../lib/i18n.svelte.js';
-  import { doCut } from '../../lib/printsetup-send.js';
+  import { doCut, adaptivePreview } from '../../lib/printsetup-send.js';
 
   let { draft: d } = $props();
 
@@ -98,6 +98,7 @@
     cutting={d.cutting}
     filaments={Math.min(16, Math.max(d.filaments.length, d.tools.length))}
     mixes={d.validMixes.length}
+    adaptive={() => adaptivePreview(d)}
   />
 {/if}
 
