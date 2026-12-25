@@ -1,7 +1,8 @@
 // Start page of the Plateful app: enter the server address once, after that the app opens the web app directly.
 // The web app remembers where it was opened from (?platefulApp=…) and offers "Change server",
 // which leads back here (?change=1).
-// Slicer buttons of MakerWorld and Printables (bambustudioopen://, prusaslicer://, orcaslicer://) are passed
+// Slicer buttons of MakerWorld, Printables and Snapmaker Space (bambustudioopen://, prusaslicer://, orcaslicer://,
+// snapmaker-orca://) are passed
 // here by the app (?open=<link>); the file then goes to "Open from link" in the web app.
 (() => {
   const KEY = 'plateful-server';
@@ -83,6 +84,7 @@
   // Slicer link → file address (with #name=… if the link carries a file name), otherwise null.
   //   bambustudioopen://<encoded address>&name=<file>   (MakerWorld, this is how Bambu Studio reads it)
   //   prusaslicer://open?file=<encoded address>           (Printables, OrcaSlicer the same)
+  //   snapmaker-orca://open?file=<encoded address>&name=<file>   (Snapmaker Space)
   function slicerLink(raw) {
     let url = '';
     let name = '';

@@ -80,7 +80,8 @@ are in [apps/android/README.md](apps/android/README.md).
   straight from Orca or Bambu Studio.
 - **Layer preview** after slicing, colored by feature or by filament.
 - **Library and import:** all your models with thumbnails and "print again". Open links from Printables, MakerWorld
-  and direct URLs, search Printables, and share links and files from other apps.
+  and direct URLs, search Printables, and share links and files from other apps. Links from Snapmaker Space and
+  MakerOnline show the model and how to get its files there (both sites only hand them out after you sign in).
 - **Test models:** "Print a test model" offers the models that come with Orca (3DBenchy, Orca Cube, Voron Design
   Cube, tolerance test, stringing test and more), read from the slicer installation, with rendered previews.
 - **Spools:** works with [Spoolman](https://github.com/Donkie/Spoolman). Spools with an RFID tag are created
@@ -297,8 +298,8 @@ when Android asks. The APK is about 87 MB and takes about 200 MB once installed.
 - On first start, enter your server address or choose **Local on this computer**. In local mode the app downloads
   Snapmaker Orca 2.4.2 from GitHub the first time and checks its checksum.
 - **Change server:** menu Plateful → Change Server … (⌘⇧K).
-- **Slicer buttons:** "Open in Bambu Studio" on MakerWorld, "PrusaSlicer" on Printables and `orcaslicer://` links can
-  open Plateful. Turn this on with menu Plateful → Slicer Buttons Open Plateful.
+- **Slicer buttons:** "Open in Bambu Studio" on MakerWorld, "PrusaSlicer" on Printables, "Open in Snapmaker Orca" on
+  Snapmaker Space and `orcaslicer://` links can open Plateful. Turn this on with menu Plateful → Slicer Buttons Open Plateful.
 
 To install, download `Plateful-mac-arm64.zip`, unzip it and move `Plateful.app` to `/Applications`. The app is not
 notarized, so macOS blocks the first start. Open System Settings → Privacy & Security and click **Open Anyway**, or
@@ -543,4 +544,4 @@ to others as a service, you must make your modified source code available.
 Plateful runs Snapmaker Orca (OrcaSlicer, AGPL-3.0) as a separate program for slicing. It also uses other open-source
 components under their own licenses; see [THIRD_PARTY.md](THIRD_PARTY.md).
 
-Plateful is an independent project and is not affiliated with Snapmaker, Bambu Lab, Printables, MakerWorld or Obico.
+Plateful is an independent project and is not affiliated with Snapmaker, Bambu Lab, Anycubic, Printables, MakerWorld, MakerOnline or Obico.
