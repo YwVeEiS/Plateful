@@ -45,7 +45,7 @@ export default {
   link: {
     title: 'Open link',
     placeholder: 'Paste a link or search models',
-    hint: 'A link from Printables, MakerWorld or straight to STL, 3MF, OBJ or ZIP opens the model, a search term searches Printables.',
+    hint: 'A link from Printables, MakerWorld, Snapmaker Space, MakerOnline or straight to STL, 3MF, OBJ or ZIP opens the model, a search term searches Printables.',
     open: 'Open',
     resolving: 'Looking it up …',
     by: 'by {name}',

@@ -7,17 +7,23 @@ ZIP packages with several models are kept briefly (`imports/`), the choice comes
 - MakerWorld: model data without sign-in, the download needs the token of your own Bambu account
   (per account in `user_secrets`, never returned). Without a token: download in the browser and drop it in.
 - Thingiverse: site and API behind a Cloudflare check, only a hint to download in the browser.
+- Snapmaker Space and MakerOnline: title and image from the public model page, files only with a sign-in on the site
+  (MakerOnline also asks for a captcha), so a hint to download in the browser. Snapmaker's button
+  "Open in Snapmaker Orca" (snapmaker-orca://open?file=…) opens Plateful's apps and arrives here as a direct link.
 - Direct links to .stl/.3mf/.obj/.zip. No addresses in the home network or on the server itself.
 
 Language: the app sends the language it runs in (`lang`), MakerWorld and Printables get it as Accept-Language,
-so titles come in that language where the site has it. Unknown languages fall back to English. Words that
+so titles come in that language where the site has it. Unknown languages fall back to English. Snapmaker Space
+and MakerOnline only have English and Chinese pages (`_page_lang`). Words that
 Plateful adds itself (profile, number of filaments) are formatted by the app, not here.
 """
 
 from __future__ import annotations
 
 import asyncio
+import html
 import ipaddress
+import json
 import logging
 import re
 import secrets
@@ -56,6 +62,13 @@ RE_PRINTABLES_PATH = re.compile(r"^/(?:[a-z]{2}(?:-[a-z]{2})?/)?model/(\d+)")
 RE_MAKERWORLD = re.compile(r"^(?:www\.)?makerworld\.com(?:\.cn)?$")
 RE_MAKERWORLD_PATH = re.compile(r"^/(?:[a-z]{2}(?:-[a-z]{2})?/)?models/(\d+)")
 RE_THINGIVERSE = re.compile(r"^(?:www\.)?thingiverse\.com$")
+RE_SNAPMAKER = re.compile(r"^space\.snapmaker\.com$")
+RE_SNAPMAKER_PATH = re.compile(r"^/(?:[a-z]{2}(?:-[a-z]{2})?/)?model/(\d+)((?:-[A-Za-z0-9-]*)?)")
+RE_MAKERONLINE = re.compile(r"^(?:www\.)?makeronline\.com$")
+RE_MAKERONLINE_PATH = re.compile(r"^/(?:[a-z]{2}(?:-[a-z]{2})?/)?model/(?:[^/]+/)?(\d+)\.html")
+SNAPMAKER_PAGE = "https://space.snapmaker.com/{lang}/model/{id}{slug}"
+MAKERONLINE_PAGE = "https://www.makeronline.com/{lang}/model/m/{id}.html"
+MAX_PAGE = 4 * 1024 * 1024
 
 MODEL_EXT = set(files3d.EXTENSIONS)
 
@@ -101,7 +114,8 @@ def _client(lang: str | None = None) -> _Session:
 
 
 class ImportError_(Exception):
-    def __init__(self, code: str, status: int = 400, **extra):
+    # positional-only: "status" in extra is the site's HTTP status for the message, not the answer's
+    def __init__(self, code: str, status: int = 400, /, **extra):
         super().__init__(code)
         self.code = code
         self.status = status
@@ -168,6 +182,44 @@ async def _get_json(client: _Session, method: str, url: str, **kw) -> dict:
         return r.json()
     except ValueError:
         raise ImportError_("link_unreachable", 502) from None
+
+
+async def _get_page(client: _Session, url: str) -> str:
+    """HTML of a public model page (follows redirects only on the same host, at most MAX_PAGE)."""
+    host = urlparse(url).hostname
+    try:
+        for _ in range(4):
+            r = await client.get(url, headers={"Accept": "text/html"})
+            loc = r.headers.get("location")
+            if r.status_code in (301, 302, 303, 307, 308) and loc:
+                nxt = urljoin(url, loc)
+                if urlparse(nxt).hostname != host:  # e.g. to a sign-in page
+                    raise ImportError_("link_forbidden", 502, status=r.status_code)
+                url = nxt
+                continue
+            break
+    except httpx.HTTPError:
+        raise ImportError_("link_unreachable", 502) from None
+    if r.status_code in (401, 403):
+        raise ImportError_("link_forbidden", 502, status=r.status_code)
+    if r.status_code >= 400:
+        raise ImportError_("link_not_found" if r.status_code in (404, 410) else "link_unreachable", 502)
+    return r.text[:MAX_PAGE]
+
+
+def _meta(page: str, prop: str) -> str:
+    """Content of <meta property|name="prop" content="…">, unescaped, empty if missing."""
+    for tag in re.findall(r"<meta\b[^>]*>", page, re.I):
+        if re.search(rf'(?:property|name)=["\']{re.escape(prop)}["\']', tag, re.I):
+            m = re.search(r'content=(?:"([^"]*)"|\'([^\']*)\')', tag, re.I)
+            if m:
+                return html.unescape(m.group(1) if m.group(1) is not None else m.group(2)).strip()
+    return ""
+
+
+def _page_lang(lang: str | None) -> str:
+    """Snapmaker Space and MakerOnline have pages in English and Chinese only."""
+    return "zh" if (lang or "").strip().lower().startswith("zh") else "en"
 
 
 def _hint_name(url: str) -> str:
@@ -288,6 +340,74 @@ async def _makerworld(client: _Session, did: str, has_token: bool, link: str) ->
     return out
 
 
+def _next_data(page: str) -> str:
+    """Data of a Next.js page (self.__next_f.push([1,"…"])) as one text."""
+    out = []
+    for m in re.finditer(r'self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)', page):
+        try:
+            out.append(json.loads(m.group(1)))
+        except ValueError:
+            continue
+    return "".join(out)
+
+
+def _json_str(text: str, key: str, start: int = 0, span: int = 4000) -> str:
+    """Value of the first "key":"…" in text[start:start+span], empty if missing."""
+    m = re.search(rf'"{re.escape(key)}":("(?:[^"\\]|\\.)*")', text[start : start + span])
+    if not m:
+        return ""
+    try:
+        return str(json.loads(m.group(1))).strip()
+    except ValueError:
+        return ""
+
+
+async def _snapmaker(client: _Session, mid: str, slug: str, lang: str | None, link: str) -> dict:
+    pl = _page_lang(lang)
+    page = await _get_page(client, SNAPMAKER_PAGE.format(lang=pl, id=mid, slug=slug))
+    data = _next_data(page)
+    at = data.find(f'"numericModelId":"{mid}"')
+    # the model's data only comes on its page with the right name in the address, otherwise the page redirects there
+    nxt = re.search(rf"NEXT_REDIRECT;\w+;/{pl}/model/{mid}(-[A-Za-z0-9-]*);", data) if at < 0 else None
+    if nxt:
+        page = await _get_page(client, SNAPMAKER_PAGE.format(lang=pl, id=mid, slug=nxt.group(1)))
+        data = _next_data(page)
+        at = data.find(f'"numericModelId":"{mid}"')
+    if at < 0 and _meta(page, "og:type") != "article":
+        raise ImportError_("link_not_found", 404)  # unknown, removed or private: the site shows its start page
+    title = _json_str(data, "title", at) if at >= 0 else ""
+    if not title:
+        title = re.sub(r"\s*\|\s*Snapmaker Space\s*$", "", _meta(page, "og:title"))
+    lic = data.find('"licenseInfo":', at) if at >= 0 else -1
+    return {
+        "source": "snapmaker",
+        "title": title,
+        "author": (_json_str(data, "author", at) if at >= 0 else "") or None,
+        "license": (_json_str(data, "name", lic, 200) if lic >= 0 else "") or None,
+        "cover": _meta(page, "og:image") or None,
+        "files": [],
+        "needs_browser": True,
+        "reason": "snapmaker_login",
+        "link": link,
+    }
+
+
+async def _makeronline(client: _Session, mid: str, lang: str | None, link: str) -> dict:
+    page = await _get_page(client, MAKERONLINE_PAGE.format(lang=_page_lang(lang), id=mid))
+    title = _meta(page, "og:title")
+    if not title:
+        raise ImportError_("link_not_found", 404)
+    return {
+        "source": "makeronline",
+        "title": title,
+        "cover": _meta(page, "og:image") or None,
+        "files": [],
+        "needs_browser": True,
+        "reason": "makeronline_login",
+        "link": link,
+    }
+
+
 async def resolve_url(url: str, has_mw_token: bool, lang: str | None = None) -> dict:
     url = url.strip()
     if re.match(r"^[a-z][a-z0-9+.-]*:", url, re.I) and not re.match(r"^https?://", url, re.I):
@@ -311,6 +431,17 @@ async def resolve_url(url: str, has_mw_token: bool, lang: str | None = None) -> 
             pm = re.search(r"profileId-(\d+)", u.fragment or "")
             if pm and out["files"]:
                 out["files"].sort(key=lambda f: f.get("profile") != pm.group(1))
+        elif RE_SNAPMAKER.match(host) and not u.path.startswith("/models/download/"):
+            # download links (from snapmaker-orca://) are direct links, everything else should be a model page
+            m = RE_SNAPMAKER_PATH.match(u.path)
+            if not m:
+                raise ImportError_("link_no_model")
+            out = await _snapmaker(client, m.group(1), m.group(2), lang, url)
+        elif RE_MAKERONLINE.match(host):
+            m = RE_MAKERONLINE_PATH.match(u.path)
+            if not m:
+                raise ImportError_("link_no_model")
+            out = await _makeronline(client, m.group(1), lang, url)
         elif RE_THINGIVERSE.match(host):
             out = {
                 "source": "thingiverse",

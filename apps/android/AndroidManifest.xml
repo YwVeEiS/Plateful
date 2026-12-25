@@ -20,7 +20,8 @@
         <action android:name="android.intent.action.MAIN" />
         <category android:name="android.intent.category.LAUNCHER" />
       </intent-filter>
-      <!-- Slicer buttons of MakerWorld (bambustudioopen://) and Printables (prusaslicer://, orcaslicer://) -->
+      <!-- Slicer buttons of MakerWorld (bambustudioopen://), Printables (prusaslicer://, orcaslicer://) and
+           Snapmaker Space (snapmaker-orca://) -->
       <intent-filter>
         <action android:name="android.intent.action.VIEW" />
         <category android:name="android.intent.category.DEFAULT" />
@@ -28,6 +29,7 @@
         <data android:scheme="bambustudioopen" />
         <data android:scheme="prusaslicer" />
         <data android:scheme="orcaslicer" />
+        <data android:scheme="snapmaker-orca" />
       </intent-filter>
       <!-- "Share": text with a link (MakerWorld, Printables …) and files (Share.java). 3MF/STL/OBJ have different
            MIME types depending on the app, often only application/octet-stream; the app checks the extension itself. -->

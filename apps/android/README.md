@@ -36,7 +36,7 @@ app, and that deletes the local data.
 
 | File | Purpose |
 |---|---|
-| `java/…/MainActivity.java` | WebView with the start page at `https://appassets.androidplatform.net/`, file picker, downloads, slicer links (`bambustudioopen://`, `prusaslicer://`, `orcaslicer://`), external pages open in the browser |
+| `java/…/MainActivity.java` | WebView with the start page at `https://appassets.androidplatform.net/`, file picker, downloads, slicer links (`bambustudioopen://`, `prusaslicer://`, `orcaslicer://`, `snapmaker-orca://`), external pages open in the browser |
 | `start/android.js` | replaces the Tauri calls on the start page (`local_start` …) with a message channel to the app. Only the built-in page gets this channel, not the web app from the server |
 | `java/…/LocalServer.java` | starts the backend (`backend/local_main.py`) on 127.0.0.1:38321, like `apps/tauri/src-tauri/src/local.rs` |
 | `java/…/LocalService.java` | foreground service with a notification while the backend runs; updates the DNS servers |

@@ -322,7 +322,7 @@ public class MainActivity extends Activity {
         });
     }
 
-    /** Start page; a slicer link (bambustudioopen://, prusaslicer://, orcaslicer://) goes along as ?open=… */
+    /** Start page; a slicer link (bambustudioopen://, prusaslicer://, orcaslicer://, snapmaker-orca://) goes along as ?open=… */
     private static String startUrl(Intent intent) {
         Uri data = intent == null ? null : intent.getData();
         String url = ORIGIN + "/index.html";
@@ -507,7 +507,8 @@ public class MainActivity extends Activity {
                 }
                 return true;
             }
-            if (scheme.equals("bambustudioopen") || scheme.equals("prusaslicer") || scheme.equals("orcaslicer")) {
+            if (scheme.equals("bambustudioopen") || scheme.equals("prusaslicer") || scheme.equals("orcaslicer")
+                    || scheme.equals("snapmaker-orca")) {
                 view.loadUrl(ORIGIN + "/index.html?open=" + Uri.encode(u.toString()));
                 return true;
             }
