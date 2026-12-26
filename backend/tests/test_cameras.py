@@ -233,3 +233,33 @@ def test_ffmpeg_makes_more_frames_and_scales(monkeypatch):
     assert f"fps={cameras.VIDEO_FPS}" in vf and "scale=" in vf
     assert cameras.VIDEO_FPS >= 5
     assert args.index("nobuffer") < args.index("-i")
+
+
+@pytest.mark.parametrize(
+    ("query", "ctype"),
+    [("", "multipart/x-mixed-replace; boundary=frame"), ("&raw=1", "application/octet-stream")],
+)
+def test_stream_endpoint_raw_is_the_same_body_without_the_multipart_type(client, admin, monkeypatch, query, ctype):
+    """WebKit's fetch rejects multipart/x-mixed-replace ("Load failed"): the web app asks for raw=1 and reads the
+    same framing as application/octet-stream; <img> on the stream keeps the multipart type."""
+    from app.printers import api
+
+    feed = Feed("1/main", {"kind": "test"})
+
+    async def stream(fps):
+        for n in (1, 2):
+            yield jpg(n)
+
+    feed.stream = stream
+    monkeypatch.setattr(api, "_feed", lambda printer_id, cam: feed)
+    r = client.get(f"/api/printers/1/cameras/main/stream.mjpeg?fps=8{query}")
+    assert r.status_code == 200
+    assert r.headers["content-type"] == ctype
+    assert r.headers["x-accel-buffering"] == "no"
+    assert r.content == (
+        b"--frame\r\n"
+        + b"".join(
+            b"Content-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n%s\r\n--frame\r\n" % (len(jpg(n)), jpg(n))
+            for n in (1, 2)
+        )
+    )

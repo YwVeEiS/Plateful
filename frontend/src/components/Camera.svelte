@@ -1,12 +1,14 @@
 <script>
   // A printer's camera image through the relay in the backend.
   // live: MJPEG stream read with fetch (lib/camstream.js), each frame decoded off-screen and then swapped in (no
-  // flicker, no frame lag); a stuck stream greys the badge and reconnects. Fewer frames on mobile data.
+  // flicker, no frame lag); a stuck stream greys the badge and reconnects. Fewer frames on mobile data. While the
+  // stream brings no picture, still images fill in (grey badge) so the picture never goes dark.
   // Otherwise a still image every `every` seconds, preloaded before it replaces the old one; both only while visible.
+  // A still that doesn't come within STILL_TIMEOUT_MS counts as failed: no endless spinner.
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
   import { t } from '../lib/i18n.svelte.js';
-  import { pickFps, backoff, readStream, STALL_MS, RECONNECT_MS } from '../lib/camstream.js';
+  import { pickFps, backoff, readStream, STALL_MS, RECONNECT_MS, STILL_TIMEOUT_MS } from '../lib/camstream.js';
 
   let { printerId, cam = 'main', live = false, every = 6, fallback = '' } = $props();
 
@@ -15,6 +17,7 @@
   let failed = $state(false);
   let loaded = $state(false);
   let stale = $state(false);
+  let onStills = $state(false); // live view showing still images while the stream doesn't work
   let visible = $state(false);
   let pageVisible = $state(document.visibilityState === 'visible');
   let blobUrl = ''; // object URL on screen (live), freed when the next frame replaces it
@@ -54,6 +57,21 @@
     let since = Date.now(); // last frame or (re)connect
     let pending = null;
     let busy = false;
+    let streamed = false; // a frame of the current attempt is on screen
+    let stills = null; // stop function of the still-image fallback
+
+    // still images while the stream brings nothing (old relay, refused by the browser, silent camera)
+    function startStillsFallback() {
+      if (stills || stop) return;
+      stills = startStills(base, 2);
+      onStills = true;
+    }
+
+    function stopStills() {
+      stills?.();
+      stills = null;
+      onStills = false;
+    }
 
     async function show(bytes) {
       pending = bytes; // only the newest frame matters
@@ -74,6 +92,8 @@
           URL.revokeObjectURL(url);
           break;
         }
+        stopStills();
+        streamed = true;
         const old = blobUrl;
         blobUrl = url;
         shown(url);
@@ -86,7 +106,10 @@
 
     const watch = setInterval(() => {
       const quiet = Date.now() - since;
-      if (loaded && quiet > STALL_MS) stale = true;
+      if (quiet > STALL_MS) {
+        if (loaded) stale = true;
+        if (!streamed) startStillsFallback(); // open, but silent
+      }
       if (quiet > RECONNECT_MS) ctl?.abort(); // silently stuck: open it again
     }, 1000);
 
@@ -94,15 +117,18 @@
       while (!stop) {
         ctl = new AbortController();
         since = Date.now();
+        streamed = false;
         try {
-          await readStream(`${base}/stream.mjpeg?fps=${fps}`, { signal: ctl.signal, onFrame: show });
+          // raw: octet-stream instead of multipart/x-mixed-replace, which WebKit's fetch rejects
+          await readStream(`${base}/stream.mjpeg?fps=${fps}&raw=1`, { signal: ctl.signal, onFrame: show });
         } catch {
           /* gone or aborted: wait, then again */
         }
         if (stop) return;
+        if (!streamed && !busy) startStillsFallback();
         if (loaded || busy)
           stale = true; // busy: a frame is still being decoded
-        else failed = true;
+        else if (!stills) failed = true;
         await new Promise((r) => setTimeout(r, backoff(tries++)));
       }
     })();
@@ -111,18 +137,39 @@
       stop = true;
       clearInterval(watch);
       ctl?.abort();
+      stopStills();
     };
   }
 
   function startStills(base, every) {
     let stop = false;
+    let inFlight = null; // one request at a time: a slow camera doesn't pile them up
+    let deadline;
+    const miss = () => {
+      if (!stop && !loaded) failed = true; // a missed picture keeps the last one
+    };
     const load = () => {
+      if (inFlight) return;
       const url = `${base}/snapshot.jpg?t=${Date.now()}`;
-      const img = new Image();
-      img.onload = () => !stop && shown(url); // cached by now: the swap doesn't flicker
-      img.onerror = () => {
-        if (!stop && !loaded) failed = true; // a missed picture keeps the last one
+      const img = (inFlight = new Image());
+      const done = () => {
+        clearTimeout(deadline);
+        inFlight = null;
       };
+      img.onload = () => {
+        done();
+        if (!stop) shown(url); // cached by now: the swap doesn't flicker
+      };
+      img.onerror = () => {
+        done();
+        miss();
+      };
+      deadline = setTimeout(() => {
+        img.onload = img.onerror = null;
+        img.src = ''; // give up on it (camera that never answers)
+        done();
+        miss();
+      }, STILL_TIMEOUT_MS);
       img.src = url;
     };
     load();
@@ -130,6 +177,8 @@
     return () => {
       stop = true;
       clearInterval(id);
+      clearTimeout(deadline);
+      if (inFlight) inFlight.onload = inFlight.onerror = null;
     };
   }
 </script>
@@ -152,7 +201,7 @@
       </div>
     {/if}
   {/if}
-  {#if live && loaded}<span class="badge" class:stale data-testid="cam-badge">LIVE</span>{/if}
+  {#if live && loaded}<span class="badge" class:stale={stale || onStills} data-testid="cam-badge">LIVE</span>{/if}
 </div>
 
 <style>

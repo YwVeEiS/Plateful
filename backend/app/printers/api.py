@@ -437,13 +437,19 @@ async def camera_snapshot(printer_id: int, cam: str, user: dict = Depends(curren
 
 @router.get("/printers/{printer_id}/cameras/{cam}/stream.mjpeg")
 async def camera_stream(
-    printer_id: int, cam: str, fps: float = Query(STREAM_FPS, ge=0.2, le=MAX_FPS), user: dict = Depends(current_user)
+    printer_id: int,
+    cam: str,
+    fps: float = Query(STREAM_FPS, ge=0.2, le=MAX_FPS),
+    raw: bool = False,
+    user: dict = Depends(current_user),
 ):
-    """MJPEG stream through the relay; `fps` caps the rate for this viewer (the web app asks for less on mobile data)."""
+    """MJPEG stream through the relay; `fps` caps the rate for this viewer (the web app asks for less on mobile data).
+    `raw=1`: the same bytes as application/octet-stream for readers with fetch. WebKit (Safari, the Mac app) rejects
+    a multipart/x-mixed-replace answer to fetch ("Load failed"); an <img> on the stream needs the multipart type."""
     feed = _feed(printer_id, cam)
     return StreamingResponse(
         mjpeg_response_iter(feed, fps),
-        media_type="multipart/x-mixed-replace; boundary=frame",
+        media_type="application/octet-stream" if raw else "multipart/x-mixed-replace; boundary=frame",
         headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
     )
 
