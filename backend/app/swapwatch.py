@@ -332,13 +332,7 @@ async def swap_done(
     # the pause may have come meanwhile: look again (on_progress may already be past it)
     job, opts, s = _load(conn, job_id, n)
     current = next_open(opts["swaps"])
-    if (
-        s.get("state") == "confirmed"
-        and a
-        and current is not None
-        and current["n"] == n
-        and on_layer(s, a.state)
-    ):
+    if s.get("state") == "confirmed" and a and current is not None and current["n"] == n and on_layer(s, a.state):
         s["state"] = "resuming"
         _save(conn, job, opts)
         _start_resume(job["printer_id"], job_id, n)
