@@ -797,22 +797,6 @@ def test_apply_k1_overrides(tmp_path):
     assert pr["bottom_shell_layers"] == "1" and f["filament_max_volumetric_speed"] == ["200"]
 
 
-@pytest.fixture()
-def no_spoolman(client, monkeypatch):
-    """Spoolman configured, every write recorded (a calibration must never write there)."""
-    from app import spools
-
-    writes = []
-
-    async def req(sm, method, path, **kw):
-        if method.upper() != "GET":
-            writes.append((method, path))
-        return []
-
-    monkeypatch.setattr(spools.Spoolman, "_req", req)
-    return writes
-
-
 @needs_orca
 @pytest.mark.parametrize(
     "kind,choice,key",
@@ -822,7 +806,7 @@ def no_spoolman(client, monkeypatch):
         ("mvs", 21, "filament_max_volumetric_speed"),
     ],
 )
-def test_k1_from_start_to_profile(client, u1, no_spoolman, kind, choice, key):
+def test_k1_from_start_to_profile(client, u1, kind, choice, key):
     r = client.post("/api/calibrations", json={"printer_id": u1, "tool": 0, "kind": kind})
     assert r.status_code == 200, r.text
     c = r.json()
@@ -845,8 +829,8 @@ def test_k1_from_start_to_profile(client, u1, no_spoolman, kind, choice, key):
     a = client.post(f"/api/calibrations/{c['id']}/apply", json={"suffix": "kalibriert"}).json()["applied"]
     assert a["new"] == {key: expected} and a["old"][key] == c["base"]["values"][key]
     assert client.get(f"/api/profiles/{a['profile_id']}").json()["set"][key] == expected
-    # only in Plateful: nothing to the printer, nothing to Spoolman
-    assert manager.adapters[u1].sent == [] and no_spoolman == []
+    # only in Plateful: nothing to the printer
+    assert manager.adapters[u1].sent == []
 
 
 # --- K2: fit and shrinkage ---------------------------------------------------------------------------
@@ -933,7 +917,7 @@ def test_apply_k2_overrides(tmp_path):
 
 
 @needs_orca
-def test_k2_fit_from_start_to_model(client, u1, no_spoolman, monkeypatch):
+def test_k2_fit_from_start_to_model(client, u1, monkeypatch):
     monkeypatch.setenv("ORCA_MODELS", str(APP_RES / "handy_models"))
     d = client.get("/api/calibrations/tests", params={"printer_id": u1, "tool": 0}).json()
     tests = {t["kind"]: t for t in d["tests"]}
@@ -949,7 +933,7 @@ def test_k2_fit_from_start_to_model(client, u1, no_spoolman, monkeypatch):
     a = client.post(f"/api/calibrations/{c['id']}/apply", json={"suffix": "kalibriert"}).json()
     assert a["status"] == "applied" and a["applied"]["new"] == {"xy_hole_compensation": 0.2}
     assert a["profile_id"] is None and _slots(u1) == {}  # no profile, no slot change
-    assert manager.adapters[u1].sent == [] and no_spoolman == []
+    assert manager.adapters[u1].sent == []
     fits = client.get("/api/calibrations/fits", params={"printer_id": u1}).json()["fits"]
     assert [(f["material"], f["clearance"]) for f in fits] == [("PLA", 0.2)]
     d = client.get("/api/calibrations/tests", params={"printer_id": u1, "tool": 0}).json()
@@ -999,7 +983,7 @@ def test_k2_fit_from_start_to_model(client, u1, no_spoolman, monkeypatch):
 
 
 @needs_orca
-def test_k2_shrink_from_start_to_profile(client, u1, no_spoolman):
+def test_k2_shrink_from_start_to_profile(client, u1):
     c = client.post("/api/calibrations", json={"printer_id": u1, "tool": 0, "kind": "shrink"}).json()
     assert c["layout"]["measure"] == {"x": 100.0, "y": 100.0, "z": 10.0} and c["params"]["xy"] == 100
     assert c["base"]["values"]["filament_shrink"] == 100
@@ -1021,7 +1005,7 @@ def test_k2_shrink_from_start_to_profile(client, u1, no_spoolman):
     finally:
         conn.close()
     assert data["filament_shrink"] == "99.5%" and data["filament_shrinkage_compensation_z"] == "99.0%"
-    assert manager.adapters[u1].sent == [] and no_spoolman == []
+    assert manager.adapters[u1].sent == []
 
 
 # --- K3: overhangs and bridges -------------------------------------------------------------
@@ -1103,7 +1087,7 @@ def test_apply_k3_overrides(tmp_path):
 
 
 @needs_orca
-def test_k3_from_start_to_limits(client, u1, no_spoolman):
+def test_k3_from_start_to_limits(client, u1):
     d = client.get("/api/calibrations/tests", params={"printer_id": u1, "tool": 0}).json()
     tests = {t["kind"]: t for t in d["tests"]}
     assert tests["overhang"]["available"] and tests["overhang"]["params"] == {} and d["overhang_limits"] is None
@@ -1122,7 +1106,7 @@ def test_k3_from_start_to_limits(client, u1, no_spoolman):
     assert a["status"] == "applied" and a["applied"]["new"] == {"overhang_angle": 55, "bridge_length": 40}
     assert a["applied"]["old"] == {"overhang_angle": None, "bridge_length": None}
     assert a["profile_id"] is None and _slots(u1) == {}  # no profile, no slot change
-    assert manager.adapters[u1].sent == [] and no_spoolman == []
+    assert manager.adapters[u1].sent == []
     lim = client.get("/api/calibrations/limits", params={"printer_id": u1}).json()["limits"]
     assert [(x["material"], x["overhang_angle"], x["bridge_length"]) for x in lim] == [("PLA", 55, 40)]
     # the print page asks for its printer and material: the base material counts for a variant

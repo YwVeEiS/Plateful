@@ -34,12 +34,12 @@ from . import (
     push,
     requirements_ok,
     samples,
-    spools,
     stats,
     summary,
     timelapse,
     tokens,
     troubleshoot,
+    usage,  # noqa: F401 – registers the job_ended hook (filament usage per job)
     userprofiles,
     wishes,
 )
@@ -66,14 +66,12 @@ async def lifespan(app: FastAPI):
         await manager.start()
         dispatch.kick()  # orders that waited while the server was down
         cleaner = asyncio.create_task(printing.cleanup_loop())
-        spool_sync = asyncio.create_task(spools.sync_loop())
         detector = asyncio.create_task(detect.loop())
         asyncio.create_task(asyncio.to_thread(printing.refresh_analyses))
     yield
     scheduler.stop()
     if not app.state.testing:
         cleaner.cancel()
-        spool_sync.cancel()
         detector.cancel()
     await relay.stop()
     await manager.stop()
@@ -226,7 +224,6 @@ app.include_router(summary.router)
 app.include_router(printers_api.router)
 app.include_router(printing.router)
 app.include_router(importer.router)
-app.include_router(spools.router)
 app.include_router(stats.router)
 app.include_router(timelapse.router)
 app.include_router(detect.router)

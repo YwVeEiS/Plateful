@@ -7,12 +7,10 @@ import {
   checkAms,
   checkEnclosure,
   checkDamp,
-  checkOpenSpool,
   checkSupports,
   checkStand,
   checkOrca,
   checkNozzle,
-  checkShort,
   checkLanes,
   tooDamp,
   EXTERNAL,
@@ -148,27 +146,6 @@ test('damp: PETG in a damp AMS → dry it', () => {
   assert.deepEqual(r[0].vars, { mat: 'PETG', slot: 'A1', temp: 65, hours: 8 });
 });
 
-test('open spool: Spoolman first use long ago, hygroscopic only', () => {
-  const now = Date.parse('2026-12-15T12:00:00');
-  const spools = [
-    { id: 1, first_used: '2026-10-01 10:00:00' },
-    { id: 2, first_used: '2026-12-01 10:00:00' },
-  ];
-  const ctx = (type, id, extra = {}) => ({
-    now,
-    spools,
-    filaments: [fil(type, slot(0, '1', { spool_id: id, ...extra }))],
-  });
-  const r = checkOpenSpool(ctx('PA', 1));
-  assert.deepEqual(ids(r), ['open:PA']);
-  assert.equal(r[0].vars.weeks, 10);
-  assert.deepEqual(checkOpenSpool(ctx('PA', 2)), []); // two weeks
-  assert.deepEqual(checkOpenSpool(ctx('PETG', 1)), []); // PETG: from 90 days
-  assert.deepEqual(checkOpenSpool(ctx('PLA', 1)), []);
-  assert.deepEqual(checkOpenSpool(ctx('PA', 3)), []); // unknown spool
-  assert.deepEqual(checkOpenSpool(ctx('PA', 1, { humidity_level: 1 })), []); // the damp note says it already
-});
-
 test('supports: overhangs found, supports off → turn on', () => {
   const smart = { supports: 'auto', adhesion: 'auto', footprint: 400, height: 20 };
   const r = checkSupports({ smart, basic: { supports: 'off' } });
@@ -210,22 +187,9 @@ test('orca: known warnings in plain words, the rest as Orca says it', () => {
   ]);
 });
 
-test('nozzle and short spool stay, they cannot be hidden', () => {
+test('nozzle stays, it cannot be hidden', () => {
   assert.equal(checkNozzle({ warnings: [{ code: 'nozzle_too_soft' }] })[0].sticky, true);
   assert.deepEqual(checkNozzle({ warnings: [] }), []);
-  const r = checkShort({
-    short: [
-      { spool_id: 3, missing: '12 g', slot: 'A2' },
-      { spool_id: 4, missing: '5 g', slot: null },
-    ],
-  });
-  assert.deepEqual(
-    r.map((x) => [x.id, x.key, x.sticky]),
-    [
-      ['short:3', 'short', true],
-      ['short:4', 'short_any', true],
-    ],
-  );
 });
 
 test('precheck: all together, nothing for a plain PLA print', () => {

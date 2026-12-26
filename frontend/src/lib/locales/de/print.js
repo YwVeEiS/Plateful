@@ -22,8 +22,6 @@ export default {
     chain_btn_queue: 'Slicen und einreihen …',
     chain_btn_upload: 'Slicen und hochladen …',
     held: 'Nicht von selbst gestartet: {reason}',
-    held_spool: 'Die Spule reicht vielleicht nicht. Prüfe sie und starte dann selbst.',
-    started_short: 'Gestartet, aber: {warn}',
     title: 'Drucken',
     drop_title: 'Modell hierher ziehen',
     drop_text: 'STL, 3MF, OBJ oder ZIP',
@@ -104,13 +102,6 @@ export default {
     timelapse: 'Zeitraffer',
     preview_failed: 'Vorschau nicht verfügbar',
     cost: 'Filament ca. {cost}',
-    spool_short: 'Laut Spoolman fehlen ca. {missing} in Slot {slot}.',
-    spool_short_any: 'Laut Spoolman fehlen ca. {missing} auf einer Spule.',
-    short_title: 'Filament knapp',
-    short_text:
-      'Der Druck lässt sich trotzdem starten. Ist eine Spule leer, pausiert der Drucker, und du kannst nachlegen.',
-    short_go: 'Trotzdem drucken',
-    short_queue: 'Trotzdem einreihen',
   },
   repeat: {
     button: 'Nochmal drucken',

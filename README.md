@@ -14,7 +14,7 @@
 
 Plateful is a web app you run on your own server. Drop in a model, pick a printer and the colors, and print. Slicing
 runs on the real OrcaSlicer engine, either on your server or on your phone, tablet or Mac. The same interface
-shows all your printers with live cameras, plus the queue, your filament spools and statistics.
+shows all your printers with live cameras, plus the queue and statistics.
 
 You can use the web app in any browser (it can be installed as a PWA), the **Mac app** or the **Android app**.
 
@@ -84,8 +84,6 @@ are in [apps/android/README.md](apps/android/README.md).
   MakerOnline show the model and how to get its files there (both sites only hand them out after you sign in).
 - **Test models:** "Print a test model" offers the models that come with Orca (3DBenchy, Orca Cube, Voron Design
   Cube, tolerance test, stringing test and more), read from the slicer installation, with rendered previews.
-- **Spools:** works with [Spoolman](https://github.com/Donkie/Spoolman). Spools with an RFID tag are created
-  automatically, and usage and cost are booked after every print.
 - **Statistics and history:** prints, success rate, time, filament and cost per printer.
 - **"Something went wrong?" help:** tap the picture that looks like your failed print and get one concrete change
   for the next print of that model (before → after), plus tips. Material values can also go into the slot's own
@@ -231,16 +229,6 @@ VPN (for example WireGuard or Tailscale) instead of exposing it to the internet.
 
 ## Optional services
 
-### Spoolman (filament spools)
-
-Run [Spoolman](https://github.com/Donkie/Spoolman) and enter its address under More → Plateful settings → Spools (or
-set `SPOOLMAN_URL`). Plateful then:
-
-- creates spools for Bambu RFID tags and Snapmaker U1 cards automatically,
-- lets you assign spools without a chip to a slot,
-- books usage and cost after every print,
-- warns you when a spool won't be enough.
-
 ### AI failure detection (Obico ML API)
 
 During a print, Plateful sends a camera frame to a self-hosted
@@ -366,11 +354,10 @@ Backend environment variables (all optional):
 | `SLICE_TIMEOUT` | `900` | Maximum duration of a slicing job in seconds |
 | `MAX_UPLOAD_MB` | `1024` | Largest allowed file |
 | `ORCA_MODELS` | `handy_models` next to `ORCA_PROFILES` | Folder with Orca's test models ("Print a test model"); without it the button is hidden |
-| `SPOOLMAN_URL` | – | Preset the Spoolman address |
 | `DETECT_URL` | – | Preset the Obico ML API address |
 | `PLATEFUL_PUSH_SUBJECT` | `mailto:plateful@example.com` | Contact sent to push services (VAPID `sub`) |
 
-Most settings (Spoolman, failure detection, prices, currency) can also be changed in the app under More → Plateful
+Most settings (failure detection, prices, currency) can also be changed in the app under More → Plateful
 settings.
 
 ## Updating, data and backups
@@ -475,7 +462,7 @@ cd frontend && npm run test:layout
 ```
 
 Direction of the backend imports: infrastructure (`config`, `db`, `auth`, `live`, `hooks`) ← `engine/` and
-`printers/` ← services (spools, stats, calibration, …) ← `printing`, `dispatch`, `orders`, `importer`,
+`printers/` ← services (usage, stats, calibration, …) ← `printing`, `dispatch`, `orders`, `importer`,
 `printers/api`. A module that has to react to one above it registers a callback in `app/hooks.py` (e.g. a job
 ended, an order changed) instead of importing it inside a function. `backend/tests/test_import_layers.py` checks the
 direction, that there are no import cycles and no app imports inside functions. Shared file and slice lookups are in

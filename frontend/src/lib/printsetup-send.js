@@ -157,18 +157,13 @@ export function preview(d) {
   sliceNow(d);
 }
 
-export async function send(d, action, plateConfirmed = false, shortOk = false) {
+export async function send(d, action, plateConfirmed = false) {
   if (!d.result) return;
   if (plateNeedsConfirm(d.printer, action, plateConfirmed)) {
     d.plateAsk = action;
     return;
   }
   d.plateAsk = null;
-  if (action !== 'upload' && d.short.length && !shortOk) {
-    d.shortAsk = { action, plateConfirmed };
-    return;
-  }
-  d.shortAsk = null;
   d.sending = action;
   try {
     const opts = sendOpts(d);
@@ -242,7 +237,6 @@ export function sliceErrorText(d) {
 }
 
 export function heldText(code) {
-  if (code === 'spool_short') return t('print.held_spool');
   if (code === 'nozzle_too_soft') return t('print.nozzle_too_soft');
   return errorText({ code });
 }

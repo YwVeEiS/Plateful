@@ -12,7 +12,7 @@ export default {
     settings_header: 'Notes after slicing',
     settings_on: 'Show notes before printing',
     settings_footer:
-      "Tips on build plate, material, supports and more. Real problems like a nozzle that is too soft or a spool that won't last always show. Applies to your account on all devices.",
+      'Tips on build plate, material, supports and more. Real problems like a nozzle that is too soft always show. Applies to your account on all devices.',
     settings_show_hidden: 'Show hidden notes again',
     settings_shown: 'All notes show again',
     applied: 'Applied',
@@ -23,9 +23,6 @@ export default {
     nozzle: 'The nozzle is too soft for fibre filament.',
     nozzle_why:
       'Carbon or glass fibres wear out a brass nozzle within hours. Fit a hardened nozzle or change the nozzle type in the printer settings. Until then Plateful holds the print.',
-    short: 'The spool in {slot} may not last, about {missing} short.',
-    short_any: 'A spool may not last, about {missing} short.',
-    short_why: 'The printer pauses when the spool runs out. Load a new one and carry on.',
     bed: '{mat} does not suit {plate} well.',
     bed_why_stick:
       'On smooth PEI the material welds on and can tear out the surface when you take it off. If you want smooth: apply a thin layer of glue stick as a release first.',
@@ -40,7 +37,6 @@ export default {
     damp: 'The AMS with {slot} is damp, {mat} takes up water.',
     damp_why:
       'Damp filament crackles, strings and turns brittle. Dry it first (about {temp} °C, {hours} h) and replace the desiccant in the AMS.',
-    open: 'The {mat} spool has been open for {weeks} weeks.',
     supports: 'The model has overhangs, supports are off.',
     supports_why: 'Overhangs flatter than about 45° sag or fall off without supports.',
     brim: 'Small contact area and no brim.',

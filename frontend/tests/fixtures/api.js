@@ -16,7 +16,6 @@ const app = {
   instance_name: SHORT_LONG,
   default_language: 'de',
   accent: 'blue',
-  spoolman_url: 'http://spoolman.invalid',
   price_per_kg: 20,
   price_per_kwh: 0.35,
   currency: 'EUR',
@@ -40,9 +39,6 @@ export const CAPS = {
     timelapse_default: true,
     manual_lanes: false,
     filament_system: 'toolchanger',
-    spool_link: true,
-    plateful_books_usage: false,
-    rfid_vendor: null,
     skip_objects: 'defined',
   },
   bambu_p1s: {
@@ -57,9 +53,6 @@ export const CAPS = {
     timelapse_default: false,
     manual_lanes: false,
     filament_system: 'ams',
-    spool_link: false,
-    plateful_books_usage: true,
-    rfid_vendor: 'Bambu Lab',
     skip_objects: 'ids',
   },
 };
@@ -103,7 +96,6 @@ const tool = (index, color) => ({
   empty: false,
   remain: 80,
   bambu_id: null,
-  spool_id: index === 0 ? 1 : null,
 });
 
 function printer(id, status) {
@@ -258,34 +250,10 @@ const historyItem = (id, status) => ({
   cost_total: 0.29,
   power_w: 120,
   estimated: false,
-  filaments: [{ material: 'PLA', color: '#FF3B30', grams: 12.3, cost: 0.25, spool_id: 1 }],
+  filaments: [{ material: 'PLA', color: '#FF3B30', grams: 12.3, cost: 0.25 }],
   error: status === 'failed' ? { code: LONG } : null,
   thumbnail: null,
   rating: status === 'done' ? 'bad' : null,
-});
-
-const spool = (id) => ({
-  id,
-  name: LONG,
-  vendor: LONG,
-  material: 'PLA',
-  color: '#FF3B30',
-  colors: [],
-  initial_weight: 1000,
-  remaining_weight: 400,
-  used_weight: 600,
-  percent: 40,
-  price: 20,
-  price_own: false,
-  location: LONG,
-  comment: LONG,
-  archived: false,
-  first_used: now,
-  last_used: now,
-  registered: now,
-  chip: false,
-  auto: false,
-  needs_check: false,
 });
 
 // frame 640 × 480 (as an inline picture, the test answers only /api/*), one box of the ML API
@@ -617,7 +585,6 @@ const answers = {
     ],
     top: [{ name: LONG, prints: 3, file_id: 1 }],
   },
-  '/spools': { configured: true, spools: [spool(1), spool(2)], currency: 'EUR' },
   '/profiles': { profiles: [profile(1, 'filament'), profile(2, 'process')] },
   '/tokens': { tokens: [{ id: 1, name: SHORT_LONG, prefix: 'plt_abcd', created_at: now, last_used: now }] },
   '/admin/users': [
@@ -1012,7 +979,6 @@ export function answer(path, missing) {
         color: '#34C759',
         grams: 3,
         cost: 0.1,
-        spool_id: null,
       })),
     });
     return { items: [many(1, 'done'), many(2, 'failed'), many(3, 'cancelled')], currency: 'EUR' };

@@ -191,7 +191,7 @@
     const palette = (list) => list.map((c) => new THREE.Color(c || '#c9ccd1'));
     const typeCols = palette(TYPE_COLORS);
     function paint() {
-      // read the spool colours each time: they can change while the preview is open (spool swapped, Spoolman)
+      // read the spool colours each time: they can change while the preview is open (spool swapped)
       const toolCols = palette(toolColors(filaments, colors));
       for (let i = 0; i < N; i++) {
         const c = mode === 'type' ? (typeCols[kinds[i]] ?? typeCols[13]) : (toolCols[tools[i]] ?? toolCols[0]);

@@ -1,6 +1,6 @@
 // Notes after slicing (pre-print check, B3) per account: switched off entirely, or single ones hidden with
 // "Don't show again". Kept in the account settings (`precheck`, `precheck_hidden`), so it applies on every device.
-// Sticky notes (nozzle too soft, spool may run out) are real problems and always show.
+// Sticky notes (nozzle too soft, wrong lanes) are real problems and always show.
 // Pure functions; components/PreCheck.svelte and pages/more/Hints.svelte apply them via setSetting.
 
 import { PRECHECK_HIDDEN_MAX, PRECHECK_ID_MAX, settingOf } from './settings.js';

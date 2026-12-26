@@ -1,6 +1,6 @@
 """Put tuned filament values into the slot's own filament profile (calibration, later the "print failed" help).
 
-Never anything at the printer or in Spoolman: the values go into an own profile ("PLA Basic · kalibriert (U1 T2)")
+Never anything at the printer: the values go into an own profile ("PLA Basic · kalibriert (U1 T2)")
 that inherits from what the slot uses now, and the slot points to it (printers/slots.py, like setting it by hand).
 A slot that already uses such a profile gets it updated instead of a new one.
 """

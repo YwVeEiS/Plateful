@@ -24,8 +24,7 @@ services:
       # Optional: create the admin account on first start (otherwise the setup assistant asks)
       # ADMIN_USER: admin
       # ADMIN_PASSWORD: change-me
-      # Optional: preset Spoolman and failure detection (can also be set in the app)
-      # SPOOLMAN_URL: http://127.0.0.1:7912
+      # Optional: preset failure detection (can also be set in the app)
       # DETECT_URL: http://127.0.0.1:3333
 
   plateful-webapp:

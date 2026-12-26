@@ -13,7 +13,7 @@ A printer's capabilities come from two places and are put together by `manager.c
 | Where | What | Examples |
 |---|---|---|
 | model: `catalog.capabilities()` (`backend/app/engine/catalog.py`) | what the printer profile says | `bed_size`, `gcode_flavor`, `auto_flow_dynamics`, `tool_offset` |
-| connection: `Adapter.CAPS` and `Adapter.capabilities()` (`backend/app/printers/base.py`) | what the printer system can do, and what the connected printer reports | `can_remap`, `bed_level_option`, `timelapse_option`, `timelapse_default`, `manual_lanes`, `filament_system`, `spool_link`, `plateful_books_usage`, `rfid_vendor`, `skip_objects`; the controls of the printer page: `temp_control`, `fan_control`, `speed_levels`, `jog`, `gcode_console`, `macros`, `filament_load`, `filament_unload`, `timelapses`, `experimental` |
+| connection: `Adapter.CAPS` and `Adapter.capabilities()` (`backend/app/printers/base.py`) | what the printer system can do, and what the connected printer reports | `can_remap`, `bed_level_option`, `timelapse_option`, `timelapse_default`, `manual_lanes`, `filament_system`, `skip_objects`; the controls of the printer page: `temp_control`, `fan_control`, `speed_levels`, `jog`, `gcode_console`, `macros`, `filament_load`, `filament_unload`, `timelapses`, `experimental` |
 
 The meaning and default of every connection key is in `CAPABILITIES` in `base.py`. The API delivers them:
 
@@ -21,7 +21,7 @@ The meaning and default of every connection key is in `CAPABILITIES` in `base.py
   e.g. a QIDI Box or a U1 the printer reported).
 - `GET /api/catalog`: `capabilities` per model, as a printer of it would have before it's connected.
 
-Code outside `printers/` (slicing, spools, timelapses, calibration, maintenance, and the frontend) asks
+Code outside `printers/` (slicing, statistics, timelapses, calibration, maintenance, and the frontend) asks
 `manager.capabilities(printer_id)`, `adapter.capabilities()` or `catalog.capabilities(model_id)`. Checks of the
 protocol stay in `printers/`, in `engine/machines.py` / `engine/catalog.py` (which system a model uses) and in the
 printer picker when adding one. A new capability: add it to `CAPABILITIES` with a comment and to `Capabilities` in
