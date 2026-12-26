@@ -153,6 +153,7 @@ U1_CAPS: Capabilities = {
     "timelapse_option": True,
     "manual_lanes": False,
     "filament_system": "toolchanger",
+    "filament_swap": "pause",  # MAP_TABLE takes several filaments per tool; a parked tool keeps its filament
 }
 
 

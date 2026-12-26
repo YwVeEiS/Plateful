@@ -36,6 +36,7 @@ from . import (
     samples,
     stats,
     summary,
+    swapwatch,
     timelapse,
     tokens,
     troubleshoot,
@@ -240,6 +241,7 @@ app.include_router(orders.router)
 app.include_router(troubleshoot.router)
 app.include_router(maintenance.router)
 app.include_router(firstlayer.router)
+app.include_router(swapwatch.router)
 from .learn import router as learn_router  # noqa: E402
 
 app.include_router(learn_router)

@@ -70,6 +70,8 @@ class Manager:
         self._pending: set[int] = set()
         self.listeners: list[StateListener] = []
         self.tool_listeners: list[ToolListener] = []
+        # also on a new layer or another active tool (swapwatch.py: spool swaps during the print)
+        self.progress_listeners: list[StateListener] = []
         self._prev: dict[int, PrinterState] = {}
         self._tool_sig: dict[int, tuple[tuple[object, ...], ...]] = {}
 
@@ -193,12 +195,24 @@ class Manager:
             prev: Mapping[str, Any] = self._prev.get(printer_id) or {}
             cur = a.state
             refill = (prev.get("stage") == "refilling") != (cur.get("stage") == "refilling")  # info push
-            if prev.get("status") != cur.get("status") or prev.get("job_file") != cur.get("job_file") or refill:
+            status_changed = prev.get("status") != cur.get("status")
+            if status_changed or prev.get("job_file") != cur.get("job_file") or refill:
                 for fn in self.listeners:
                     try:
                         await fn(printer_id, prev, cur)
                     except Exception:  # noqa: BLE001 – boundary: a listener must not stop the state update
                         log.exception("Queue: error on state change")
+            if (
+                status_changed
+                or prev.get("layer") != cur.get("layer")
+                or prev.get("active_tool") != cur.get("active_tool")
+                or prev.get("stage") != cur.get("stage")
+            ):
+                for fn in self.progress_listeners:
+                    try:
+                        await fn(printer_id, prev, cur)
+                    except Exception:  # noqa: BLE001 – boundary: a listener must not stop the state update
+                        log.exception("Progress: error on state change")
             self._prev[printer_id] = cur.copy()
             sig = tuple(
                 (t.get("type"), t.get("color"), t.get("uuid"), t.get("card_uid"), t.get("remain"))

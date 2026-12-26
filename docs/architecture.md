@@ -30,6 +30,7 @@ No import cycles and no app imports inside functions. `backend/tests/test_import
 | `printing/` | slices, jobs, the queue's reaction to printer states (`lifecycle.py`) |
 | `orders.py`, `dispatch.py` | queue across printers: orders, and handing them to the next free fitting printer |
 | `engine/` | Orca profiles, catalog, slicer runs, 3D files, G-code |
+| `engine/swaps.py`, `swapwatch.py` | more colours than slots: plan the spool swaps from the G-code, pause in the job's copy, notify and resume during the print |
 | `live.py` | WebSocket hub of the web app |
 | `settings_schema.py` | account settings |
 | `net.py`, `background.py` | shared HTTP client, `LogThrottle`, `stop_task` |

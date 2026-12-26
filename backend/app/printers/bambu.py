@@ -129,6 +129,7 @@ class BambuAdapter(Adapter):
         "filament_load": True,  # switches to the slot
         "filament_unload": "current",
         "timelapses": True,
+        "filament_swap": "live",  # ams_mapping takes several filaments per slot; a free AMS slot can be swapped
     }
 
     def check_ready(self, mapping: list[int]) -> None:

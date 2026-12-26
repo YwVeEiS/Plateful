@@ -122,6 +122,7 @@ class Capabilities(TypedDict, total=False):
     filament_unload: Literal["slot", "current"] | None
     timelapses: bool
     experimental: str | None
+    filament_swap: Literal["live", "pause"] | None
 
 
 class Camera(TypedDict, total=False):

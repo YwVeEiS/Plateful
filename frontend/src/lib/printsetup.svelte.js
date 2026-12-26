@@ -21,6 +21,7 @@ import { deviceSlicer } from './nativeapp.js';
 import { sliceOnDevice } from './device.js';
 import { flowCaliDefault } from './calib.js';
 import { precheck } from './precheck.js';
+import { colorFor } from './swaps.js';
 import { fixedLanes, ownLanes } from './lanes.js';
 import { enclosed } from './materials.js';
 import {
@@ -108,6 +109,9 @@ export class PrintDraft {
   sliceErr = $state(null);
   sentKey = $state(''); // sliceKey of the last slice
   cost = $state(null);
+  swap = $state(true); // different colours on one slot: swap the spool during the print (lib/swaps.js)
+  swapPlan = $state(null); // plan of the finished slice (GET /slices/{id}/swaps)
+  swapSuggestion = $state(null); // a mapping without conflicts, if the backend found one
   cutting = $state(false);
   // --- 3D view, edit, paint, parts ---
   viewer = $state();
@@ -265,7 +269,8 @@ export class PrintDraft {
   layerFilaments = $derived(
     this.filaments.map((f, i) => {
       const tl = this.toolFor(i);
-      return { color: tl?.color || f.color || null, type: tl?.type || f.type || null, slot: tl?.label || null };
+      const color = colorFor(i, { plan: this.swap ? this.swapPlan : null, own: f.color, spool: tl?.color });
+      return { color, type: tl?.type || f.type || null, slot: tl?.label || null };
     }),
   );
   // pre-print check (lib/precheck.js): the filaments this print uses, with the slot each one comes from
@@ -359,6 +364,20 @@ export class PrintDraft {
       get(`/slices/${id}/cost`)
         .then((c) => {
           if (this.sliceId === id) this.cost = c;
+        })
+        .catch(() => {});
+    });
+    // spool swaps during the print (more colours than slots): the plan of the finished slice
+    $effect(() => {
+      const id = this.result && this.caps.filament_swap ? this.sliceId : null;
+      this.swapPlan = null;
+      this.swapSuggestion = null;
+      if (!id) return;
+      get(`/slices/${id}/swaps`)
+        .then((r) => {
+          if (this.sliceId !== id) return;
+          this.swapPlan = r.plan ?? null;
+          this.swapSuggestion = r.suggestion ?? null;
         })
         .catch(() => {});
     });
@@ -479,6 +498,13 @@ export class PrintDraft {
   // --- printer and mapping ---
 
   toolFor = (i) => (this.printer?.state?.tools ?? []).find((x) => x.index === this.mapping[i]);
+  // colour of filament i as printed: a colour swapped in during the print keeps its own (lib/swaps.js)
+  colorFor = (i) =>
+    colorFor(i, {
+      plan: this.swap ? this.swapPlan : null,
+      own: this.filaments[i]?.color,
+      spool: this.toolFor(i)?.color,
+    });
 
   autoMap() {
     return autoMapping(this.filaments, this.printer, this.shownIdx.length > 1);

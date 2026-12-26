@@ -101,6 +101,7 @@
  * @property {'slot' | 'current' | null} filament_unload
  * @property {boolean} timelapses
  * @property {string | null} experimental
+ * @property {'live' | 'pause' | null} filament_swap
  * @property {number[] | null} bed_size
  * @property {string | null} gcode_flavor
  * @property {boolean} auto_flow_dynamics

@@ -37,6 +37,7 @@ export const DEFAULT_CAPS = {
   filament_unload: null,
   timelapses: false,
   experimental: null,
+  filament_swap: null,
   bed_size: null,
   gcode_flavor: null,
   auto_flow_dynamics: false,

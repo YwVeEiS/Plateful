@@ -33,6 +33,7 @@ from ..engine.catalog import filament_profiles
 from ..engine.profiles import PROFILE_ERRORS
 from ..live import hub
 from ..printers.manager import load_row, manager
+from ..printers.matching import SIMILAR, color_distance
 from ..store import (
     model_path,
 )
@@ -77,6 +78,9 @@ class SliceIn(BaseModel):
     process_name: str | None = Field(default=None, max_length=300)
     filament_names: list[str | None] = Field(default_factory=list, max_length=32)
     then: ThenIn | None = None  # start a job right after slicing (Print in one step)
+    # different colours on one slot: swap the spool during the print (engine/swaps.py); off (the default for the
+    # queue and API clients) = print them all with the spool in the slot
+    swap: bool = False
 
 
 def public_slice(r: dict) -> dict:
@@ -106,13 +110,26 @@ def _decode_png(data: str | None) -> bytes | None:
     return png if png[:8] == b"\x89PNG\r\n\x1a\n" and len(png) < 2_000_000 else None
 
 
-def filament_colors(tools: list[dict], mapping: list[int], wanted: list[dict]) -> list[str]:
-    """Colour per model filament: that of the spool in the mapped tool/slot, otherwise the one from the file."""
+def filament_colors(tools: list[dict], mapping: list[int], wanted: list[dict], swap: bool = False) -> list[str]:
+    """Colour per model filament: that of the spool in the mapped tool/slot, otherwise the one from the file.
+    swap: several different colours on one slot are swapped during the print (engine/swaps.py): only the one
+    closest to the loaded spool takes its colour, the others keep their own (preview, flush volumes)."""
     by_index = {t["index"]: t for t in tools}
+    keep: set[int] = set()
+    if swap:
+        for tool in {m for m in mapping[: len(wanted)] if m is not None and m >= 0}:
+            fils = [i for i, m in enumerate(mapping[: len(wanted)]) if m == tool]
+            spool = (by_index.get(tool) or {}).get("color")
+            own = [wanted[i].get("color") for i in fils]
+            if len(fils) < 2 or not spool or all(color_distance(own[0], c) <= SIMILAR for c in own):
+                continue
+            closest = min(fils, key=lambda i: color_distance(spool, wanted[i].get("color")))
+            keep.update(i for i in fils if i != closest and wanted[i].get("color"))
     out = []
     for i, w in enumerate(wanted):
         t = by_index.get(mapping[i]) if i < len(mapping) else None
-        out.append(((t or {}).get("color") or w.get("color") or "")[:7])
+        c = w.get("color") if i in keep else ((t or {}).get("color") or w.get("color"))
+        out.append((c or "")[:7])
     return out
 
 
@@ -418,6 +435,8 @@ def slice_params(
         params["calibration"] = calibration_id
     if order_id:
         params["order"] = order_id
+    if body.swap:
+        params["swap"] = True
     if s.parts:
         params["parts"] = {
             str(k): {"parts": [{"kind": p["kind"], "name": p["name"]} for p in v["parts"]], "ranges": len(v["ranges"])}
@@ -631,7 +650,7 @@ def _make_job(p: _Plan, workdir: Path, tools: list[dict], state: dict | None) ->
         parts=p.s.parts,
         mixes=p.fp.mix_defs,
         base_extruder=p.fp.base_ext,
-        colors=filament_colors(tools, p.mapping, p.fp.wanted),
+        colors=filament_colors(tools, p.mapping, p.fp.wanted, swap=p.body.swap),
         process_profile=p.own_process,
         filament_data=p.own_fils,
         process_name=p.process_name,
