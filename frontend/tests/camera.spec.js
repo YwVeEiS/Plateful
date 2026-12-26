@@ -112,12 +112,14 @@ test('live picture shows still images while the stream stays silent', async ({ p
 
 test('printer card of a camera that never answers ends in "camera off"', async ({ page }) => {
   await page.clock.install();
+  let asked = 0;
   await mockApi(page, {
     stream: (route) => route.fulfill({ status: 404, body: '' }),
-    snapshot: () => {}, // never answers
+    snapshot: () => asked++, // never answers
   });
   await page.goto('/#/');
   await expect(page.locator('.cam-link .spin').first()).toBeVisible();
+  await expect.poll(() => asked).toBeGreaterThan(0); // the card asked (its deadline runs from here)
   await page.clock.runFor(16_000);
   await expect(page.locator('.cam-link .placeholder').first()).toContainText('Kamera');
   await expect(page.locator('.cam-link .spin')).toHaveCount(0);
