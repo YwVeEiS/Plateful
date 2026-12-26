@@ -12,7 +12,7 @@ export default {
     settings_header: 'Hinweise nach dem Slicen',
     settings_on: 'Hinweise vor dem Druck zeigen',
     settings_footer:
-      'Tipps zu Druckplatte, Material, Stützen und Co. Echte Probleme wie eine zu weiche Düse oder eine Spule, die nicht reicht, siehst du immer. Gilt für dein Konto auf allen Geräten.',
+      'Tipps zu Druckplatte, Material, Stützen und Co. Echte Probleme wie eine zu weiche Düse siehst du immer. Gilt für dein Konto auf allen Geräten.',
     settings_show_hidden: 'Ausgeblendete wieder zeigen',
     settings_shown: 'Alle Hinweise werden wieder gezeigt',
     applied: 'Übernommen',
@@ -23,9 +23,6 @@ export default {
     nozzle: 'Die Düse ist zu weich für Filament mit Fasern.',
     nozzle_why:
       'Kohle- oder Glasfasern schleifen eine Messingdüse in wenigen Stunden aus. Setze eine gehärtete Düse ein oder stelle den Düsentyp in den Druckereinstellungen um. Bis dahin hält Plateful den Druck an.',
-    short: 'Spule in {slot} reicht vielleicht nicht, es fehlen etwa {missing}.',
-    short_any: 'Eine Spule reicht vielleicht nicht, es fehlen etwa {missing}.',
-    short_why: 'Der Drucker hält an, wenn die Spule leer ist. Dann neue Spule einlegen und weiterdrucken.',
     bed: '{mat} passt nicht gut zu {plate}.',
     bed_why_stick:
       'Auf glattem PEI schweißt sich das Material fest und kann beim Ablösen die Oberfläche herausreißen. Wenn du glatt willst: vorher dünn Klebestift als Trennschicht auftragen.',
@@ -42,7 +39,6 @@ export default {
     damp: 'Das AMS mit {slot} ist feucht, {mat} zieht Wasser.',
     damp_why:
       'Feuchtes Filament knistert, zieht Fäden und wird spröde. Vorher trocknen (etwa {temp} °C, {hours} h) und das Trockenmittel im AMS tauschen.',
-    open: 'Die {mat}-Spule ist seit {weeks} Wochen offen.',
     supports: 'Das Modell hat Überhänge, Stützen sind aus.',
     supports_why: 'Überhänge, die flacher als etwa 45° sind, hängen ohne Stützen durch oder fallen ab.',
     brim: 'Wenig Auflagefläche und kein Brim.',

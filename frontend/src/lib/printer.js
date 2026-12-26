@@ -26,9 +26,6 @@ export const DEFAULT_CAPS = {
   timelapse_default: true,
   manual_lanes: false,
   filament_system: null,
-  spool_link: false,
-  plateful_books_usage: false,
-  rfid_vendor: null,
   skip_objects: null,
   temp_control: false,
   fan_control: null,
@@ -141,36 +138,18 @@ export function toolMaterial(t, tl) {
   return tl.empty ? t('printers.empty_tool') : `${tl.type || '?'}${tl.sub_type ? ` ${tl.sub_type}` : ''}`;
 }
 
-/** Second line of a slot on the printer page: vendor · set by hand · profile · loaded · spool left.
+/** Second line of a slot on the printer page: vendor · set by hand · profile · loaded.
  *  @param {Translate} t
  *  @param {Tool} tl */
-export function toolDetails(t, tl, left = '') {
+export function toolDetails(t, tl) {
   return [
     tl.label === 'ext' ? t('printers.external') : tl.vendor || '',
     tl.manual ? t('slots.manual') : '',
     tl.profile?.name || '',
     tl.loaded === true ? t('detail.loaded') : tl.loaded === false ? t('printers.not_loaded') : '',
-    left,
   ]
     .filter(Boolean)
     .join(' · ');
-}
-
-/** @typedef {{material: string, archived?: boolean, remaining_weight?: number | null}} Spool  Spoolman spool (parts used here) */
-
-/** Spools to assign to a slot: the matching material first. spools: Spoolman spools.
- *  @template {Spool} S
- *  @param {S[] | null | undefined} spools
- *  @param {Tool | null | undefined} tool
- *  @returns {{match: S[], other: S[]}} */
-export function assignChoices(spools, tool) {
-  if (!tool) return { match: [], other: [] };
-  const free = (spools ?? []).filter((x) => !x.archived && (x.remaining_weight ?? 1) > 0);
-  const m = (tool.type || '').toUpperCase();
-  return {
-    match: free.filter((x) => x.material.toUpperCase() === m),
-    other: free.filter((x) => x.material.toUpperCase() !== m),
-  };
 }
 
 // --- Temperatures -----------------------------------------------------------------------------------------

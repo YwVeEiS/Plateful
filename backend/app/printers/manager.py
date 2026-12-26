@@ -33,7 +33,7 @@ BROADCAST_EVERY = 1.0
 
 # async fn(printer_id, old_state, new_state); old_state is {} before the first state
 StateListener = Callable[[int, Mapping[str, Any], PrinterState], Awaitable[None]]
-# async fn(printer_id, tools), when spools change
+# async fn(printer_id, tools), when the filament in the tools changes
 ToolListener = Callable[[int, list[Tool]], Awaitable[None]]
 
 
@@ -72,7 +72,6 @@ class Manager:
         self.tool_listeners: list[ToolListener] = []
         # also on a new layer or another active tool (swapwatch.py: spool swaps during the print)
         self.progress_listeners: list[StateListener] = []
-        self.spool_links: dict[int, dict[int, int]] = {}  # printer → tool → Spoolman spool (from spools.py)
         self._prev: dict[int, PrinterState] = {}
         self._tool_sig: dict[int, tuple[tuple[object, ...], ...]] = {}
 
@@ -144,10 +143,6 @@ class Manager:
             return None
         a = self.adapters.get(printer_id)
         state: JSON = dict(a.state) if a else {}
-        links = self.spool_links.get(printer_id) or {}
-        if links and state.get("tools"):
-            # spool per tool: on the U1 the printer reports it itself, otherwise the assignment from spools.py
-            state["tools"] = [{**t, "spool_id": t.get("spool_id") or links.get(t["index"])} for t in state["tools"]]
         settings = row.get("settings") or {}
         plate_clear = True
         if state.get("status") == "finished":
@@ -160,7 +155,7 @@ class Manager:
             "host": row["host"],
             "serial": row.get("serial"),
             "has_access_code": bool(row.get("access_code")),
-            "settings": {k: v for k, v in settings.items() if k not in ("cleared", "cameras", "spools", "slots")},
+            "settings": {k: v for k, v in settings.items() if k not in ("cleared", "cameras", "slots")},
             "plate_clear": plate_clear,
             "power_w_default": _power_default(row["model"]),
             "capabilities": capabilities_for(row, a),
@@ -220,7 +215,7 @@ class Manager:
                         log.exception("Progress: error on state change")
             self._prev[printer_id] = cur.copy()
             sig = tuple(
-                (t.get("type"), t.get("color"), t.get("uuid"), t.get("card_uid"), t.get("spool_id"), t.get("remain"))
+                (t.get("type"), t.get("color"), t.get("uuid"), t.get("card_uid"), t.get("remain"))
                 for t in cur.get("tools") or []
             )
             if sig != self._tool_sig.get(printer_id):
@@ -229,7 +224,7 @@ class Manager:
                     try:
                         await tool_fn(printer_id, cur.get("tools") or [])
                     except Exception:  # noqa: BLE001 – boundary: a listener must not stop the state update
-                        log.exception("Spools: error on tool change")
+                        log.exception("Error on tool change")
         # send throttled (temperatures change all the time)
         now = time.monotonic()
         wait = BROADCAST_EVERY - (now - self._last_sent.get(printer_id, 0))

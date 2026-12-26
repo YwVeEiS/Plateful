@@ -11,7 +11,7 @@
   import { get } from '../lib/api.js';
   import { t, errorText, formatDate } from '../lib/i18n.svelte.js';
   import { duration } from '../lib/printers.svelte.js';
-  import { grams, money } from '../lib/spools.svelte.js';
+  import { grams, money } from '../lib/amounts.js';
 
   let { open = $bindable(false), file = null } = $props();
 

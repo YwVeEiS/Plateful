@@ -905,15 +905,13 @@ async def run_then(sid: int) -> None:
         if not then or then.get("state") != "waiting" or s["status"] != "done":
             return
         group = [row(conn.execute("SELECT * FROM slices WHERE id = ?", (i,))) for i in then.get("group") or [sid]]
-        state, reason, job_ids, short = "started", None, [], []
+        state, reason, job_ids = "started", None, []
         if any(not g or g["status"] != "done" for g in group):
             state, reason = "held", "slice_failed"
         else:
             reason = jobs._hold_reason(s)
             if reason:
                 state = "held"
-            elif then["action"] != "upload":
-                short = await jobs._short_spools(conn, s)
         if state == "started":
             try:
                 j = await jobs._new_job(
@@ -933,7 +931,7 @@ async def run_then(sid: int) -> None:
             except HTTPException as e:
                 state = "held"
                 reason = (e.detail or {}).get("code", "send_failed") if isinstance(e.detail, dict) else "send_failed"
-        params["then"] = {**then, "state": state, "reason": reason, "jobs": job_ids, "short": short}
+        params["then"] = {**then, "state": state, "reason": reason, "jobs": job_ids}
         file_id = s["file_id"]
         user_id = s["user_id"]
     finally:
@@ -944,15 +942,6 @@ async def run_then(sid: int) -> None:
             "problem",
             "Druck nicht gestartet",
             "Das Slicen ist fertig, der Druck wartet auf dich.",
-            f"#/print/{file_id}",
-            f"slice-{sid}",
-            user_id=user_id,
-        )
-    elif short:
-        await push.notify(
-            "problem",
-            "Spule reicht vielleicht nicht",
-            "Laut Spoolman fehlt Filament. Der Drucker pausiert, wenn die Spule leer ist.",
             f"#/print/{file_id}",
             f"slice-{sid}",
             user_id=user_id,

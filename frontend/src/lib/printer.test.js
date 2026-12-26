@@ -13,7 +13,6 @@ import {
   toolTitle,
   toolMaterial,
   toolDetails,
-  assignChoices,
   nozzleLabel,
   tempText,
   cardTemps,
@@ -173,30 +172,11 @@ test('slot labels and texts', () => {
   assert.equal(toolMaterial(t, a1), 'PLA Matte');
   assert.equal(toolMaterial(t, { empty: true }), 'Empty');
   assert.equal(toolMaterial(t, {}), '?');
-  assert.equal(toolDetails(t, a1, '120 g'), 'V · not loaded · 120 g');
+  assert.equal(toolDetails(t, a1), 'V · not loaded');
   assert.equal(
     toolDetails(t, { ...ext, manual: true, loaded: true, profile: { name: 'P' } }),
     'External · by hand · P · loaded',
   );
-});
-
-test('assignChoices: matching material first, no archived or empty spools', () => {
-  const spools = [
-    { id: 1, material: 'pla' },
-    { id: 2, material: 'PETG' },
-    { id: 3, material: 'PLA', archived: true },
-    { id: 4, material: 'PLA', remaining_weight: 0 },
-  ];
-  const r = assignChoices(spools, { type: 'PLA' });
-  assert.deepEqual(
-    r.match.map((x) => x.id),
-    [1],
-  );
-  assert.deepEqual(
-    r.other.map((x) => x.id),
-    [2],
-  );
-  assert.deepEqual(assignChoices(spools, null), { match: [], other: [] });
 });
 
 test('temperatures on the card: second nozzle only in use or warm, rounded', () => {

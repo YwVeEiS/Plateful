@@ -161,7 +161,6 @@ class MoonrakerAdapter(Adapter):
     protocol = "moonraker"
     CAPS = {
         "manual_lanes": True,
-        "spool_link": True,
         "skip_objects": "defined",
         "temp_control": True,
         "fan_control": "always",
@@ -515,7 +514,6 @@ class MoonrakerAdapter(Adapter):
                         "detected": False,
                         "loaded": None,
                         "remain": None,
-                        "spool_id": None,
                         "card_uid": None,
                         "weight": None,
                     }
@@ -547,7 +545,6 @@ class MoonrakerAdapter(Adapter):
                     "detected": bool(fd.get("filament_detected")),
                     "loaded": channel == "load_finish" if channel else None,
                     "remain": None,
-                    "spool_id": _at(ptc.get("filament_spool_id"), i) or None,
                     "card_uid": None if empty else _card_uid(_at(cards, i)),
                     "weight": None,
                 }
@@ -860,10 +857,6 @@ class MoonrakerAdapter(Adapter):
             raise PrinterError("printer_refused", str(msg)[:300])
         self._wake.set()
 
-    async def link_spool(self, index: int, spool_id: int | None) -> None:
-        """Link a Spoolman spool to the channel (SpoolLink); after that Moonraker books the usage itself."""
-        await self._gcode(f"SET_SPOOL_ID CHANNEL={int(index)} SPOOL_ID={int(spool_id or 0)}")
-
     async def macros(self) -> list[JSON]:
         if not self.client:
             return []
@@ -1004,7 +997,7 @@ def _num(v: Any, lo: float, hi: float) -> float:
 
 
 def _card_uid(card: Any) -> str | None:
-    """Card UID of the RFID card (OpenRFID) as SpoolLink stores it in Spoolman: hex in upper case."""
+    """Card UID of the RFID card (OpenRFID): hex in upper case."""
     raw = (card or {}).get("CARD_UID") if isinstance(card, dict) else None
     if isinstance(raw, list) and raw and any(raw):
         return "".join(f"{b & 0xFF:02X}" for b in raw)

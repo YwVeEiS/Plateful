@@ -22,8 +22,7 @@
   import MaintenanceCard from '../components/MaintenanceCard.svelte';
   import FirstLayerSheet from '../components/FirstLayerSheet.svelte';
   import { t, errorText, formatDate } from '../lib/i18n.svelte.js';
-  import { get, post, put } from '../lib/api.js';
-  import { spoolStore, loadSpools, spoolById, spoolTitle, grams } from '../lib/spools.svelte.js';
+  import { get, post } from '../lib/api.js';
   import { toast } from '../lib/ui.svelte.js';
   import { session } from '../lib/session.svelte.js';
   import { store, startPrinters, printerById, onColor } from '../lib/printers.svelte.js';
@@ -36,7 +35,6 @@
     swatchLabel,
     toolMaterial,
     toolDetails,
-    assignChoices as choicesFor,
     heaterRows,
     tempPresets,
     fanLabel,
@@ -65,29 +63,6 @@
 
   let cam = $state(null);
   let showLapses = $state(false);
-  let assignFor = $state(null); // tool a spool is being assigned to
-  let assigning = $state(false);
-
-  loadSpools();
-
-  const assignChoices = $derived(choicesFor(spoolStore.spools, assignFor));
-
-  async function assign(spoolId) {
-    assigning = true;
-    try {
-      await put('/spools/assign', { printer_id: printerId, tool: assignFor.index, spool_id: spoolId });
-      assignFor = null;
-    } catch (e) {
-      toast(errorText(e), { kind: 'error' });
-    } finally {
-      assigning = false;
-    }
-  }
-
-  function spoolLeft(tl) {
-    const sp = spoolById(tl.spool_id);
-    return sp?.remaining_weight != null ? t('spools.left', { g: grams(sp.remaining_weight) }) : '';
-  }
   $effect(() => {
     cam = pickCamera(cams, cam);
   });
@@ -409,13 +384,10 @@
                     </span>
                     <span class="tool-text">
                       <span>{toolMaterial(t, tl)}</span>
-                      <small>{toolDetails(t, tl, spoolLeft(tl))}</small>
+                      <small>{toolDetails(t, tl)}</small>
                     </span>
                   </span>
                   {#snippet trailing()}
-                    {#if !tl.empty && spoolStore.configured && !tl.uuid && !tl.card_uid}
-                      <Button kind="gray" size="sm" onclick={() => (assignFor = tl)}>{t('spools.assign')}</Button>
-                    {/if}
                     {#if !tl.empty && can.load}
                       <Button
                         kind="secondary"
@@ -559,48 +531,6 @@
 </Page>
 
 <RepeatPrint bind:open={repeatOpen} jobId={repeatJob} />
-
-<Sheet
-  open={!!assignFor}
-  title={assignFor
-    ? t('spools.assign_title', { tool: assignFor.label === 'ext' ? t('printers.external') : assignFor.label })
-    : ''}
-  onclose={() => (assignFor = null)}
->
-  {#if assignFor}
-    {#if assignChoices.match.length}
-      <List header={t('spools.assign_match', { material: assignFor.type || '?' })}>
-        {#each assignChoices.match as sp (sp.id)}
-          <Row
-            title={spoolTitle(sp)}
-            subtitle={[sp.material, sp.location].filter(Boolean).join(' · ')}
-            value={grams(sp.remaining_weight)}
-            onclick={() => assign(sp.id)}
-            disabled={assigning}
-            chevron={false}
-          />
-        {/each}
-      </List>
-    {/if}
-    {#if assignChoices.other.length}
-      <List header={t('spools.assign_other')}>
-        {#each assignChoices.other as sp (sp.id)}
-          <Row
-            title={spoolTitle(sp)}
-            subtitle={[sp.material, sp.location].filter(Boolean).join(' · ')}
-            value={grams(sp.remaining_weight)}
-            onclick={() => assign(sp.id)}
-            disabled={assigning}
-            chevron={false}
-          />
-        {/each}
-      </List>
-    {/if}
-    <List footer={t('spools.assign_footer')}>
-      <Row title={t('spools.assign_none')} onclick={() => assign(null)} disabled={assigning} chevron={false} />
-    </List>
-  {/if}
-</Sheet>
 
 <Sheet open={!!tempSheet} title={tempSheet?.label ?? ''} onclose={() => (tempSheet = null)}>
   <div class="presets">

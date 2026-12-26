@@ -3,7 +3,7 @@
   import Icon from '../Icon.svelte';
   import { t, i18n } from '../../lib/i18n.svelte.js';
   import { duration, grams } from '../../lib/printers.svelte.js';
-  import { money } from '../../lib/spools.svelte.js';
+  import { money } from '../../lib/amounts.js';
   import { sliceTimeText } from '../../lib/slicetime.js';
 
   let { draft: d } = $props();

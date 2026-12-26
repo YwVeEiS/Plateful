@@ -37,7 +37,6 @@ const ams = (index, label, type, color, extra = {}) => ({
   loaded: null,
   empty: false,
   remain: 80,
-  spool_id: null,
   ...extra,
 });
 const TOOLS = [

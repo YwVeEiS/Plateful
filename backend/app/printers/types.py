@@ -48,7 +48,6 @@ class Tool(TypedDict, total=False):
     bambu_id: str | None  # Bambu filament id (tray_info_idx)
     uuid: str | None  # chip of a Bambu spool
     card_uid: str | None  # RFID card of a Snapmaker spool
-    spool_id: int | None  # Spoolman spool linked at the printer or by Plateful (manager.public)
     weight: int | None  # spool weight in g (chip)
     unit: str  # filament system unit (Anycubic ACE model)
     humidity: int | None  # percent
@@ -112,9 +111,6 @@ class Capabilities(TypedDict, total=False):
     timelapse_default: bool
     manual_lanes: bool
     filament_system: Literal["ams", "toolchanger", "qidi_box"] | None
-    spool_link: bool
-    plateful_books_usage: bool
-    rfid_vendor: str | None
     skip_objects: Literal["ids", "defined"] | None
     temp_control: bool
     fan_control: Literal["always", "printing"] | None

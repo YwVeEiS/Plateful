@@ -120,8 +120,6 @@ class BambuAdapter(Adapter):
         "timelapse_option": True,
         "timelapse_default": False,
         "filament_system": "ams",
-        "plateful_books_usage": True,  # the printer doesn't know Spoolman
-        "rfid_vendor": "Bambu Lab",
         "skip_objects": "ids",
         "temp_control": True,
         "fan_control": "always",

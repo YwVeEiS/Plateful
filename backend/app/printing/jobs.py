@@ -12,7 +12,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from .. import config, db, stats
+from .. import config, db
 from ..auth import current_user
 from ..db import get_db, row, rows, transaction
 from ..engine import files3d, swaps
@@ -211,21 +211,11 @@ async def _new_job(
 
 
 def _hold_reason(s: dict) -> str | None:
-    """Reasons not to start on its own after slicing: the user should look first.
-    A spool that may run out is no reason: that is only a warning (see _short_spools)."""
+    """Reasons not to start on its own after slicing: the user should look first."""
     result = json.loads(s["result"] or "{}")
     if any(w.get("code") == "nozzle_too_soft" for w in result.get("warnings") or []):
         return "nozzle_too_soft"
     return None
-
-
-async def _short_spools(conn, s: dict) -> list[dict]:
-    """Spools that may run out according to Spoolman (for the warning after starting)."""
-    try:
-        return (await stats.estimate(conn, s))["short"]
-    except Exception:  # noqa: BLE001 – only a warning after the start; Spoolman errors must not stop it
-        log.exception("Slice %s: cost", s["id"])
-        return []
 
 
 async def _send(job_id: int, start: bool) -> None:
