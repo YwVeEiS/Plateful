@@ -10,7 +10,7 @@ the value before and after, and at most two tips without a setting:
 - model topics (brim, supports, quality, seam, first layer, elephant foot, support gap) go into `files.prefs`
   and apply to the next print of the model: the print page takes them and shows "suggestion active".
 - material topics (temperatures, flow, retraction, fan) do the same and may also go into the slot's own filament
-  profile (tuning.py, like the calibration). Nothing is sent to the printer or to Spoolman.
+  profile (tuning.py, like the calibration). Nothing is sent to the printer.
 
 The rating also counts in the statistics: a finished print rated "bad" is not a success (stats.py).
 """

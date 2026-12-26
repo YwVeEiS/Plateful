@@ -5,20 +5,17 @@ import { material, bedFit, betterBed } from './materials.js';
 import { wrongLanes } from './lanes.js';
 
 export const EXTERNAL = 254; // Bambu's external spool (vt_tray)
-const DAY = 86400000;
 
 /**
  * ctx:
  *   printer:   {filamentSystem (capabilities.filament_system), enclosed, plates: [plate ids the printer has], fixedLanes (lanes set by hand, lanes.js)}
  *   plate:     chosen build plate ('textured', 'smooth', …)
  *   filaments: [{i, type, tool}] the filaments this print uses; tool = the slot's state
- *              ({index, label, humidity_level (1 damp … 5 dry), humidity (%), spool_id}) or null
+ *              ({index, label, humidity_level (1 damp … 5 dry), humidity (%)}) or null
  *   tools:     the printer's usable slots (is there a spool on the external holder?)
  *   smart:     detect.js result ({supports, adhesion, footprint, height}) or null; smartOff: settings from the file
  *   basic:     {supports, adhesion}
  *   warnings:  result.warnings of the slice ([{code: 'orca', msg} | {code: 'nozzle_too_soft'}])
- *   spools:    Spoolman spools ({id, first_used}), now: time in ms
- *   short:     spools that may run out ([{spool_id, missing (text), slot}], from /slices/<id>/cost)
  * Returns [{id, key, vars, why, fix?, sticky?}], most important first. `key`/`why` are i18n keys under precheck.
  * `fix`: {plate} | {tool, filament} | {basic: {key: value}} | {lanes: true} (filament n → lane n). `sticky`: can't be hidden for good.
  * `warn`: a warning of the slicer, not a tip; still shows in experienced mode (lib/hints.js).
@@ -57,17 +54,6 @@ export function checkLanes(ctx) {
         },
       ]
     : [];
-}
-
-// a spool may not last (Spoolman); the printer pauses on its own when it runs out
-export function checkShort(ctx) {
-  return (ctx.short ?? []).map((f) => ({
-    id: `short:${f.spool_id}`,
-    key: f.slot ? 'short' : 'short_any',
-    vars: { missing: f.missing, slot: f.slot },
-    why: 'short_why',
-    sticky: true,
-  }));
 }
 
 // the build plate doesn't suit the material: PETG/TPU weld onto smooth PEI, ABS & co. get too little heat on a Cool Plate
@@ -141,28 +127,6 @@ export function checkDamp(ctx) {
     }));
 }
 
-// spool open for a long time (Spoolman's first use) with a hygroscopic material
-export function checkOpenSpool(ctx) {
-  const now = ctx.now ?? Date.now();
-  const spools = ctx.spools ?? [];
-  const out = [];
-  for (const f of mats(ctx)) {
-    if (!f.m.damp || !f.tool?.spool_id || tooDamp(f.tool, f.m.damp)) continue;
-    const s = spools.find((x) => x.id === Number(f.tool.spool_id));
-    const since = s?.first_used ? Date.parse(String(s.first_used).replace(' ', 'T')) : NaN;
-    if (!Number.isFinite(since)) continue;
-    const days = (now - since) / DAY;
-    if (days < (f.m.damp === 'high' ? 30 : 90)) continue;
-    out.push({
-      id: `open:${f.m.key}`,
-      key: 'open',
-      vars: { mat: f.m.key, weeks: Math.floor(days / 7), temp: f.m.dry[0], hours: f.m.dry[1] },
-      why: 'damp_why',
-    });
-  }
-  return out;
-}
-
 // overhangs found but supports off
 export function checkSupports(ctx) {
   const s = ctx.smart;
@@ -213,12 +177,10 @@ export function checkOrca(ctx) {
 const CHECKS = [
   checkNozzle,
   checkLanes,
-  checkShort,
   checkBed,
   checkAms,
   checkEnclosure,
   checkDamp,
-  checkOpenSpool,
   checkSupports,
   checkStand,
   checkOrca,

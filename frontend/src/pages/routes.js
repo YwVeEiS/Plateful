@@ -21,7 +21,6 @@ const Account = lazy(() => import('./more/Account.svelte'));
 const Notifications = lazy(() => import('./more/Notifications.svelte'));
 const Tokens = lazy(() => import('./more/Tokens.svelte'));
 const Accounts = lazy(() => import('./more/Accounts.svelte'));
-const Spools = lazy(() => import('./more/Spools.svelte'));
 const Stats = lazy(() => import('./more/Stats.svelte'));
 const Profiles = lazy(() => import('./more/Profiles.svelte'));
 const ProfileEdit = lazy(() => import('./more/ProfileEdit.svelte'));
@@ -100,11 +99,6 @@ export const routes = [
     component: Accounts,
     requester: true,
     more: { group: 'connections', order: 10, icon: 'link', tint: '#00ae42', label: 'more.accounts' },
-  },
-  {
-    path: '/more/spools',
-    component: Spools,
-    more: { group: 'material', order: 10, icon: 'spool', tint: '#ff9500', label: 'more.spools' },
   },
   {
     path: '/more/materials',

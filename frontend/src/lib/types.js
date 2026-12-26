@@ -35,7 +35,6 @@
  * @property {string | null} [bambu_id]
  * @property {string | null} [uuid]
  * @property {string | null} [card_uid]
- * @property {number | null} [spool_id]
  * @property {number | null} [weight]
  * @property {string} [unit]
  * @property {number | null} [humidity]
@@ -91,9 +90,6 @@
  * @property {boolean} timelapse_default
  * @property {boolean} manual_lanes
  * @property {'ams' | 'toolchanger' | 'qidi_box' | null} filament_system
- * @property {boolean} spool_link
- * @property {boolean} plateful_books_usage
- * @property {string | null} rfid_vendor
  * @property {'ids' | 'defined' | null} skip_objects
  * @property {boolean} temp_control
  * @property {'always' | 'printing' | null} fan_control
