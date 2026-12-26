@@ -561,3 +561,91 @@ def test_planned_pause_gets_no_paused_notification(monkeypatch):
     assert notes == []
     asyncio.run(push.on_printer_change(7, {"status": "printing"}, {"status": "paused", "layer": 50}))
     assert notes == ["paused"]
+
+
+# --- colours on one slot without a swap (warning "shared_slot") -----------------------------------------------------
+
+
+def test_shared_slots_names_different_colours_on_one_slot():
+    (s,) = swaps.shared_slots([3, 0, 1, 2, 3], [RED, GREEN, BLUE, YELLOW, PINK])
+    assert s == {"tool": 3, "filaments": [[0], [4]], "colors": [RED, PINK]}
+
+
+def test_shared_slots_keeps_the_same_colour_unused_and_unknown_silent():
+    assert swaps.shared_slots([0, 0], [RED, "#FE0101"]) == []  # similar colours: the same spool
+    assert swaps.shared_slots([0, 1, 0], [RED, GREEN, PINK], used=[0, 1]) == []  # pink isn't on this plate
+    assert swaps.shared_slots([0, 0], [RED, None]) == []  # no colour in the file
+    assert swaps.shared_slots([0, -1], [RED, PINK]) == []
+
+
+def test_slice_warning_only_without_swaps(tmp_path):
+    job = slicer.SliceJob(tmp_path / "m.stl", "m.stl", "snapmaker_u1", tmp_path)
+    assert slicer._warnings(job, used=[0, 1]) == {}
+    job.shared_check = {"mapping": [0, 0], "colors": [RED, PINK]}
+    (w,) = slicer._warnings(job, used=[0, 1])["warnings"]
+    assert w["code"] == "shared_slot" and w["slots"][0]["tool"] == 0
+    assert slicer._warnings(job, used=[0]) == {}
+
+
+def test_swaps_on_needs_the_request_and_the_printer(client, bambu):
+    from app.printing.slices import SliceIn, swaps_on
+
+    body = SliceIn(file_id=1, printer_id=bambu["pid"], swap=True)
+    assert swaps_on(body, bambu["pid"])  # the P1S swaps live
+    assert not swaps_on(body.model_copy(update={"swap": False}), bambu["pid"])
+    bambu["a"].protocol = "prusalink"  # a printer without swaps
+    assert not swaps_on(body, bambu["pid"])
+    assert not swaps_on(body, 999)
+
+
+def test_slice_job_gets_the_models_own_colours_without_swaps(client, bambu, tmp_path):
+    from app.printing import slices
+    from app.printing.slices import SliceIn
+
+    wanted = [{"color": c} for c in (RED, GREEN, BLUE, YELLOW, PINK)]
+    off = SliceIn(file_id=1, printer_id=bambu["pid"], swap=False)
+    check = slices.shared_check(off, bambu["pid"], [3, 0, 1, 2, 3], wanted)
+    assert check == {"mapping": [3, 0, 1, 2, 3], "colors": [RED, GREEN, BLUE, YELLOW, PINK]}
+    assert slices.shared_check(off.model_copy(update={"swap": True}), bambu["pid"], [3, 0, 1, 2, 3], wanted) is None
+    # the spools' colours go to the slicer (filament_colors), the check keeps the file's: red stays red here
+    spools = tools((PINK, GREEN, BLUE, YELLOW))
+    assert filament_colors(spools, [3, 0, 1, 2, 3], wanted)[0] == YELLOW
+    job = slicer.SliceJob(tmp_path / "m.stl", "m.stl", "bambu_p1s", tmp_path, shared_check=check)
+    (s,) = slicer._warnings(job, used=[0, 1, 2, 3, 4])["warnings"][0]["slots"]
+    assert s["tool"] == 3 and s["colors"] == [RED, PINK]
+
+
+def test_start_reports_the_shared_slot_warning(client, bambu):
+    """Not refused: the API client gets the warning with the job."""
+    _set_mapping(bambu["sid"], [0, 1, 2, 3, 1], swap=False)
+    warning = {"code": "shared_slot", "slots": [{"tool": 1, "filaments": [[1], [4]], "colors": [GREEN, PINK]}]}
+    conn = db.connect()
+    try:
+        res = json.loads(conn.execute("SELECT result FROM slices WHERE id = ?", (bambu["sid"],)).fetchone()[0])
+        res["warnings"] = [{"code": "orca", "msg": "x"}, warning]
+        conn.execute("UPDATE slices SET result = ? WHERE id = ?", (json.dumps(res), bambu["sid"]))
+        conn.commit()
+    finally:
+        conn.close()
+    r = client.post("/api/jobs", json={"slice_id": bambu["sid"], "action": "print", "plate_confirmed": True})
+    assert r.status_code == 200 and r.json()["warnings"] == [warning]
+    assert bambu["sent"]
+    # an uploaded job started later reports it as well
+    job = client.post("/api/jobs", json={"slice_id": bambu["sid"], "action": "upload"}).json()
+    conn = db.connect()
+    try:
+        conn.execute("UPDATE jobs SET status = 'uploaded' WHERE id = ?", (job["id"],))
+        conn.commit()
+    finally:
+        conn.close()
+    r = client.post(f"/api/jobs/{job['id']}/start", json={"plate_confirmed": True})
+    assert r.status_code == 200 and r.json()["warnings"] == [warning]
+    _set_mapping(bambu["sid"], [1, 1, 2, 3, 0])  # with the swap: no warning in the slice, none with the job
+    conn = db.connect()
+    try:
+        conn.execute("UPDATE slices SET result = ? WHERE id = ?", (json.dumps({**res, "warnings": []}), bambu["sid"]))
+        conn.commit()
+    finally:
+        conn.close()
+    r = client.post("/api/jobs", json={"slice_id": bambu["sid"], "action": "upload"})
+    assert r.status_code == 200 and "warnings" not in r.json()

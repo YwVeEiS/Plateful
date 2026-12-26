@@ -77,6 +77,9 @@ class SliceJob:
     nozzle_type: str | None = None  # brass / stainless_steel / hardened_steel (engine/nozzle.py), None = profile
     calib: dict | None = None  # calibration test (engine/calib.py apply): {"kind", "params"}
     adaptive_mesh: bool = True  # Klipper: BED_MESH_CALIBRATE only over the first layer (engine/bedmesh.py)
+    # no spool swaps for this slice: {"mapping", "colors" (the model's own)}; different colours on one slot then get
+    # the warning "shared_slot" (engine/swaps.py shared_slots)
+    shared_check: dict | None = None
 
 
 _HEX = re.compile(r"#[0-9A-Fa-f]{6}")
@@ -751,7 +754,7 @@ def collect(job: SliceJob, code: int | None = 0, logtext: str = "", secs: float 
         "slice_seconds": secs,
         "has_thumbnail": bool(thumb),
         **(swaps.scan(data) if len(used) > 1 else {}),  # layers per filament: swaps with more colours than slots
-        **_warnings(job, res3mf, plate_no, logtext),
+        **_warnings(job, res3mf, plate_no, logtext, used),
     }
 
 
@@ -911,8 +914,18 @@ def orca_warnings(info: str, plate: int, logtext: str = "") -> list[dict]:
     return out
 
 
-def _warnings(job: SliceJob, res3mf: Path | None = None, plate: int | None = None, logtext: str = "") -> dict:
+def _warnings(
+    job: SliceJob,
+    res3mf: Path | None = None,
+    plate: int | None = None,
+    logtext: str = "",
+    used: list[int] | None = None,
+) -> dict:
     out = []
+    if job.shared_check:  # several colours on one slot and no spool swap: all print in the spool's colour
+        shared = swaps.shared_slots(job.shared_check.get("mapping") or [], job.shared_check.get("colors") or [], used)
+        if shared:
+            out.append({"code": "shared_slot", "slots": shared})
     p = job.workdir / "nozzle_warning.json"
     if p.exists():
         try:

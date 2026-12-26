@@ -218,6 +218,31 @@ def plan(result: dict, mapping: list[int], tools: list[dict] | None = None, live
     return out
 
 
+def shared_slots(mapping: list[int], colors: list, used: list[int] | None = None) -> list[dict]:
+    """Slots that several different colours are mapped onto while nothing swaps the spool: they all print in the
+    spool's colour. Similar colours count as one, unknown colours as none; used: only these filaments.
+
+    → [{"tool", "filaments": [per colour the filaments], "colors": [per colour its colour]}]"""
+    hexes = [_hex(c) for c in colors]
+    keep = set(range(len(mapping))) if used is None else set(used)
+    by_tool: dict[int, list[dict]] = {}
+    for f, t in enumerate(mapping):
+        c = hexes[f] if f < len(hexes) else None
+        if t is None or t < 0 or f not in keep or c is None:
+            continue
+        groups = by_tool.setdefault(t, [])
+        g = next((g for g in groups if _same(g["color"], c)), None)
+        if g is None:
+            groups.append({"color": c, "filaments": [f]})
+        else:
+            g["filaments"].append(f)
+    return [
+        {"tool": t, "filaments": [g["filaments"] for g in gs], "colors": [g["color"] for g in gs]}
+        for t, gs in sorted(by_tool.items())
+        if len(gs) > 1
+    ]
+
+
 def _conflict(kind: str, tool: int, a: int, b: int, colors: list, info: dict[int, dict]) -> dict:
     lo = max(info[a]["first"], info[b]["first"])
     hi = min(info[a]["last"], info[b]["last"])

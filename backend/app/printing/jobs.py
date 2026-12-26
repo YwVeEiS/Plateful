@@ -207,7 +207,18 @@ async def _new_job(
     if action in ("print", "upload"):
         _job_tasks[jid] = asyncio.create_task(_send(jid, start=action == "print"))
     await _broadcast_job(jid)
-    return public_job(row(conn.execute("SELECT * FROM jobs WHERE id = ?", (jid,))))
+    out = public_job(row(conn.execute("SELECT * FROM jobs WHERE id = ?", (jid,))))
+    warnings = _start_warnings(s)
+    if warnings:
+        out["warnings"] = warnings
+    return out
+
+
+def _start_warnings(s: dict) -> list[dict]:
+    """Slice warnings an API client should hear about when it starts the job (no start is refused for them):
+    several colours on one slot without spool swaps print all in the spool's colour."""
+    result = json.loads(s["result"] or "{}")
+    return [w for w in result.get("warnings") or [] if w.get("code") == "shared_slot"]
 
 
 def _hold_reason(s: dict) -> str | None:
@@ -322,7 +333,11 @@ async def start_job(
     _set_job(conn, job_id, status="sending", error=None, finished_at=None, options=json.dumps(opts))
     _job_tasks[job_id] = asyncio.create_task(_send(job_id, start=True))
     await _broadcast_job(job_id)
-    return public_job(row(conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,))))
+    out = public_job(row(conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,))))
+    warnings = _start_warnings(s) if s else []
+    if warnings:
+        out["warnings"] = warnings
+    return out
 
 
 async def _apply_skip(job_id: int) -> None:
