@@ -1,11 +1,14 @@
 // Live camera of a printer: reads the relay's MJPEG stream with fetch (instead of an <img> on the stream) so the
 // page sees every frame: it can show each frame at once (no frame lag of the browser's multipart decoder), notice a
 // stream that silently stopped and reconnect with a growing pause. Shared by the web app and the Mac and Android app.
+// The stream is asked for with raw=1 (application/octet-stream, same bytes): WebKit (Safari, the Mac app) fails a
+// fetch whose answer is multipart/x-mixed-replace with "Load failed".
 
 export const FPS_FAST = 8; // Wi-Fi / LAN
 export const FPS_SAVE = 3; // mobile data or "save data": fewer bytes and less battery
 export const STALL_MS = 6000; // no frame for this long: the picture counts as stuck
 export const RECONNECT_MS = 15000; // … and after this long the stream is opened again
+export const STILL_TIMEOUT_MS = 15000; // a still image that takes longer counts as missing (the relay gives up at 10 s)
 
 // Frame rate for this device: low on mobile data, slow networks or with "save data" on.
 export function pickFps(nav = globalThis.navigator) {
