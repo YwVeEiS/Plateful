@@ -62,6 +62,10 @@ export default {
       'Zwischen zwei Teilen fehlt Material, der obere Teil hätte keinen Halt. Prüfe, ob das Modell richtig auf dem Bett liegt.',
     orca_thin: 'Manche Wände sind sehr dünn.',
     orca_thin_why: 'Wände, die dünner als eine Linie der Düse sind, werden lückenhaft oder fehlen ganz.',
+    shared_slot:
+      'Verschiedene Farben teilen sich einen Slot ({slots}). Sie kommen alle in der Farbe der eingelegten Spule.',
+    shared_slot_why:
+      'Die Spule wird während des Drucks nicht getauscht. Schalte „Während des Drucks wechseln“ ein, wenn der Drucker das kann, oder ordne die Farben anderen Slots zu.',
     orca_other: 'Orca meldet: {msg}',
     orca_other_why: 'Eine Warnung des Slicers. Sie hält den Druck nicht auf.',
   },

@@ -657,7 +657,22 @@ def _make_job(p: _Plan, workdir: Path, tools: list[dict], state: dict | None) ->
         nozzle_type=nozzle.effective_type(p.prow["settings"], state),
         calib=p.test["calib"] if p.test else None,
         adaptive_mesh=p.prow["settings"].get("adaptive_mesh", True) is not False,
+        shared_check=shared_check(p.body, p.prow["id"], p.mapping, p.fp.wanted),
     )
+
+
+def shared_check(body: SliceIn, printer_id: int, mapping: list[int], wanted: list[dict]) -> dict | None:
+    """What the slicer needs for the warning "shared_slot" (engine/swaps.py shared_slots): the mapping and the
+    model's own colours (not the spools'), None when the spools are swapped during the print."""
+    if swaps_on(body, printer_id):
+        return None
+    return {"mapping": list(mapping), "colors": [w.get("color") for w in wanted]}
+
+
+def swaps_on(body: SliceIn, printer_id: int) -> bool:
+    """Spool swaps during the print: asked for and the printer offers them (jobs.swap_plan)."""
+    a = manager.adapters.get(printer_id)
+    return bool(body.swap and a and a.capabilities().get("filament_swap"))
 
 
 def _prepare_slice(

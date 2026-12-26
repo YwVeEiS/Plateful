@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   precheck,
+  checkSharedSlot,
   checkBed,
   checkAms,
   checkEnclosure,
@@ -225,4 +226,17 @@ test('lanes set by hand: filament n has to come from lane n', () => {
   assert.deepEqual(checkLanes({ printer: { ...klipper, fixedLanes: false }, filaments: swapped }), []);
   assert.deepEqual(checkLanes({ printer: null, filaments: swapped }), []);
   assert.ok(ids(precheck({ printer: klipper, filaments: swapped })).includes('lanes'));
+});
+
+test('colours sharing a slot without a swap: one warning with the slot labels, it cannot be hidden', () => {
+  const warnings = [
+    { code: 'shared_slot', slots: [{ tool: 3, filaments: [[0], [4]], colors: ['#000000', '#FF0000'] }] },
+  ];
+  const [w] = checkSharedSlot({ warnings, tools: [{ index: 3, label: 'T4' }] });
+  assert.equal(w.key, 'shared_slot');
+  assert.equal(w.vars.slots, 'T4');
+  assert.equal(w.sticky, true);
+  assert.equal(w.warn, true);
+  assert.equal(checkSharedSlot({ warnings, tools: [] })[0].vars.slots, '4');
+  assert.deepEqual(checkSharedSlot({ warnings: [] }), []);
 });

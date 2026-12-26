@@ -147,7 +147,7 @@ def t_slice(args):
     body = {"file_id": args["file_id"], "printer_id": args["printer_id"], "plate": args.get("plate", 1),
             "use_creator": bool(args.get("use_creator", False)),
             "basic": {k: args[k] for k in ("quality", "supports", "adhesion", "strength") if args.get(k)},
-            "mapping": args.get("mapping") or []}
+            "mapping": args.get("mapping") or [], "swap": args.get("swap", True) is not False}
     if args.get("build_plate"):
         body["plate_type"] = args["build_plate"]
     if not body["mapping"]:
@@ -163,9 +163,58 @@ def t_slice(args):
     if s["status"] == "done":
         out.update({"print_minutes": round((r.get("seconds") or 0) / 60), "grams_total": r.get("grams_total"),
                     "grams_per_filament": r.get("grams"), "layers": r.get("layers"), "height_mm": r.get("height")})
+        out.update(_swap_info(s, _slot_labels(args["printer_id"])))
     elif s.get("error"):
         out["error"] = s["error"]
     return out
+
+
+def _slot_labels(printer_id: int) -> dict[int, str]:
+    """Tool index → the slot's name as the printer and Plateful show it (index + 1 if unknown)."""
+    try:
+        p = api.call("GET", f"/printers/{printer_id}")
+    except ApiError:
+        return {}
+    return {t["index"]: str(t["label"]) for t in (p.get("state") or {}).get("tools") or [] if t.get("label")}
+
+
+def _slot(tool, labels: dict[int, str]) -> dict:
+    return {"tool_index": tool, "slot": labels.get(tool) or (str(tool + 1) if isinstance(tool, int) else None)}
+
+
+def _swap_info(s: dict, labels: dict[int, str]) -> dict:
+    """Spool swaps of a finished slice and the warnings about colours on one slot, for the AI to tell the user."""
+    out: dict = {}
+    result = s.get("result") or {}
+    warnings = [_warning_text(w, labels) for w in result.get("warnings") or [] if w.get("code") == "shared_slot"]
+    if warnings:
+        out["warnings"] = warnings
+    try:
+        r = api.call("GET", f"/slices/{s['id']}/swaps")
+    except ApiError:
+        return out
+    plan = r.get("plan")
+    if plan and (plan.get("swaps") or plan.get("conflicts")):
+        out["swap_plan"] = {
+            "swaps": [{"n": x.get("n"), "pause_at_layer": x.get("pause"), **_slot(x.get("tool"), labels),
+                       "from_color": x.get("from_color"), "to_color": x.get("to_color"), "type": x.get("type"),
+                       "swap_while_printing": x.get("live")} for x in plan.get("swaps") or []],
+            "conflicts": [{"kind": c.get("kind"), **_slot(c.get("tool"), labels), "filaments": [c.get("a"), c.get("b")],
+                           "colors": [c.get("a_color"), c.get("b_color")], "layers": [c.get("from"), c.get("to")]}
+                          for c in plan.get("conflicts") or []],
+            "start": [{**_slot(x.get("tool"), labels), "needs_color": x.get("color"), "loaded_ok": x.get("ok")}
+                      for x in plan.get("start") or []],
+        }
+        if r.get("suggestion"):
+            out["swap_plan"]["mapping_without_conflicts"] = r["suggestion"]
+    return out
+
+
+def _warning_text(w: dict, labels: dict[int, str]) -> str:
+    slots = "; ".join(f"slot {_slot(x.get('tool'), labels)['slot']}: "
+                      + ", ".join(c or "?" for c in x.get("colors") or []) for x in w.get("slots") or [])
+    return ("Different colours share one slot and the spool is not swapped during the print, so they all print "
+            f"in the colour of the loaded spool ({slots}).")
 
 
 def _auto_mapping(file_id: int, printer_id: int) -> list[int]:
@@ -201,7 +250,15 @@ def t_send(args):
     body = {"slice_id": args["slice_id"], "action": action,
             "plate_confirmed": bool(args.get("plate_is_clear", False)), "options": args.get("options") or {}}
     j = api.call("POST", "/jobs", body)
-    return {"job_id": j["id"], "status": j["status"], "printer_id": j["printer_id"], "name": j["name"]}
+    out = {"job_id": j["id"], "status": j["status"], "printer_id": j["printer_id"], "name": j["name"]}
+    swaps = (j.get("options") or {}).get("swaps")
+    labels = _slot_labels(j["printer_id"]) if swaps or j.get("warnings") else {}
+    if swaps:
+        out["swaps"] = [{"n": x.get("n"), "pause_at_layer": x.get("pause"), **_slot(x.get("tool"), labels),
+                         "from_color": x.get("from_color"), "to_color": x.get("to_color")} for x in swaps]
+    if j.get("warnings"):
+        out["warnings"] = [_warning_text(w, labels) for w in j["warnings"]]
+    return out
 
 
 def t_printer_action(args):
@@ -227,7 +284,14 @@ TOOLS = {
     "slice": (t_slice,
               "Prepare (slice) a model for a printer and wait for the result: print time, grams. "
               "mapping = tool/slot index per model colour (empty = automatic by colour). "
-              "use_creator = take the settings from the 3MF.",
+              "use_creator = take the settings from the 3MF. "
+              "swap (default true) = when several different colours share one slot, the printer pauses and the "
+              "user swaps the spool during the print (if the printer offers it); the result then has swap_plan "
+              "(swaps with layer, slot, old → new colour, conflicts; slot = the name the printer shows, "
+              "tool_index = the index used in mapping). The start colours must be loaded first. With conflicts "
+              "the start is refused: slice again with mapping_without_conflicts, another mapping or swap=false. "
+              "warnings = colours that will print in the loaded spool's colour instead: tell the user before "
+              "printing.",
               {"type": "object", "required": ["file_id", "printer_id"], "properties": {
                   "file_id": {"type": "integer"}, "printer_id": {"type": "integer"},
                   "plate": {"type": "integer", "default": 1},
@@ -238,11 +302,13 @@ TOOLS = {
                   "strength": {"type": "string", "enum": ["light", "normal", "strong"]},
                   "build_plate": {"type": "string", "enum": ["textured", "smooth", "shimmer", "supertack", "cool", "engineering"]},
                   "mapping": {"type": "array", "items": {"type": "integer"}},
+                  "swap": {"type": "boolean", "default": True},
                   "wait_seconds": {"type": "number", "default": 600}}}),
     "send_to_printer": (t_send,
                         "Send a sliced job to the printer. action: print (print now), queue (add to the queue), "
                         "upload (only upload). For print ask the user FIRST and set user_confirmed=true. "
-                        "plate_is_clear=true only if the user confirmed that the build plate is clear.",
+                        "plate_is_clear=true only if the user confirmed that the build plate is clear. "
+                        "The result lists the planned spool swaps and warnings to pass on to the user.",
                         {"type": "object", "required": ["slice_id"], "properties": {
                             "slice_id": {"type": "integer"},
                             "action": {"type": "string", "enum": ["print", "queue", "upload"], "default": "print"},

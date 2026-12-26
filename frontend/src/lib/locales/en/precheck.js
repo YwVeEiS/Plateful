@@ -59,6 +59,9 @@ export default {
       'Material is missing between two parts, the upper part would have no hold. Check that the model sits on the bed properly.',
     orca_thin: 'Some walls are very thin.',
     orca_thin_why: 'Walls thinner than one line of the nozzle come out patchy or go missing.',
+    shared_slot: 'Different colours share one slot ({slots}). They all come out in the colour of the loaded spool.',
+    shared_slot_why:
+      'The spool is not swapped during the print. Turn on “Swap during the print” if the printer can do it, or map the colours to other slots.',
     orca_other: 'Orca reports: {msg}',
     orca_other_why: 'A warning from the slicer. It does not stop the print.',
   },
