@@ -20,7 +20,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from .. import config
-from . import adaptive, bedmesh, calib, catalog, files3d, gcode, nozzle, scene, sinking
+from . import adaptive, bedmesh, calib, catalog, files3d, gcode, nozzle, scene, sinking, swaps
 from .library import EXTRA_PROFILES, library  # noqa: F401  (slicer.library() is used all over)
 from .profiles import Library, ProfileError
 
@@ -725,7 +725,8 @@ def collect(job: SliceJob, code: int | None = 0, logtext: str = "", secs: float 
         if job.adaptive_mesh:
             data = bedmesh.adapt(data, _bed_box(job.model_id))
         out = job.workdir / "print.gcode"
-        out.write_bytes(gcode.insert_thumbnails(data, pngs))
+        data = gcode.insert_thumbnails(data, pngs)
+        out.write_bytes(data)
     else:
         out = job.workdir / "print.gcode.3mf"
         replace, drop = _one_plate(res3mf, plate_no)
@@ -749,6 +750,7 @@ def collect(job: SliceJob, code: int | None = 0, logtext: str = "", secs: float 
         "output": out.name,
         "slice_seconds": secs,
         "has_thumbnail": bool(thumb),
+        **(swaps.scan(data) if len(used) > 1 else {}),  # layers per filament: swaps with more colours than slots
         **_warnings(job, res3mf, plate_no, logtext),
     }
 

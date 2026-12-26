@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 from .. import config, db, stats
 from ..auth import current_user
 from ..db import get_db, row, rows, transaction
-from ..engine import files3d
+from ..engine import files3d, swaps
 from ..live import hub
 from ..printers.base import BUSY, PrinterError
 from ..printers.manager import load_row, manager
@@ -69,6 +69,50 @@ def _clean_options(o: dict) -> dict:
     if isinstance(o.get("skip"), list) and o["skip"]:
         out["skip"] = [str(x) for x in o["skip"]][:200]  # objects to skip (engine/objects.py ids)
     return out
+
+
+def swap_plan(s: dict, mapping: list[int]) -> dict | None:
+    """Spool swaps during the print for this slice and mapping (engine/swaps.py), None when the printer doesn't
+    offer them or the slice was made without "swap" (the queue, API clients)."""
+    params = json.loads(s["params"] or "{}")
+    a = manager.adapters.get(s["printer_id"])
+    if params.get("swap") is not True or not a:
+        return None
+    mode = a.capabilities().get("filament_swap")
+    if not mode:
+        return None
+    result = json.loads(s["result"] or "{}")
+    return swaps.plan(result, mapping, list(a.state.get("tools") or []), live=mode == "live")
+
+
+@router.get("/slices/{slice_id}/swaps")
+def slice_swaps(slice_id: int, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
+    """The swap plan of a finished slice with its mapping, and a mapping without conflicts if one exists:
+    {"plan": {...} | None, "suggestion": [tool per filament] | None}."""
+    s = _get_slice(conn, slice_id, user)
+    if s["status"] != "done":
+        raise HTTPException(409, {"code": "slice_not_ready"})
+    mapping = _job_mapping(s)
+    p = swap_plan(s, mapping)
+    suggestion = None
+    if p and p["conflicts"]:
+        a = manager.adapters.get(s["printer_id"])
+        tools = list(a.state.get("tools") or []) if a else []
+        live = bool(a) and a.capabilities().get("filament_swap") == "live"
+        suggestion = swaps.suggest(json.loads(s["result"] or "{}"), mapping, tools, live)
+    return {"plan": p, "suggestion": suggestion}
+
+
+def _check_swaps(plan: dict | None, starting: bool) -> None:
+    """Colours that overlap on one slot can't be printed; at the start each slot with a swap must hold its first
+    colour (after a swap it holds the last one: print again, further plates)."""
+    if not plan:
+        return
+    if plan["conflicts"]:
+        raise HTTPException(409, {"code": "swap_conflict", "conflicts": plan["conflicts"]})
+    wrong = [x for x in plan["start"] if not x["ok"]]
+    if starting and wrong:
+        raise HTTPException(409, {"code": "swap_start", "slots": wrong})
 
 
 async def _broadcast_job(job_id: int) -> None:
@@ -132,6 +176,10 @@ async def _new_job(
     f = row(conn.execute("SELECT name FROM files WHERE id = ?", (s["file_id"],)))
     mapping = mapping if mapping is not None else _job_mapping(s)
     options = _clean_options(options)
+    plan = swap_plan(s, mapping)
+    _check_swaps(plan, starting=action == "print")
+    if plan and plan["swaps"]:
+        options["swaps"] = [{**sw, "state": "pending"} for sw in plan["swaps"]]
     if action == "print":
         _ensure_can_start(printer_id, mapping, plate_confirmed)
         if plate_confirmed:
@@ -194,7 +242,19 @@ async def _send(job_id: int, start: bool) -> None:
             raise PrinterError("printer_not_found")
         if not path.exists():
             raise PrinterError("slice_missing")
-        remote = await a.send_job(path, remote_name, json.loads(j["mapping"]), start, json.loads(j["options"]))
+        planned = json.loads(j["options"] or "{}").get("swaps")
+        if planned:  # the job's own copy with the pauses for the spool swaps
+            copy = path.parent / f"job_{job_id}{out_ext}"
+            try:
+                await asyncio.to_thread(swaps.write_job_copy, path, copy, planned)
+            except (OSError, ValueError, KeyError) as e:
+                raise PrinterError("swap_failed", str(e)) from None
+            path = copy
+        try:
+            remote = await a.send_job(path, remote_name, json.loads(j["mapping"]), start, json.loads(j["options"]))
+        finally:
+            if planned:
+                path.unlink(missing_ok=True)
         _set_job(
             conn,
             job_id,
@@ -261,9 +321,15 @@ async def start_job(
         raise HTTPException(409, {"code": "job_not_startable"})
     mapping = json.loads(j["mapping"])
     _ensure_can_start(j["printer_id"], mapping, body.plate_confirmed)
+    s = row(conn.execute("SELECT * FROM slices WHERE id = ?", (j["slice_id"],)))
+    if s and json.loads(j["options"] or "{}").get("swaps"):
+        _check_swaps(swap_plan(s, mapping), starting=True)
     if body.plate_confirmed:
         await _mark_plate_clear(j["printer_id"])
-    _set_job(conn, job_id, status="sending", error=None, finished_at=None)
+    opts = json.loads(j["options"] or "{}")
+    if opts.get("swaps"):  # a new attempt: the swaps start over
+        opts["swaps"] = [{**sw, "state": "pending"} for sw in opts["swaps"]]
+    _set_job(conn, job_id, status="sending", error=None, finished_at=None, options=json.dumps(opts))
     _job_tasks[job_id] = asyncio.create_task(_send(job_id, start=True))
     await _broadcast_job(job_id)
     return public_job(row(conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,))))

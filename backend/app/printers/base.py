@@ -96,6 +96,8 @@ CAPABILITIES: Capabilities = {
     "filament_load": False,  # load the filament of a slot
     "filament_unload": None,  # "slot" (unload a slot) | "current" (unload whatever is loaded)
     "timelapses": False,  # the printer keeps timelapse videos (timelapses(), timelapse_fetch(), …)
+    "filament_swap": None,  # more colours than slots, spool swapped during the print: "live" (a free slot can be
+    # swapped while printing, AMS) | "pause" (only in the pause, toolchanger) | None (not offered)
     "experimental": None,  # support is still experimental: key of the note in the frontend ("anycubic" | "qidi")
 }
 

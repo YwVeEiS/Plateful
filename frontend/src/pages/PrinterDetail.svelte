@@ -16,6 +16,7 @@
   import Timelapses from '../components/Timelapses.svelte';
   import DetectSettings from '../components/DetectSettings.svelte';
   import DetectAlert from '../components/DetectAlert.svelte';
+  import SwapCard from '../components/SwapCard.svelte';
   import RepeatPrint from '../components/RepeatPrint.svelte';
   import RateCard from '../components/troubleshoot/RateCard.svelte';
   import MaintenanceCard from '../components/MaintenanceCard.svelte';
@@ -228,6 +229,8 @@
         {#if busy}
           <!-- hit of the failure detection: frame, "false alarm – resume", "cancel" -->
           <DetectAlert {printerId} {status} />
+          <!-- spool swap during the print (more colours than slots): swap now / "Swapped" -->
+          <SwapCard {printerId} />
           <!-- first layer (B7): switch per print, then the frame after layer 1 -->
           <FirstLayerSheet {printerId} {status} />
         {/if}

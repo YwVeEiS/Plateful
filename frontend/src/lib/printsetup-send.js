@@ -100,6 +100,7 @@ async function startSlice(d, then = null) {
       filament_names: d.filNames,
       plate_type: d.plateType,
       mapping: d.mapping,
+      swap: d.swap,
       extra_plates: plain ? d.morePlates : [],
       device: d.onDevice,
       then,

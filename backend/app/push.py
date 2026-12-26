@@ -31,9 +31,11 @@ sample_image: Callable[[], str] | None = None
 
 KEY_FILE = config.DATA_DIR / "vapid.pem"
 SUBJECT = os.environ.get("PLATEFUL_PUSH_SUBJECT", "mailto:plateful@example.com")
-KINDS = ("finished", "problem", "paused", "queue", "refill", "wish", "maintenance", "first_layer")
+KINDS = ("finished", "problem", "paused", "queue", "refill", "wish", "maintenance", "first_layer", "swap")
 _public_key: str | None = None
 manual_pause: dict[int, float] = {}  # printer → time when someone paused in Plateful
+# set by swapwatch.py: a pause planned for a spool swap, it has its own notification
+pause_expected: Callable[[int, dict], bool] | None = None
 
 
 def _b64(b: bytes) -> str:
@@ -423,6 +425,7 @@ async def on_printer_change(printer_id: int, prev: dict, cur: dict) -> None:
         and was in ("printing", "preparing")
         and cur.get("stage") != "paused_user"
         and time.time() - manual_pause.get(printer_id, 0) > 120
+        and not (pause_expected and pause_expected(printer_id, cur))
     ):
         reason = report(cur) or cur.get("stage") or ""
         await notify(

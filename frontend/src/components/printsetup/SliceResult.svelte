@@ -60,7 +60,7 @@
       {#each result.grams as g, i}
         {#if g > 0}
           <span>
-            <i style:background={d.toolFor(i)?.color || d.filaments[i]?.color || 'var(--fill)'}></i>{grams(g)}
+            <i style:background={d.colorFor(i) || 'var(--fill)'}></i>{grams(g)}
           </span>
         {/if}
       {/each}
