@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 
-from . import machines, scene
+from . import bedtemps, machines, scene
 from .library import library
 from .profiles import PROFILE_ERRORS, Library, ProfileError, first_value
 
@@ -544,13 +544,7 @@ ADVANCED: list[dict] = [
 ADVANCED_BY_KEY = {f["key"]: f for f in ADVANCED}
 
 # Bed temperature of the build plate → Orca key in the filament profile
-PLATE_TEMP_KEYS = {
-    "Textured PEI Plate": ("textured_plate_temp", "textured_plate_temp_initial_layer"),
-    "High Temp Plate": ("hot_plate_temp", "hot_plate_temp_initial_layer"),
-    "Cool Plate": ("cool_plate_temp", "cool_plate_temp_initial_layer"),
-    "Engineering Plate": ("eng_plate_temp", "eng_plate_temp_initial_layer"),
-    "Supertack Plate": ("supertack_plate_temp", "supertack_plate_temp_initial_layer"),
-}
+PLATE_TEMP_KEYS = bedtemps.PLATE_TEMP_KEYS
 
 
 def clean_value(f: dict, v):
@@ -635,7 +629,10 @@ def field_value(f: dict, raw):
 def advanced_defaults(process: dict, filament: dict, plate_type: str) -> dict:
     """Values from the profiles so the web app shows what applies without changes."""
     out: dict = {}
-    bed_keys = PLATE_TEMP_KEYS.get(PLATES.get(plate_type, PLATES["textured"]), ())
+    plate = PLATES.get(plate_type, PLATES["textured"])
+    bed_keys = PLATE_TEMP_KEYS.get(plate, ())
+    filament = dict(filament)
+    bedtemps.fill_profile(filament, plate)  # what slicing heats the bed to (engine/bedtemps.py)
     for f in ADVANCED:
         k = f["key"]
         src = filament if f.get("scope") == "filament" else process

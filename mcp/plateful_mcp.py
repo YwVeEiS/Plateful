@@ -186,7 +186,8 @@ def _swap_info(s: dict, labels: dict[int, str]) -> dict:
     """Spool swaps of a finished slice and the warnings about colours on one slot, for the AI to tell the user."""
     out: dict = {}
     result = s.get("result") or {}
-    warnings = [_warning_text(w, labels) for w in result.get("warnings") or [] if w.get("code") == "shared_slot"]
+    warnings = [_warning_text(w, labels) for w in result.get("warnings") or []
+                if w.get("code") in ("shared_slot", "bed_unsuitable")]
     if warnings:
         out["warnings"] = warnings
     try:
@@ -211,6 +212,11 @@ def _swap_info(s: dict, labels: dict[int, str]) -> dict:
 
 
 def _warning_text(w: dict, labels: dict[int, str]) -> str:
+    if w.get("code") == "bed_unsuitable":
+        fils = ", ".join(str(i + 1) for i in w.get("filaments") or [])
+        return (f"The filament profile of filament {fils} marks the {w.get('plate')} plate as unsuitable. Plateful heats "
+                "the bed to the filament's usual temperature (at most what the plate is made for); suggest another "
+                "plate or glue stick.")
     slots = "; ".join(f"slot {_slot(x.get('tool'), labels)['slot']}: "
                       + ", ".join(c or "?" for c in x.get("colors") or []) for x in w.get("slots") or [])
     return ("Different colours share one slot and the spool is not swapped during the print, so they all print "

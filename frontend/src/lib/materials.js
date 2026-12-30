@@ -30,7 +30,7 @@ export const MATERIALS = {
     bed: [70, 85],
   },
   TPU: {
-    beds: { textured: 'good', smooth: 'bad', shimmer: 'good', supertack: 'good', cool: 'ok', engineering: 'ok' },
+    beds: { textured: 'good', smooth: 'bad', shimmer: 'good', supertack: 'bad', cool: 'ok', engineering: 'ok' },
     enclosure: null,
     dry: [55, 8],
     damp: 'high',
@@ -40,7 +40,7 @@ export const MATERIALS = {
     bed: [35, 50],
   },
   ABS: {
-    beds: { textured: 'good', smooth: 'ok', shimmer: 'good', cool: 'bad', engineering: 'good' },
+    beds: { textured: 'good', smooth: 'ok', shimmer: 'good', supertack: 'bad', cool: 'bad', engineering: 'good' },
     enclosure: 'needed',
     dry: [80, 6],
     damp: null,
@@ -49,7 +49,7 @@ export const MATERIALS = {
     bed: [90, 105],
   },
   ASA: {
-    beds: { textured: 'good', smooth: 'ok', shimmer: 'good', cool: 'bad', engineering: 'good' },
+    beds: { textured: 'good', smooth: 'ok', shimmer: 'good', supertack: 'bad', cool: 'bad', engineering: 'good' },
     enclosure: 'needed',
     dry: [80, 6],
     damp: null,
@@ -58,7 +58,7 @@ export const MATERIALS = {
     bed: [90, 105],
   },
   PC: {
-    beds: { textured: 'good', smooth: 'ok', shimmer: 'good', cool: 'bad', engineering: 'good' },
+    beds: { textured: 'good', smooth: 'ok', shimmer: 'good', supertack: 'bad', cool: 'bad', engineering: 'good' },
     enclosure: 'needed',
     dry: [80, 8],
     damp: 'mid',
@@ -67,7 +67,7 @@ export const MATERIALS = {
     bed: [100, 115],
   },
   PA: {
-    beds: { textured: 'ok', smooth: 'ok', shimmer: 'ok', cool: 'bad', engineering: 'good' },
+    beds: { textured: 'ok', smooth: 'ok', shimmer: 'ok', supertack: 'bad', cool: 'bad', engineering: 'good' },
     enclosure: 'needed',
     dry: [80, 12],
     damp: 'high',
@@ -76,7 +76,7 @@ export const MATERIALS = {
     bed: [80, 100],
   },
   'PET-CF': {
-    beds: { textured: 'good', smooth: 'ok', shimmer: 'good', cool: 'bad', engineering: 'good' },
+    beds: { textured: 'good', smooth: 'ok', shimmer: 'good', supertack: 'good', cool: 'bad', engineering: 'good' },
     enclosure: 'better',
     dry: [80, 8],
     damp: 'mid',

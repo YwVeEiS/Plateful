@@ -99,3 +99,12 @@ def test_send_lists_swaps_and_warnings(mcp):
     assert out["swaps"][0]["tool_index"] == 3
     (w,) = out["warnings"]
     assert "slot T4: #000000, #FF0000" in w
+
+
+def test_slice_tells_about_an_unsuitable_plate(mcp):
+    mcp.replies[("POST", "/slices")] = done([{"code": "bed_unsuitable", "filaments": [0], "plate": "supertack"}])
+    mcp.replies[("GET", "/slices/7/swaps")] = {"plan": None, "suggestion": None}
+    mcp.replies[("GET", "/printers/2")] = PRINTER
+    out = mcp.t_slice({"file_id": 1, "printer_id": 2, "mapping": [3, 0, 1, 2, 3], "swap": False})
+    (w,) = out["warnings"]
+    assert "filament 1" in w and "supertack plate as unsuitable" in w

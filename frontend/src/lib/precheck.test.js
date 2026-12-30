@@ -78,6 +78,27 @@ test('bed: ASA on the Cool Plate is too cold', () => {
   assert.deepEqual(r[0].fix, { plate: 'textured' });
 });
 
+test('bed: ABS on SuperTack is too cold', () => {
+  const r = checkBed({ printer: bambu, plate: 'supertack', filaments: [fil('ABS')] });
+  assert.equal(r[0].why, 'bed_why_cold');
+  assert.deepEqual(r[0].fix, { plate: 'textured' });
+});
+
+test('bed: TPU on SuperTack is not a matter of heat', () => {
+  const r = checkBed({ printer: bambu, plate: 'supertack', filaments: [fil('TPU')] });
+  assert.equal(r[0].why, 'bed_why_profile');
+});
+
+test('bed: the slicer flags a plate the profile marks as unsuitable', () => {
+  const warnings = [{ code: 'bed_unsuitable', filaments: [1], plate: 'engineering' }];
+  const r = checkBed({ printer: bambu, plate: 'engineering', filaments: [fil('PETG'), fil('PLA', null, 1)], warnings });
+  assert.equal(r.length, 1);
+  assert.equal(r[0].vars.mat, 'PLA');
+  assert.equal(r[0].why, 'bed_why_profile');
+  // a warning for another plate (the result before the plate changed) does not count
+  assert.deepEqual(checkBed({ printer: bambu, plate: 'textured', filaments: [fil('PLA', null, 1)], warnings }), []);
+});
+
 test('bed: fine or unknown material → nothing', () => {
   assert.deepEqual(checkBed({ printer: bambu, plate: 'smooth', filaments: [fil('PLA')] }), []);
   assert.deepEqual(checkBed({ printer: bambu, plate: 'textured', filaments: [fil('PETG'), fil('TPU', null, 1)] }), []);

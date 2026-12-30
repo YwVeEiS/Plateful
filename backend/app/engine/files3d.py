@@ -9,6 +9,8 @@ import zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
+from . import bedtemps
+
 # The Orca CLI can't read STEP (only STL, OBJ, AMF, 3MF)
 EXTENSIONS = {".stl", ".3mf", ".obj"}
 PROJECT_CFG = "Metadata/project_settings.config"
@@ -348,8 +350,12 @@ def grow_filaments(
 
 # Filament profile keys stored under another name in the project
 _PROFILE_TO_PROJECT = {"filament_id": "filament_ids"}
-# Bambu beds Orca's generic profiles have no temperature for: take the cool plate's
-_BED_FALLBACK = {"supertack_plate_temp": "cool_plate_temp", "textured_cool_plate_temp": "cool_plate_temp"}
+# Bed keys of a filament profile (all plates Orca and Bambu Studio know)
+_BED_KEYS = tuple(
+    f"{p}_plate_temp{s}"
+    for p in ("cool", "textured_cool", "supertack", "eng", "hot", "textured")
+    for s in ("", "_initial_layer")
+)
 
 
 def swap_filament(cfg: dict, index: int, profile: dict, name: str = "") -> None:
@@ -370,16 +376,16 @@ def swap_filament(cfg: dict, index: int, profile: dict, name: str = "") -> None:
     ).upper()
     types = [str(x).upper() for x in cfg.get("filament_type") or []]
     twin = next((j for j, x in enumerate(types) if j != index and x == want), None) if want else None
-    for bed, alt in _BED_FALLBACK.items():
-        for suffix in ("", "_initial_layer"):
-            k = bed + suffix
-            if k in values:
-                continue
-            cur = cfg.get(k)
-            if twin is not None and isinstance(cur, list) and len(cur) == n:
-                values[k] = [cur[twin]]
-            elif alt + suffix in values:
-                values[k] = values[alt + suffix]
+    for k in _BED_KEYS:
+        if k in values:
+            continue
+        cur = cfg.get(k)
+        if twin is not None and isinstance(cur, list) and len(cur) == n:
+            values[k] = [cur[twin]]
+        elif (d := bedtemps.default(want, k)) is not None:
+            values[k] = [d]  # Bambu's value for the material, not the old filament's
+        elif bedtemps.known(want):
+            values[k] = ["0"]  # Bambu marks the plate unsuitable: bedtemps.fill_project warns and picks a value
     for pk, val in values.items():
         k = _PROFILE_TO_PROJECT.get(pk, pk)
         cur = cfg.get(k)
@@ -415,13 +421,15 @@ def prepare_project(
     overrides: dict | None = None,
     grow: tuple | None = None,
     swap: dict[int, tuple[str, dict]] | None = None,
+    bed_unsuitable: list[int] | None = None,
 ) -> int:
     """Make a Bambu Studio project readable for Orca; optionally set values in the project.
 
     Bambu Studio writes e.g. `wall_filament = 0` ("default"), Orca expects ≥ 1 (except for the supports).
     grow = (count, machine keys, filament keys, colours): extend the project to more filaments
     (grow_filaments). swap = {index: (name, filament profile)}: put another filament into the project (swap_filament).
-    Returns the number of filaments.
+    With a plate in the overrides (`curr_bed_type`) every filament gets a bed temperature for it (engine/bedtemps.py);
+    filaments the plate does not suit go into bed_unsuitable. Returns the number of filaments.
     """
     with zipfile.ZipFile(src) as zin:
         cfg = _cfg(zin)
@@ -437,6 +445,10 @@ def prepare_project(
                 swap_filament(cfg, i, prof, name)
             if grow:
                 grow_filaments(cfg, *grow)
+            if (overrides or {}).get("curr_bed_type"):
+                bad = bedtemps.fill_project(cfg, overrides["curr_bed_type"])  # type: ignore[index]
+                if bed_unsuitable is not None:
+                    bed_unsuitable.extend(bad)
         with zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as zout:
             for item in zin.infolist():
                 data = zin.read(item.filename)

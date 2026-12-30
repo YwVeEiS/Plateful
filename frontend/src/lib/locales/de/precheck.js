@@ -27,7 +27,9 @@ export default {
     bed_why_stick:
       'Auf glattem PEI schweißt sich das Material fest und kann beim Ablösen die Oberfläche herausreißen. Wenn du glatt willst: vorher dünn Klebestift als Trennschicht auftragen.',
     bed_why_cold:
-      'Die Cool Plate wird für dieses Material nicht heiß genug. Das Teil löst sich unterwegs oder verzieht sich.',
+      'Cool Plate und SuperTack sind für niedrige Betttemperaturen gebaut und werden für dieses Material nicht heiß genug. Das Teil löst sich unterwegs oder verzieht sich. Plateful heizt die Platte nur so weit, wie sie dafür gebaut ist.',
+    bed_why_profile:
+      'Das Filamentprofil markiert diese Platte als ungeeignet. Plateful heizt das Bett auf die übliche Temperatur des Filaments. Nimm Klebestift oder eine andere Platte.',
     bed_tip:
       'Texturiert ist der sichere Standard. Glatt gibt eine glänzende Unterseite, Schimmer eine Effekt-Unterseite.',
     ams: '{mat} in {slot}: weiches Filament hängt leicht im AMS.',
