@@ -65,13 +65,20 @@ export function checkLanes(ctx) {
     : [];
 }
 
-// the build plate doesn't suit the material: PETG/TPU weld onto smooth PEI, ABS & co. get too little heat on a Cool Plate
+// the build plate doesn't suit the material: PETG/TPU weld onto smooth PEI, ABS & co. get too little heat on a Cool or
+// SuperTack plate. Also the filaments whose profile marks the plate as unsuitable (slice warning bed_unsuitable: the
+// server heats the bed to the filament's usual temperature instead of the profile's 0).
+// the hottest bed Bambu uses on these plates for any filament (backend engine/bedtemps.py PLATE_MAX)
+const PLATE_MAX = { cool: 45, supertack: 80 };
+
 export function checkBed(ctx) {
   const plate = ctx.plate;
   if (!plate) return [];
-  const bad = mats(ctx).filter((f) => bedFit(f.type, plate) === 'bad');
+  const flagged = (ctx.warnings ?? []).find((w) => w.code === 'bed_unsuitable' && w.plate === plate)?.filaments ?? [];
+  const bad = mats(ctx).filter((f) => bedFit(f.type, plate) === 'bad' || flagged.includes(f.i));
   if (!bad.length) return [];
   const keys = uniq(bad.map((f) => f.m.key));
+  const tooCold = bad.some((f) => f.m.bed?.[0] > (PLATE_MAX[plate] ?? Infinity));
   const types = uniq(mats(ctx).map((f) => f.type));
   const better = betterBed(types, ctx.printer?.plates);
   return [
@@ -79,7 +86,7 @@ export function checkBed(ctx) {
       id: `bed:${keys.join('+')}:${plate}`,
       key: 'bed',
       vars: { mat: keys.join(', '), plate },
-      why: plate === 'cool' ? 'bed_why_cold' : 'bed_why_stick',
+      why: tooCold ? 'bed_why_cold' : plate === 'smooth' ? 'bed_why_stick' : 'bed_why_profile',
       fix: better && better !== plate ? { plate: better } : null,
     },
   ];

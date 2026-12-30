@@ -26,7 +26,10 @@ export default {
     bed: '{mat} does not suit {plate} well.',
     bed_why_stick:
       'On smooth PEI the material welds on and can tear out the surface when you take it off. If you want smooth: apply a thin layer of glue stick as a release first.',
-    bed_why_cold: 'The Cool Plate does not get hot enough for this material. The part comes loose or warps.',
+    bed_why_cold:
+      'Cool Plate and SuperTack are made for low bed temperatures and do not get hot enough for this material. The part comes loose or warps. Plateful heats the plate only as far as it is made for.',
+    bed_why_profile:
+      'The filament profile marks this plate as unsuitable. Plateful heats the bed to the usual temperature of the filament. Use glue stick or pick another plate.',
     bed_tip: 'Textured is the safe default. Smooth gives a glossy bottom, shimmer an effect bottom.',
     ams: '{mat} in {slot}: soft filament easily jams in the AMS.',
     ams_why:

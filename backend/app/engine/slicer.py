@@ -20,7 +20,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from .. import config
-from . import adaptive, bedmesh, calib, catalog, files3d, gcode, nozzle, scene, sinking, swaps
+from . import adaptive, bedmesh, bedtemps, calib, catalog, files3d, gcode, nozzle, scene, sinking, swaps
 from .library import EXTRA_PROFILES, library  # noqa: F401  (slicer.library() is used all over)
 from .profiles import Library, ProfileError
 
@@ -158,6 +158,7 @@ def build_command(job: SliceJob) -> list[str]:
     machine = _machine_profile(lib, m, job)
     machine_p = _write_json(w / "machine.json", machine)
     overrides = catalog.basic_overrides(job.basic, job.plate_type)
+    (w / BED_WARNING).unlink(missing_ok=True)
     inp = _prepare_input(lib, job, machine, overrides, ext)
     if inp.suffix.lower() == ".3mf":
         _flatten_sinking(inp, w)
@@ -172,6 +173,7 @@ def build_command(job: SliceJob) -> list[str]:
         _process_extras(job, process)
         fils = _filament_profiles(lib, job)
         catalog.apply_advanced(job.advanced, job.plate_type, process, fils)
+        _bed_warning(job, [i for i, fd in enumerate(fils) if bedtemps.fill_profile(fd, overrides["curr_bed_type"])])
         if ext != ".3mf" and len(fils) > 1:
             # Without a project Orca takes the number of filaments from filament_colour; with only one colour
             # it drops painted areas in filament 2+ (checked with Snapmaker Orca 2.4.1)
@@ -190,6 +192,16 @@ def build_command(job: SliceJob) -> list[str]:
     cmd.append(str(inp))
     _nozzle_check(lib, job, machine, fils)
     return cmd
+
+
+BED_WARNING = "bed_warning.json"
+
+
+def _bed_warning(job: SliceJob, unsuitable: list[int]) -> None:
+    """Filaments whose profile marks the chosen plate as unsuitable (bed temperature 0, engine/bedtemps.py): kept for
+    the slice's warnings. Slicing goes on with the filament's normal bed temperature."""
+    if unsuitable:
+        _write_json(job.workdir / BED_WARNING, {"filaments": unsuitable, "plate": job.plate_type})
 
 
 def adaptive_wanted(job: SliceJob) -> dict[int, dict]:
@@ -319,7 +331,9 @@ def _prepare_project(lib: Library, job: SliceJob, machine: dict, overrides: dict
         }
         grow = (scene.paint_colors(job.paint), skip, fil_keys, list(job.colors))
     swap = _creator_swaps(lib, job) if job.use_creator and not job.creator_foreign else None
-    files3d.prepare_project(job.source, inp, project, grow, swap)
+    unsuitable: list[int] = []
+    files3d.prepare_project(job.source, inp, project, grow, swap, unsuitable)
+    _bed_warning(job, unsuitable)
     prepared = w / "prepared.3mf"
     if job.edit:
         edit = job.edit
@@ -543,7 +557,7 @@ def _nozzle_check(lib, job: SliceJob, machine: dict, fils: list[dict]) -> None:
 def collect_other(job: SliceJob, plate: int, workdir: Path) -> dict:
     """Another plate from the same Orca run as a result of its own (own folder)."""
     workdir.mkdir(parents=True, exist_ok=True)
-    for name in ("result.gcode.3mf", f"plate_{plate}.gcode", "nozzle_warning.json"):
+    for name in ("result.gcode.3mf", f"plate_{plate}.gcode", "nozzle_warning.json", BED_WARNING):
         src, dst = job.workdir / name, workdir / name
         if src.exists() and not dst.exists():
             try:
@@ -930,6 +944,12 @@ def _warnings(
     if p.exists():
         try:
             out.append({"code": "nozzle_too_soft", **json.loads(p.read_text(encoding="utf-8"))})
+        except (OSError, ValueError):
+            pass
+    p = job.workdir / BED_WARNING
+    if p.exists():
+        try:
+            out.append({"code": "bed_unsuitable", **json.loads(p.read_text(encoding="utf-8"))})
         except (OSError, ValueError):
             pass
     if res3mf is not None:
