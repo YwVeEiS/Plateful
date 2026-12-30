@@ -4,7 +4,8 @@ Inside an app, Android only runs program code that lies in the APK under lib/<ab
 folder is not executable). Everything executable therefore goes there, under fixed names:
   libold.so   loader (glibc of the GNOME runtime)    liborca.so    Snapmaker Orca    libpython.so  Python
   libzN.so    all libraries and Python extensions
-Python runs on the same loader with --library-path o:p (p/ only has what Orca's libraries don't).
+Python runs on the same loader with --library-path p:o (p/ only has what Orca's libraries don't, plus
+Python's own libexpat, which Orca's copy can't replace).
 libmap.txt says for each libzN.so under which name the app creates a link (o/… Orca, p/… Python,
 py/… extension in the Python tree). The rest goes into assets/ as a ZIP.
 Usage: python3 pack.py <build folder> <output>

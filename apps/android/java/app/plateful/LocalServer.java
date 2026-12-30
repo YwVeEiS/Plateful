@@ -55,7 +55,8 @@ final class LocalServer {
 
         String nat = rt.nativeDir;
         String r = rt.root.getPath();
-        ProcessBuilder pb = new ProcessBuilder(nat + "/libold.so", "--library-path", r + "/o:" + r + "/p",
+        // Python's own libraries (p) first: Orca's libexpat is too old for pyexpat (#160). Orca itself only gets o.
+        ProcessBuilder pb = new ProcessBuilder(nat + "/libold.so", "--library-path", r + "/p:" + r + "/o",
                 nat + "/libpython.so", r + "/backend/local_main.py")
                 .directory(data).redirectErrorStream(true).redirectOutput(new File(data, "server.log"));
         Map<String, String> e = pb.environment();

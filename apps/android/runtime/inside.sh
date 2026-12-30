@@ -72,10 +72,14 @@ find $W/py -name __pycache__ -prune -exec rm -rf {} +
 { ldd $W/python; find $W/py -name '*.so*' -exec ldd {} \; ; } 2>/dev/null | awk '/=>/ {print $3}' | sort -u \
   | while read -r f; do cp -L "$f" $W/pylib/; done
 # Python runs on Orca's glibc and libraries (GNOME runtime, newer than Ubuntu's and backwards compatible):
-# only what Orca doesn't have stays in pylib, and Python has no loader of its own.
+# only what Orca doesn't have stays in pylib, and Python has no loader of its own. Exception: libexpat.
+# Orca's copy lacks XML_SetHashSalt16Bytes, which Python's pyexpat needs (#160), so Python keeps its own;
+# Python searches pylib first, Orca only gets orca/lib.
 for f in $W/pylib/*; do
   n=$(basename "$f")
-  if [ -e "$W/orca/lib/$n" ]; then
+  if [ "$n" = libexpat.so.1 ]; then
+    :
+  elif [ -e "$W/orca/lib/$n" ]; then
     rm "$f"
   elif [[ "$n" =~ ^lib(dl|pthread|rt|util|m|resolv|anl)\.so\.[0-9]+$ ]]; then
     cp -L "$R/lib/aarch64-linux-gnu/$n" "$f"   # parts of glibc: from the same glibc as Orca's libc
@@ -99,7 +103,7 @@ rm -rf $W/zoneinfo/right $W/zoneinfo/posix
 step "Test: Python and Orca through the loader"
 pyrun() {
   LANG=C PYTHONUTF8=1 PYTHONHOME=$W/py PYTHONPATH=/backend:$W/py/site PYTHONDONTWRITEBYTECODE=1 \
-    $W/orca/ld-linux-aarch64.so.1 --library-path $W/orca/lib:$W/pylib $W/python "$@"
+    $W/orca/ld-linux-aarch64.so.1 --library-path $W/pylib:$W/orca/lib $W/python "$@"
 }
 # every extension module (standard library and packages) must load with Orca's libraries
 pyrun - $W/py <<'PY'
@@ -123,6 +127,8 @@ for b in bad:
 sys.exit(1 if bad else 0)
 PY
 pyrun -c "import ssl, sqlite3, fastapi, pydantic_core, argon2, uvicorn, httpx, paho.mqtt.client; print('python ok')"
+# importing pyexpat is not enough: a missing expat symbol only shows up when parsing (3MF import, #160)
+pyrun -c "import xml.etree.ElementTree as ET; assert ET.fromstring('<a><b/></a>')[0].tag == 'b'; print('xml ok')"
 D=$(mktemp -d)
 DATA_DIR=$D CODE_DIR=/nonexistent pyrun -c "from app.main import app; print('backend ok:', len(app.routes), 'routes')"
 rm -rf "$D"
