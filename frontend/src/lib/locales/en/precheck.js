@@ -65,6 +65,12 @@ export default {
     shared_slot: 'Different colours share one slot ({slots}). They all come out in the colour of the loaded spool.',
     shared_slot_why:
       'The spool is not swapped during the print. Turn on “Swap during the print” if the printer can do it, or map the colours to other slots.',
+    profile_none: 'No profile for {mat} on this printer: sliced with the PLA profile ({profile}).',
+    profile_none_why:
+      'Temperatures and speeds of PLA hardly ever suit {mat}. Pick a filament profile for the slot (tap the slot on the printer) before printing.',
+    profile_family: 'No profile of its own for {mat}: sliced with {profile}.',
+    profile_family_why:
+      'The printer has no profile for this material, so Plateful took the closest related one. If the print does not come out well, pick another filament profile for the slot.',
     orca_other: 'Orca reports: {msg}',
     orca_other_why: 'A warning from the slicer. It does not stop the print.',
   },

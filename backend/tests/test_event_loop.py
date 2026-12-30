@@ -118,7 +118,7 @@ def test_big_3mf_upload_and_slice_start_keep_loop_free(client, admin, monkeypatc
 
     monkeypatch.setattr(slicer, "run", fake_run)  # Orca itself is a subprocess: not part of this test
     monkeypatch.setattr(
-        printing.slices, "filament_profiles", lambda model_id, tools, mapping, wanted: ["PLA"] * len(wanted)
+        printing.slices, "filament_choice", lambda model_id, tools, mapping, wanted: (["PLA"] * len(wanted), [])
     )
     monkeypatch.setattr(printing.slices, "run_then", lambda sid: asyncio.sleep(0))
     monkeypatch.setattr(dispatch, "enabled", False)  # the queue itself is not part of this test
