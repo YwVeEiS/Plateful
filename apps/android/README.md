@@ -55,7 +55,8 @@ Local mode stores its data in the app's `files/local` folder (`plateful.db`, fil
 Android is Linux, but it uses Bionic instead of glibc, and Orca only exists as a Linux program. So the app brings
 Linux programs together with their own glibc and starts them through its loader:
 `libold.so --library-path rt/o liborca.so --slice …`. Python uses the same loader and glibc with
-`--library-path rt/o:rt/p` (`rt/p` only holds the few libraries Orca doesn't have).
+`--library-path rt/p:rt/o` (`rt/p` only holds the few libraries Orca doesn't have, plus Python's own
+`libexpat.so.1`: Orca's copy lacks a symbol that Python's XML parser needs).
 
 - **Sources:** Orca comes from Snapmaker's Flatpak for aarch64 (checksum in `runtime/inside.sh`), and the libraries
   from the GNOME runtime on Flathub. Python 3.12 and the backend packages come from Ubuntu 24.04 and PyPI, like in the
