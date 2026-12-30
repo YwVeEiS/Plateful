@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   precheck,
   checkSharedSlot,
+  checkProfileFallback,
   checkBed,
   checkAms,
   checkEnclosure,
@@ -260,4 +261,27 @@ test('colours sharing a slot without a swap: one warning with the slot labels, i
   assert.equal(w.warn, true);
   assert.equal(checkSharedSlot({ warnings, tools: [] })[0].vars.slots, '4');
   assert.deepEqual(checkSharedSlot({ warnings: [] }), []);
+});
+
+test('materials without a profile of their own: PLA as a warning, a related profile as a tip', () => {
+  const warnings = [
+    {
+      code: 'profile_fallback',
+      filaments: [
+        { filament: 1, material: 'PET-CF', profile: 'Generic PETG-CF @U1 0.4 nozzle', kind: 'family' },
+        { filament: 2, material: 'PP', profile: 'Generic PLA @U1 0.4 nozzle', kind: 'none' },
+        { filament: 3, material: 'PP', profile: 'Generic PLA @U1 0.4 nozzle', kind: 'none' },
+      ],
+    },
+  ];
+  const [none, family] = checkProfileFallback({ warnings });
+  assert.equal(none.key, 'profile_none');
+  assert.deepEqual(none.vars, { mat: 'PP', profile: 'Generic PLA @U1 0.4 nozzle' });
+  assert.equal(none.warn, true);
+  assert.equal(none.sticky, true);
+  assert.equal(family.key, 'profile_family');
+  assert.equal(family.vars.mat, 'PET-CF');
+  assert.equal(family.warn, undefined);
+  assert.deepEqual(checkProfileFallback({ warnings: [] }), []);
+  assert.ok(precheck({ warnings }).some((x) => x.key === 'profile_none'));
 });

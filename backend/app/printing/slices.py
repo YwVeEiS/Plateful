@@ -29,7 +29,7 @@ from .. import calibration, config, db, push, userprofiles
 from ..auth import current_user
 from ..db import get_db, row, rows, transaction
 from ..engine import catalog, device, layers, nozzle, scene, slicer
-from ..engine.catalog import filament_profiles
+from ..engine.catalog import filament_choice, filament_profiles
 from ..engine.profiles import PROFILE_ERRORS
 from ..live import hub
 from ..printers.manager import load_row, manager
@@ -544,6 +544,7 @@ class _Plan:
     own_process: dict | None
     own_fils: list
     own_info: dict
+    fallbacks: list[dict]  # catalog.filament_choice: materials without a profile of their own
 
 
 def _plan_slice(conn, user: dict, body: SliceIn, tools: list[dict]) -> _Plan:
@@ -581,7 +582,7 @@ def _plan_slice(conn, user: dict, body: SliceIn, tools: list[dict]) -> _Plan:
         raise HTTPException(400, {"code": str(e)}) from None
     mapping = fill_mapping(body.mapping, len(fp.wanted))
     try:
-        filaments = filament_profiles(model_id, tools, mapping, fp.wanted)
+        filaments, fallbacks = filament_choice(model_id, tools, mapping, fp.wanted)
     except KeyError as e:
         raise HTTPException(400, {"code": "profile_missing", "detail": str(e)}) from None
     try:
@@ -607,6 +608,7 @@ def _plan_slice(conn, user: dict, body: SliceIn, tools: list[dict]) -> _Plan:
             own_info.setdefault("filaments", {})[str(i)] = info
         else:
             own_fils.append(None)
+    fallbacks = used_fallbacks(fallbacks, body.filament_names, own_fils)
     return _Plan(
         body,
         f,
@@ -627,7 +629,19 @@ def _plan_slice(conn, user: dict, body: SliceIn, tools: list[dict]) -> _Plan:
         own_process,
         own_fils,
         own_info,
+        fallbacks,
     )
+
+
+def used_fallbacks(fallbacks: list[dict], filament_names: list[str | None], own_fils: list) -> list[dict]:
+    """The profile fallbacks (catalog.filament_choice) the slice can use: not where the user picked an Orca or an
+    own profile. With a 3MF's own settings the slicer keeps only the swapped ones (slicer._creator_swaps)."""
+    return [
+        fb
+        for fb in fallbacks
+        if not (fb["filament"] < len(filament_names) and filament_names[fb["filament"]])
+        and not (fb["filament"] < len(own_fils) and own_fils[fb["filament"]])
+    ]
 
 
 def _make_job(p: _Plan, workdir: Path, tools: list[dict], state: dict | None) -> slicer.SliceJob:
@@ -658,6 +672,7 @@ def _make_job(p: _Plan, workdir: Path, tools: list[dict], state: dict | None) ->
         calib=p.test["calib"] if p.test else None,
         adaptive_mesh=p.prow["settings"].get("adaptive_mesh", True) is not False,
         shared_check=shared_check(p.body, p.prow["id"], p.mapping, p.fp.wanted),
+        profile_fallbacks=p.fallbacks,
     )
 
 

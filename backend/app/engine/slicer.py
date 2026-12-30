@@ -80,6 +80,9 @@ class SliceJob:
     # no spool swaps for this slice: {"mapping", "colors" (the model's own)}; different colours on one slot then get
     # the warning "shared_slot" (engine/swaps.py shared_slots)
     shared_check: dict | None = None
+    # materials without a profile of their own on this printer (catalog.filament_choice): the warning
+    # "profile_fallback" names the ones the slice uses (_profile_warning) and the profile they were sliced with
+    profile_fallbacks: list[dict] = field(default_factory=list)
 
 
 _HEX = re.compile(r"#[0-9A-Fa-f]{6}")
@@ -159,6 +162,7 @@ def build_command(job: SliceJob) -> list[str]:
     machine_p = _write_json(w / "machine.json", machine)
     overrides = catalog.basic_overrides(job.basic, job.plate_type)
     (w / BED_WARNING).unlink(missing_ok=True)
+    (w / PROFILE_WARNING).unlink(missing_ok=True)
     inp = _prepare_input(lib, job, machine, overrides, ext)
     if inp.suffix.lower() == ".3mf":
         _flatten_sinking(inp, w)
@@ -172,6 +176,7 @@ def build_command(job: SliceJob) -> list[str]:
         process = _design_process(lib, m, job, overrides) if design else _process_profile(lib, m, job, overrides)
         _process_extras(job, process)
         fils = _filament_profiles(lib, job)
+        _profile_warning(job, job.profile_fallbacks)
         catalog.apply_advanced(job.advanced, job.plate_type, process, fils)
         _bed_warning(job, [i for i, fd in enumerate(fils) if bedtemps.fill_profile(fd, overrides["curr_bed_type"])])
         if ext != ".3mf" and len(fils) > 1:
@@ -195,6 +200,13 @@ def build_command(job: SliceJob) -> list[str]:
 
 
 BED_WARNING = "bed_warning.json"
+PROFILE_WARNING = "profile_warning.json"
+
+
+def _profile_warning(job: SliceJob, fallbacks: list[dict]) -> None:
+    """Filaments sliced with another material's profile (catalog.filament_choice): kept for collect()."""
+    if fallbacks:
+        _write_json(job.workdir / PROFILE_WARNING, {"filaments": fallbacks})
 
 
 def _bed_warning(job: SliceJob, unsuitable: list[int]) -> None:
@@ -331,6 +343,8 @@ def _prepare_project(lib: Library, job: SliceJob, machine: dict, overrides: dict
         }
         grow = (scene.paint_colors(job.paint), skip, fil_keys, list(job.colors))
     swap = _creator_swaps(lib, job) if job.use_creator and not job.creator_foreign else None
+    if swap is not None:  # the file's own filament settings: only the swapped filaments get the chosen profile
+        _profile_warning(job, [fb for fb in job.profile_fallbacks if fb["filament"] in swap])
     unsuitable: list[int] = []
     files3d.prepare_project(job.source, inp, project, grow, swap, unsuitable)
     _bed_warning(job, unsuitable)
@@ -515,6 +529,11 @@ def _scale_input(job: SliceJob, inp: Path, sx: float, sz: float) -> Path:
     return out
 
 
+def _file_type(types: list, i: int) -> str:
+    """Material of filament i in a project's filament_type list ("" if missing)."""
+    return catalog.loaded_material(types[i]) if i < len(types) and types[i] else ""
+
+
 def _creator_swaps(lib, job: SliceJob) -> dict[int, tuple[str, dict]]:
     """Settings from the file, but the file's filament is another material than the chosen one (file PETG,
     printer PLA): the chosen profile replaces it, otherwise the print gets the wrong temperatures."""
@@ -523,9 +542,13 @@ def _creator_swaps(lib, job: SliceJob) -> dict[int, tuple[str, dict]]:
     except (OSError, zipfile.BadZipFile):
         return {}  # prepare_project reports it
     out = {}
+    # the slot's material has no profile here, but the file's settings are for it (PET-CF on the U1): keep them
+    keep = {fb["filament"] for fb in job.profile_fallbacks if _file_type(types, fb["filament"]) == fb["material"]}
     for i, name in enumerate(job.filaments):
         if i >= len(types):
             break
+        if i in keep:
+            continue
         own = job.filament_data[i] if i < len(job.filament_data) else None
         try:
             prof = own or lib.flat("filament", name)
@@ -557,7 +580,7 @@ def _nozzle_check(lib, job: SliceJob, machine: dict, fils: list[dict]) -> None:
 def collect_other(job: SliceJob, plate: int, workdir: Path) -> dict:
     """Another plate from the same Orca run as a result of its own (own folder)."""
     workdir.mkdir(parents=True, exist_ok=True)
-    for name in ("result.gcode.3mf", f"plate_{plate}.gcode", "nozzle_warning.json", BED_WARNING):
+    for name in ("result.gcode.3mf", f"plate_{plate}.gcode", "nozzle_warning.json", BED_WARNING, PROFILE_WARNING):
         src, dst = job.workdir / name, workdir / name
         if src.exists() and not dst.exists():
             try:
@@ -940,6 +963,15 @@ def _warnings(
         shared = swaps.shared_slots(job.shared_check.get("mapping") or [], job.shared_check.get("colors") or [], used)
         if shared:
             out.append({"code": "shared_slot", "slots": shared})
+    p = job.workdir / PROFILE_WARNING
+    if p.exists():
+        try:
+            fbs = json.loads(p.read_text(encoding="utf-8")).get("filaments") or []
+        except (OSError, ValueError):
+            fbs = []
+        fbs = [fb for fb in fbs if used is None or fb.get("filament") in used]  # only this plate's filaments
+        if fbs:
+            out.append({"code": "profile_fallback", "filaments": fbs})
     p = job.workdir / "nozzle_warning.json"
     if p.exists():
         try:

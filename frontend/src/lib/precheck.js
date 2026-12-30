@@ -15,7 +15,7 @@ export const EXTERNAL = 254; // Bambu's external spool (vt_tray)
  *   tools:     the printer's usable slots (is there a spool on the external holder?)
  *   smart:     detect.js result ({supports, adhesion, footprint, height}) or null; smartOff: settings from the file
  *   basic:     {supports, adhesion}
- *   warnings:  result.warnings of the slice ([{code: 'orca', msg} | {code: 'nozzle_too_soft'} | {code: 'shared_slot', slots}])
+ *   warnings:  result.warnings of the slice ([{code: 'orca', msg} | {code: 'nozzle_too_soft'} | {code: 'shared_slot', slots} | {code: 'profile_fallback', filaments}])
  * Returns [{id, key, vars, why, fix?, sticky?}], most important first. `key`/`why` are i18n keys under precheck.
  * `fix`: {plate} | {tool, filament} | {basic: {key: value}} | {lanes: true} (filament n → lane n). `sticky`: can't be hidden for good.
  * `warn`: a warning of the slicer, not a tip; still shows in experienced mode (lib/hints.js).
@@ -43,6 +43,27 @@ export function checkSharedSlot(ctx) {
   const label = (i) => (ctx.tools ?? []).find((t) => t.index === i)?.label ?? String(i + 1);
   const slots = w.slots.map((s) => label(s.tool)).join(', ');
   return [{ id: 'shared_slot', key: 'shared_slot', vars: { slots }, why: 'shared_slot_why', sticky: true, warn: true }];
+}
+
+// the printer has no profile for a loaded material (slice warning profile_fallback, backend catalog.filament_choice):
+// sliced with a related material's profile (PET-CF → PETG-CF), or with nothing close at all with PLA's
+export function checkProfileFallback(ctx) {
+  const w = (ctx.warnings ?? []).find((x) => x.code === 'profile_fallback');
+  const out = [];
+  for (const kind of ['none', 'family']) {
+    const fs = (w?.filaments ?? []).filter((f) => f.kind === kind);
+    if (!fs.length) continue;
+    const mat = uniq(fs.map((f) => f.material)).join(', ');
+    const profile = uniq(fs.map((f) => f.profile)).join(', ');
+    out.push({
+      id: `profile_${kind}:${mat}`,
+      key: `profile_${kind}`,
+      vars: { mat, profile },
+      why: `profile_${kind}_why`,
+      ...(kind === 'none' ? { sticky: true, warn: true } : {}),
+    });
+  }
+  return out;
 }
 
 // lanes set by hand: the printer can't switch them, filament n has to come from lane n (the start is refused otherwise)
@@ -192,6 +213,7 @@ export function checkOrca(ctx) {
 
 const CHECKS = [
   checkNozzle,
+  checkProfileFallback,
   checkSharedSlot,
   checkLanes,
   checkBed,

@@ -68,6 +68,12 @@ export default {
       'Verschiedene Farben teilen sich einen Slot ({slots}). Sie kommen alle in der Farbe der eingelegten Spule.',
     shared_slot_why:
       'Die Spule wird während des Drucks nicht getauscht. Schalte „Während des Drucks wechseln“ ein, wenn der Drucker das kann, oder ordne die Farben anderen Slots zu.',
+    profile_none: 'Kein Profil für {mat} auf diesem Drucker: mit dem PLA-Profil ({profile}) gesliced.',
+    profile_none_why:
+      'Temperaturen und Geschwindigkeiten von PLA passen fast nie zu {mat}. Wähle vor dem Druck ein Filamentprofil für den Slot (Slot beim Drucker antippen).',
+    profile_family: 'Kein eigenes Profil für {mat}: mit {profile} gesliced.',
+    profile_family_why:
+      'Der Drucker hat kein Profil für dieses Material, Plateful hat das nächstverwandte genommen. Klappt der Druck nicht gut, wähle für den Slot ein anderes Filamentprofil.',
     orca_other: 'Orca meldet: {msg}',
     orca_other_why: 'Eine Warnung des Slicers. Sie hält den Druck nicht auf.',
   },
