@@ -62,7 +62,7 @@ def test_broadcast_sends_in_parallel(monkeypatch):
     hub = live.Hub()
     hub.clients = {c: {"id": i, "role": "admin"} for i, c in enumerate(clients)}
     t = time.perf_counter()
-    asyncio.run(hub.broadcast({"type": "spools"}))
+    asyncio.run(hub.broadcast({"type": "slice"}))
     assert time.perf_counter() - t < 1
     assert all(len(c.got) == 1 for c in clients) and len(hub.clients) == 5
 

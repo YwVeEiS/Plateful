@@ -63,7 +63,7 @@ async def on_printer_change(printer_id: int, prev: Mapping[str, Any], cur: Print
         await jobs._broadcast_job(jid)
     for jid, part in ended:
         sid = next(j["slice_id"] for j in done_rows if j["id"] == jid)
-        await hooks.run(hooks.job_ended, jid, sid, part, what="job_ended")  # stats, spools
+        await hooks.run(hooks.job_ended, jid, sid, part, what="job_ended")  # stats, usage
 
 
 async def _jobs_updated(printer_id: int, prev: Mapping[str, Any], cur: PrinterState) -> None:

@@ -83,7 +83,7 @@ def _dns_server(answers: dict[str, str]):
 
 
 def test_dns_resolves_via_file(tmp_path, monkeypatch):
-    srv, seen = _dns_server({"spoolman.home.arpa": "192.168.1.50"})
+    srv, seen = _dns_server({"printer.home.arpa": "192.168.1.50"})
     monkeypatch.setattr(android_dns, "PORT", srv.getsockname()[1])
     monkeypatch.setattr(android_dns, "_cache", {})
     monkeypatch.setattr(socket, "getaddrinfo", android_dns._original)
@@ -91,10 +91,10 @@ def test_dns_resolves_via_file(tmp_path, monkeypatch):
     conf.write_text("nameserver 127.0.0.1\n")
     android_dns.install(str(conf))
     try:
-        res = socket.getaddrinfo("Spoolman.home.arpa", 7912, type=socket.SOCK_STREAM)
-        assert {r[4] for r in res} == {("192.168.1.50", 7912)}
-        assert seen == [("spoolman.home.arpa", 1)]
-        socket.getaddrinfo("spoolman.home.arpa", 80)  # from the cache
+        res = socket.getaddrinfo("Printer.home.arpa", 7125, type=socket.SOCK_STREAM)
+        assert {r[4] for r in res} == {("192.168.1.50", 7125)}
+        assert seen == [("printer.home.arpa", 1)]
+        socket.getaddrinfo("printer.home.arpa", 80)  # from the cache
         assert len(seen) == 1
         assert socket.getaddrinfo("localhost", 1, socket.AF_INET)[0][4] == ("127.0.0.1", 1)
         assert socket.getaddrinfo("10.0.0.1", 2)[0][4] == ("10.0.0.1", 2)

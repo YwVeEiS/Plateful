@@ -256,6 +256,7 @@ export function sliceKey(d) {
     partsKey: d.partsKey,
     mixes: d.validMixes,
     baseFil: d.baseFil,
+    swap: d.swap,
   });
 }
 

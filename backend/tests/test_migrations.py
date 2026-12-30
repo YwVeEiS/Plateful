@@ -1,6 +1,7 @@
 """Schema migrations: the 10 built-in ones (user_version) plus files in app/migrations/."""
 
 import sqlite3
+from pathlib import Path
 
 import pytest
 
@@ -128,3 +129,27 @@ def test_rebuild_with_foreign_keys_off(fresh):
         assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
     finally:
         conn.close()
+
+
+def test_remove_spoolman(fresh):
+    # an installation that used Spoolman: setting, spools created by Plateful, manual assignments per printer
+    src = Path(db.__file__).parent / "migrations" / "20261226_remove_spoolman.sql"
+    config.DATA_DIR.mkdir(parents=True)
+    conn = sqlite3.connect(config.DB_PATH, isolation_level=None)
+    for i, sql in enumerate(db.MIGRATIONS, start=1):
+        conn.executescript("BEGIN;" + sql + f"; PRAGMA user_version = {i}; COMMIT;")
+    conn.execute("INSERT INTO app_settings(key, value) VALUES ('spoolman_url', '\"http://s.invalid\"')")
+    conn.execute("INSERT INTO app_settings(key, value) VALUES ('price_per_kg', '25')")
+    conn.execute("INSERT INTO spool_meta(spool_id, auto) VALUES (1, 1)")
+    conn.execute(
+        "INSERT INTO printers(name, model, protocol, host, settings) VALUES ('A', 'm', 'bambu', 'x', ?)",
+        ('{"spools": {"0": {"id": 3, "fp": "PLA|#FFFFFF"}}, "power_w": 100}',),
+    )
+    conn.execute("INSERT INTO printers(name, model, protocol, host, settings) VALUES ('B', 'm', 'bambu', 'y', '{}')")
+    conn.close()
+    (fresh / src.name).write_text(src.read_text())
+    db.migrate()
+    assert _q("SELECT key FROM app_settings ORDER BY key") == [("price_per_kg",)]
+    assert not _q("SELECT name FROM sqlite_master WHERE name = 'spool_meta'")
+    assert _q("SELECT settings FROM printers ORDER BY id") == [('{"power_w":100}',), ("{}",)]
+    assert _q("SELECT name FROM sqlite_master WHERE name = 'spool_usage'")  # usage per job stays

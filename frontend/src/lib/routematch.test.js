@@ -9,7 +9,7 @@ const R = [
   { path: '/more/profiles', name: 'profiles', more: { group: 'workshop', order: 40 } },
   { path: '/more/profiles/:id', name: 'profile' },
   { path: '/more/users', name: 'users', role: 'admin', more: { group: 'admin', order: 10 } },
-  { path: '/more/spools', name: 'spools', more: { group: 'workshop', order: 20 } },
+  { path: '/more/materials', name: 'materials', more: { group: 'workshop', order: 20 } },
 ];
 const m = (path) => {
   const r = matchRoute(R, path.split('/').filter(Boolean));
@@ -28,7 +28,7 @@ test('Unbekanntes fällt auf die nächsthöhere Seite zurück', () => {
   assert.deepEqual(m('/printer'), ['home', {}]);
   assert.deepEqual(m('/gibtsnicht'), ['home', {}]);
   assert.deepEqual(m('/more/gibtsnicht'), ['more', {}]);
-  assert.deepEqual(m('/more/spools/extra'), ['spools', {}]);
+  assert.deepEqual(m('/more/materials/extra'), ['materials', {}]);
 });
 
 test('Rollen', () => {
@@ -43,7 +43,7 @@ test('Rollen', () => {
 test('Mehr-Einträge je Gruppe, sortiert, nach Rolle', () => {
   assert.deepEqual(
     moreEntries(R, 'workshop', {}).map((r) => r.name),
-    ['spools', 'profiles'],
+    ['materials', 'profiles'],
   );
   assert.deepEqual(moreEntries(R, 'admin', { is_admin: false }), []);
   assert.deepEqual(

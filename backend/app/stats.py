@@ -1,6 +1,6 @@
 """History, statistics and costs of the prints from Plateful.
 
-Based on the jobs (`jobs`) and the usage per tool (`spool_usage`, see spools.py).
+Based on the jobs (`jobs`) and the usage per tool (`spool_usage`, see usage.py).
 For older jobs without usage rows the statistics use the grams from the slicer and the
 default price. Only what was really printed counts (`started_at` set). Success rate = finished prints that were
 not rated "went wrong" (troubleshoot.py) / finished and failed prints.
@@ -18,7 +18,7 @@ import sqlite3
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
 
-from . import config, hooks, spools, store
+from . import config, hooks, store
 from .auth import current_user
 from .db import get_app_settings, get_db, row, rows
 from .engine import catalog
@@ -79,7 +79,7 @@ def _usage(conn: sqlite3.Connection, job_ids: list[int]) -> dict[int, list[dict]
 
 
 def _fallback_usage(j: dict, per_kg: float) -> list[dict]:
-    """Job without usage rows (older than the spools): grams from the slicer, only for finished prints."""
+    """Job without usage rows (older than usage recording): grams from the slicer, only for finished prints."""
     if j["status"] != "done":
         return []
     res = json.loads(j["result"] or "{}")
@@ -91,7 +91,6 @@ def _fallback_usage(j: dict, per_kg: float) -> list[dict]:
             continue
         out.append(
             {
-                "spool_id": None,
                 "filament": i,
                 "material": types[i] if i < len(types) else None,
                 "color": colours[i] if i < len(colours) else None,
@@ -152,7 +151,6 @@ def _figures(j: dict, usage: list[dict], watts: float = 0, per_kwh: float = 0, r
                 "color": u["color"],
                 "grams": u["grams"],
                 "cost": u["cost"],
-                "spool_id": u["spool_id"],
             }
             for u in usage
         ],
@@ -362,65 +360,34 @@ def stats(
 
 @router.get("/slices/{sid}/cost")
 async def slice_cost(sid: int, user: dict = Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
-    """Estimated filament cost of a slice result: price of the spool in the mapped slot, otherwise the default price."""
+    """Estimated filament cost of a slice result (default price per kg) and electricity."""
     return await estimate(conn, store.own_slice(conn, sid, user))
 
 
 async def estimate(conn, s: dict) -> dict:
-    """Cost and spools running low for a slice row (also used before starting on its own)."""
+    """Estimated cost of a slice row."""
     settings = get_app_settings(conn)
     res = json.loads(s["result"] or "{}")
     params = json.loads(s["params"] or "{}")
     mapping = params.get("mapping") or [0]
     per_kg = settings.get("price_per_kg") or 0
-    by_id: dict = {}
-    if settings.get("spoolman_url"):
-        try:
-            by_id = {x["id"]: x for x in await spools.all_spools()}
-        except spools.SpoolmanError:
-            by_id = {}
     adapter = manager.adapters.get(s["printer_id"])
     tools = {t["index"]: t for t in ((adapter.state if adapter else {}) or {}).get("tools") or []}
-    links = manager.spool_links.get(s["printer_id"]) or {}
     parts, total = [], 0.0
     for i, g in enumerate(res.get("grams") or []):
         if not g:
             continue
         tool = mapping[i] if i < len(mapping) else None
-        sid_ = (tools.get(tool) or {}).get("spool_id") or links.get(tool) if tool is not None else None
-        spool = by_id.get(int(sid_)) if sid_ else None
-        cost = float(g) * spools.price_per_gram(spool, per_kg)
+        cost = float(g) * per_kg / 1000
         total += cost
         parts.append(
             {
                 "filament": i,
                 "grams": round(float(g), 2),
                 "cost": round(cost, 2),
-                "spool_id": spool["id"] if spool else None,
                 "slot": (tools.get(tool) or {}).get("label") if tool is not None else None,
-                "left": spool.get("remaining_weight") if spool else None,
             }
         )
-    need: dict[int, float] = {}
-    left: dict[int, float] = {}
-    slot: dict[int, str | None] = {}
-    for f in parts:
-        if f["spool_id"] and f["left"] is not None:
-            need[f["spool_id"]] = need.get(f["spool_id"], 0) + f["grams"]
-            left[f["spool_id"]] = f["left"]
-            slot.setdefault(f["spool_id"], f["slot"])
-    # only a warning: the print still starts, printers pause on their own when a spool runs out
-    short = [
-        {
-            "spool_id": k,
-            "need": round(v, 1),
-            "left": round(left[k], 1),
-            "missing": round(v - left[k], 1),
-            "slot": slot[k],
-        }
-        for k, v in need.items()
-        if v > left[k]
-    ]
     # electricity: planned print time × power of the printer
     prow = (
         row(conn.execute("SELECT model, settings FROM printers WHERE id = ?", (s["printer_id"],)))
@@ -433,7 +400,6 @@ async def estimate(conn, s: dict) -> dict:
         "cost": round(total, 2),
         "currency": settings.get("currency") or "EUR",
         "filaments": parts,
-        "short": short,
         "energy_kwh": round(kwh, 3),
         "energy_cost": round(e_cost, 2),
         "power_w": watts,

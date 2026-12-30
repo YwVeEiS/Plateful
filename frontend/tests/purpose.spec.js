@@ -35,7 +35,6 @@ const printer = {
         loaded: null,
         empty: false,
         remain: 80,
-        spool_id: null,
       },
     ],
   },

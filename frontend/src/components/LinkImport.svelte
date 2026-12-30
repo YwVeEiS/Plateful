@@ -1,5 +1,5 @@
 <script>
-  // Open from link: recognises the site (Printables, MakerWorld, Thingiverse, direct link), shows title and image
+  // Open from link: recognises the site (Printables, MakerWorld, Snapmaker Space, MakerOnline, Thingiverse, direct link), shows title and image
   // and the downloadable files. Tapping loads the file into the library and goes on to the print flow.
   // Sites that only download in the browser (sign-in, Cloudflare) get a button to open them and the hint to drop the file.
   import Sheet from './Sheet.svelte';
@@ -10,7 +10,7 @@
   import { t, errorText, i18n } from '../lib/i18n.svelte.js';
   import { go } from '../lib/router.svelte.js';
   import { appPlatform } from '../lib/nativeapp.js';
-  import { thingiverseSteps } from '../lib/sharehint.js';
+  import { browserSteps } from '../lib/sharehint.js';
 
   // url set = resolve the link; packed set = result of a dropped ZIP ({pack, name, entries})
   let { url = $bindable(null), packed = $bindable(null) } = $props();
@@ -93,11 +93,20 @@
     }
   }
 
-  // Thingiverse: steps open → download → hand the file over (Share in the Android app, otherwise drop/choose)
-  const tv = thingiverseSteps(appPlatform());
+  // Sites that only download in the browser: steps open → (sign in) → download → hand the file over
+  // (Share in the Android app, otherwise drop/choose); Snapmaker's slicer button opens the apps directly
+  const platform = appPlatform();
+  const steps = $derived(info?.needs_browser ? browserSteps(info.source, platform) : null);
 
   const sourceName = $derived(
-    { printables: 'Printables', makerworld: 'MakerWorld', thingiverse: 'Thingiverse', direct: '' }[info?.source] ?? '',
+    {
+      printables: 'Printables',
+      makerworld: 'MakerWorld',
+      snapmaker: 'Snapmaker Space',
+      makeronline: 'MakerOnline',
+      thingiverse: 'Thingiverse',
+      direct: '',
+    }[info?.source] ?? '',
   );
 </script>
 
@@ -131,9 +140,9 @@
       </List>
     {:else if info.needs_browser}
       <p class="hint">{t(`link.${info.reason}`)}</p>
-      {#if info.reason === 'thingiverse_blocked'}
+      {#if steps}
         <ol class="steps">
-          {#each tv.steps as k (k)}<li>{t(`link.${k}`)}</li>{/each}
+          {#each steps.steps as k (k)}<li>{t(`link.${k}`, { site: sourceName })}</li>{/each}
         </ol>
       {/if}
       <div class="acts">
@@ -144,8 +153,8 @@
           <Button kind="plain" href="#/more/accounts" onclick={close}>{t('link.connect_makerworld')}</Button>
         {/if}
       </div>
-      {#if info.reason === 'thingiverse_blocked'}
-        <p class="hint note">{t(`link.${tv.note}`)}</p>
+      {#if steps}
+        <p class="hint note">{t(`link.${steps.note}`)}</p>
       {/if}
     {:else}
       <List header={info.files.length > 1 ? t('link.choose') : ''}>

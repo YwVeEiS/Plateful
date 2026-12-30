@@ -6,7 +6,7 @@ Flow: pick printer and slot → pick a test (`GET /tests`) → `POST /api/calibr
 `POST /api/slices` (printing.create_slice takes the test's settings from here, `_run_slice` puts the commands
 into the G-code) and prints it as usual → after the print: pick the best field/band (`/choice`) or type in what the
 caliper says (`/measure`, shrinkage) → `/apply` puts the value into the slot's own filament profile (tuning.py).
-Nothing goes to the printer or to Spoolman.
+Nothing goes to the printer.
 
 Fit is different: its result is no profile value but information per printer and material (`printer_fits`,
 `GET /fits`). A model takes it as `xy_hole_compensation` only when the user asks for it on the print page

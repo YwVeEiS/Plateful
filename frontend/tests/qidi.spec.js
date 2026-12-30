@@ -14,7 +14,6 @@ const lane = (index, type, color, extra = {}) => ({
   empty: !type,
   detected: !!type,
   remain: null,
-  spool_id: null,
   ...extra,
 });
 const qidi = (changer) => ({

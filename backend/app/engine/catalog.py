@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 
-from . import machines, scene
+from . import bedtemps, machines, scene
 from .library import library
 from .profiles import PROFILE_ERRORS, Library, ProfileError, first_value
 
@@ -544,13 +544,7 @@ ADVANCED: list[dict] = [
 ADVANCED_BY_KEY = {f["key"]: f for f in ADVANCED}
 
 # Bed temperature of the build plate → Orca key in the filament profile
-PLATE_TEMP_KEYS = {
-    "Textured PEI Plate": ("textured_plate_temp", "textured_plate_temp_initial_layer"),
-    "High Temp Plate": ("hot_plate_temp", "hot_plate_temp_initial_layer"),
-    "Cool Plate": ("cool_plate_temp", "cool_plate_temp_initial_layer"),
-    "Engineering Plate": ("eng_plate_temp", "eng_plate_temp_initial_layer"),
-    "Supertack Plate": ("supertack_plate_temp", "supertack_plate_temp_initial_layer"),
-}
+PLATE_TEMP_KEYS = bedtemps.PLATE_TEMP_KEYS
 
 
 def clean_value(f: dict, v):
@@ -635,7 +629,10 @@ def field_value(f: dict, raw):
 def advanced_defaults(process: dict, filament: dict, plate_type: str) -> dict:
     """Values from the profiles so the web app shows what applies without changes."""
     out: dict = {}
-    bed_keys = PLATE_TEMP_KEYS.get(PLATES.get(plate_type, PLATES["textured"]), ())
+    plate = PLATES.get(plate_type, PLATES["textured"])
+    bed_keys = PLATE_TEMP_KEYS.get(plate, ())
+    filament = dict(filament)
+    bedtemps.fill_profile(filament, plate)  # what slicing heats the bed to (engine/bedtemps.py)
     for f in ADVANCED:
         k = f["key"]
         src = filament if f.get("scope") == "filament" else process
@@ -719,6 +716,44 @@ def _words(s: str) -> set[str]:
     return {w for w in re.split(r"[^a-z0-9+]+", s.lower()) if w}
 
 
+# Materials that print like another one: the base of a type ("PET" of "PET-CF") → bases to try after it.
+_KIN = {
+    "PET": ("PETG",),
+    "PCTG": ("PETG",),
+    "PA6": ("PA",),
+    "PA12": ("PA",),
+    "PPA": ("PA",),
+    "ABS": ("ASA",),
+    "ASA": ("ABS",),
+    "HIPS": ("ABS",),
+}
+_FIBRES = ("CF", "GF")
+
+
+def family(material: str) -> list[str]:
+    """Types to try, in order, when the printer has no profile for this material: with fibre first the filled
+    variants of the material and its kin, then the unfilled ones (PET-CF → PET-GF, PETG-CF, PETG-GF, PETG).
+    Never PLA unless it is a PLA. Empty for materials without kin (PP, PE, PPS …)."""
+    head = re.split(r"[\s+]", material.upper().strip())[0]  # "PLA+", "PETG HF" → PLA, PETG
+    base, _, rest = head.partition("-")
+    bases = (base, *_KIN.get(base, ()))
+    out: list[str] = []
+    if rest[:2] in _FIBRES:
+        out += [t for b in bases for t in (f"{b}-{rest}", *(f"{b}-{f}" for f in _FIBRES))]
+    out += [TYPE_ALIASES.get(b, b) for b in bases]
+    seen = {material.upper().strip()}
+    return [t for t in out if not (t in seen or seen.add(t))]
+
+
+def loaded_material(material: str | None, sub_type: str | None = None) -> str:
+    """The material of a slot as one type: a fibre given as subtype joins it ("PET" + "CF" → "PET-CF")."""
+    t = str(material or "PLA").upper().strip()
+    sub = str(sub_type or "").upper().strip()
+    if sub in _FIBRES and "-" not in t:
+        t = f"{t}-{sub}"
+    return _norm_type(t)
+
+
 def pick_filament(
     lib: Library,
     model_id: str,
@@ -728,17 +763,41 @@ def pick_filament(
     bambu_id: str | None = None,
 ) -> str:
     """Matching filament profile for a loaded material (type like "PLA", subtype like "Silk")."""
+    return pick_filament_info(lib, model_id, material, sub_type, vendor, bambu_id)[0]
+
+
+def pick_filament_info(
+    lib: Library,
+    model_id: str,
+    material: str | None,
+    sub_type: str | None = None,
+    vendor: str | None = None,
+    bambu_id: str | None = None,
+) -> tuple[str, str | None]:
+    """pick_filament and how it got there: (profile, None) for the material's own profile, (profile, "family") for
+    one of a related material (family), (profile, "none") when the printer has nothing close and PLA was taken."""
     m = model(model_id)
     candidates = _filaments_for(lib, m["machine"], m.get("machine_flat") if m.get("generic") else None)
-    material = TYPE_ALIASES.get((material or "PLA").upper().strip(), (material or "PLA").upper().strip())
+    material = loaded_material(material, sub_type)
+    if str(sub_type or "").upper().strip() in _FIBRES:
+        sub_type = None  # part of the material now
     if bambu_id:
         for c in candidates:
             if c["id"] == bambu_id:
-                return c["name"]
+                return c["name"], None
     if m.get("generic") and not any(c["type"] == material for c in candidates):
         # the printer's own list lacks this material: fall back to the unrestricted profiles
         candidates = candidates + _filaments_named(lib, machines.universal(lib, "filament"))
-    same_type = [c for c in candidates if c["type"] == material] or [c for c in candidates if c["type"] == "PLA"]
+    fallback = None
+    same_type = [c for c in candidates if c["type"] == material]
+    for kin in family(material) if not same_type else ():
+        same_type = [c for c in candidates if c["type"] == kin]
+        if same_type:
+            fallback, material = "family", kin
+            break
+    if not same_type:
+        same_type = [c for c in candidates if c["type"] == "PLA"]
+        fallback, material = ("none" if material != "PLA" else None), "PLA"
     if not same_type:
         raise KeyError(f"No filament profile for {material} on {m['label']}")
     sub = _words(sub_type or "") - {"basic", "none"}
@@ -795,12 +854,21 @@ def pick_filament(
             s += 1
         return (s, -len(c["name"]))
 
-    return max(same_type, key=score)["name"]
+    return max(same_type, key=score)["name"], fallback
 
 
 def filament_profiles(model_id: str, tools: list[dict], mapping: list[int], wanted: list[dict]) -> list[str]:
     """Filament profile per model filament from what is loaded in the mapped tool/slot."""
+    return filament_choice(model_id, tools, mapping, wanted)[0]
+
+
+def filament_choice(
+    model_id: str, tools: list[dict], mapping: list[int], wanted: list[dict]
+) -> tuple[list[str], list[dict]]:
+    """filament_profiles plus the filaments whose material has no profile of its own on this printer:
+    [{"filament": i, "material", "profile", "kind": "family" | "none"}] (slice warning "profile_fallback")."""
     lib = library()
+    fallbacks: list[dict] = []
     by_index = {t["index"]: t for t in tools}
     out = []
     allowed = None
@@ -815,16 +883,18 @@ def filament_profiles(model_id: str, tools: list[dict], mapping: list[int], want
                 continue
         material = (t or {}).get("type") or want.get("type") or "PLA"
         try:
-            out.append(
-                pick_filament(
-                    lib,
-                    model_id,
-                    material,
-                    (t or {}).get("sub_type"),
-                    (t or {}).get("vendor"),
-                    (t or {}).get("bambu_id"),
-                )
+            name, kind = pick_filament_info(
+                lib,
+                model_id,
+                material,
+                (t or {}).get("sub_type"),
+                (t or {}).get("vendor"),
+                (t or {}).get("bambu_id"),
             )
         except KeyError:
-            out.append(pick_filament(lib, model_id, "PLA"))
-    return out
+            name, kind = pick_filament(lib, model_id, "PLA"), "none"
+        out.append(name)
+        if kind:
+            material = loaded_material(material, (t or {}).get("sub_type"))
+            fallbacks.append({"filament": i, "material": material, "profile": name, "kind": kind})
+    return out, fallbacks

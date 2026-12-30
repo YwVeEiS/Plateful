@@ -96,7 +96,6 @@ def tools(variables: JSON, filas: Filas) -> list[Tool]:
                 # None, not False: the printer loads a lane itself when the print asks for it
                 "loaded": True if _int(state) == 2 else None,
                 "remain": None,
-                "spool_id": None,
                 "card_uid": None,
                 "weight": None,
             }

@@ -3,8 +3,8 @@
 // the app opens the server directly. On desktop, "Change server …" (Mac: Plateful menu, otherwise Server menu) goes back to the address,
 // in the web app itself "More → About Plateful → Change server".
 //
-// macOS: the app registers for the slicer buttons of MakerWorld and Printables (bambustudioopen://,
-// prusaslicer://, orcaslicer://, see Info.plist). Such a link goes to the start page (?open=…),
+// macOS: the app registers for the slicer buttons of MakerWorld, Printables and Snapmaker Space (bambustudioopen://,
+// prusaslicer://, orcaslicer://, snapmaker-orca://, see Info.plist). Such a link goes to the start page (?open=…),
 // which passes it on to "Open from link" in the web app. Whether the buttons open Plateful or the installed
 // slicer is set by the menu item "Plateful → Slicer Buttons Open Plateful".
 
@@ -162,7 +162,7 @@ fn encode(s: &str) -> String {
 mod mac {
     use std::ffi::{c_char, c_void, CString};
 
-    pub const SCHEMES: [&str; 3] = ["bambustudioopen", "prusaslicer", "orcaslicer"];
+    pub const SCHEMES: [&str; 4] = ["bambustudioopen", "prusaslicer", "orcaslicer", "snapmaker-orca"];
 
     type CFTypeRef = *const c_void;
     const UTF8: u32 = 0x0800_0100;

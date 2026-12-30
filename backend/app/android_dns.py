@@ -1,7 +1,7 @@
 """Name resolution for the Android app.
 
 The backend runs there with a bundled glibc, which finds neither /etc/resolv.conf nor /etc/hosts
-(Android has neither at that place). Without help every name fails (Spoolman, MakerWorld links,
+(Android has neither at that place). Without help every name fails (printers by name, MakerWorld links,
 web push). So the app writes the DNS servers of the current network to a file (PLATEFUL_RESOLV,
 one line "nameserver <IP>" per server) and updates it on every network change. install() replaces
 socket.getaddrinfo: it asks these servers for names itself over UDP (A, otherwise AAAA); addresses and

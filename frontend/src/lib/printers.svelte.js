@@ -1,4 +1,5 @@
 // Printers, jobs and slice results: load once, after that the live channel keeps everything current.
+import { withSwaps } from './swaps.js';
 import { get } from './api.js';
 import { onLive } from './live.svelte.js';
 import { fixedLanes, ownLanes } from './lanes.js';
@@ -41,7 +42,10 @@ export function startPrinters() {
     else if (msg.type === 'printer') upsertPrinter(msg.printer);
     else if (msg.type === 'printer_removed') store.printers = store.printers.filter((p) => p.id !== msg.id);
     else if (msg.type === 'job') upsertJob(msg.job);
-    else if (msg.type === 'slice' && store.slices[msg.slice.id]) store.slices[msg.slice.id] = msg.slice;
+    else if (msg.type === 'swaps') {
+      const j = store.jobs.find((x) => x.id === msg.job_id);
+      if (j) upsertJob(withSwaps(j, msg.swaps));
+    } else if (msg.type === 'slice' && store.slices[msg.slice.id]) store.slices[msg.slice.id] = msg.slice;
   });
   loadPrinters();
 }

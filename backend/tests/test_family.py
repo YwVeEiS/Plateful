@@ -152,7 +152,7 @@ def test_rights_over_all_routes(client, admin):
         res = req.request(method, _concrete(path), json={})
         assert res.status_code == 403, (method, path, res.status_code)
         assert res.json()["detail"]["code"] == "requester_forbidden", (method, path)
-    assert checked > 80  # printers, jobs, slices, stats, spools, cameras, admin, tokens, profiles, …
+    assert checked > 80  # printers, jobs, slices, stats, cameras, admin, tokens, profiles, …
     unexpected = {(m, p) for m, p in open_ if (m, p) not in EXPECTED_OPEN and not p.startswith(OPEN_PREFIXES)}
     assert unexpected == set()
     # the library history of a model (printers, costs) stays closed
@@ -371,11 +371,11 @@ def test_live_filter():
         {"type": "printer", "printer": {"id": 1}},
         {"type": "job", "job": {"id": 1}},
         {"type": "slice"},
-        {"type": "spools"},
+        {"type": "maintenance"},
         {"type": "wish", "wish": {"user_id": 2}},
     ):
         asyncio.run(hub.broadcast(msg))
-    assert a.got == ["printer", "job", "slice", "spools", "wish"]
+    assert a.got == ["printer", "job", "slice", "maintenance", "wish"]
     assert m.got == ["wish"]
     assert o.got == []
 

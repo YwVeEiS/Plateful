@@ -136,7 +136,6 @@ class AppSettingsIn(BaseModel):
     instance_name: str | None = Field(default=None, max_length=40)
     default_language: Literal["auto", "de", "en"] | None = None
     accent: str | None = None
-    spoolman_url: str | None = Field(default=None, max_length=300)
     price_per_kg: float | None = Field(default=None, ge=0, le=10000)
     currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
     price_per_kwh: float | None = Field(default=None, ge=0, le=100)
@@ -155,11 +154,6 @@ def put_settings(body: AppSettingsIn, user: dict = Depends(admin_user), conn: sq
     values = body.model_dump(exclude_none=True)
     if "accent" in values and values["accent"] not in ACCENTS:
         raise HTTPException(400, {"code": "accent_invalid"})
-    if "spoolman_url" in values:
-        url = values["spoolman_url"].strip().rstrip("/")
-        if url and not re.match(r"^https?://[^\s/]+", url):
-            raise HTTPException(400, {"code": "spoolman_url_invalid"})
-        values["spoolman_url"] = url.removesuffix("/api/v1")
     for key in ("detect_url", "detect_base"):
         if key in values:
             url = values[key].strip().rstrip("/")

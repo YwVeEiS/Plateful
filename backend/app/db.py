@@ -366,8 +366,7 @@ APP_DEFAULTS: dict[str, Any] = {
     "instance_name": "Plateful",
     "default_language": "auto",  # auto | de | en
     "accent": "blue",
-    "spoolman_url": os.environ.get("SPOOLMAN_URL", "").strip(),  # empty = no spool management
-    "price_per_kg": 20.0,  # cost when a spool has no price
+    "price_per_kg": 20.0,  # filament cost per kg (estimates and statistics)
     "currency": "EUR",
     "price_per_kwh": 0.35,  # electricity price for the estimated power cost of a print
     "detect_url": os.environ.get("DETECT_URL", "").strip(),  # Obico ML API, empty = no failure detection

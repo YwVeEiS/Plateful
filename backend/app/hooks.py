@@ -19,7 +19,7 @@ log = logging.getLogger("plateful.hooks")
 jobs_updated: list[Callable[[int, dict, dict], Awaitable[None]]] = []
 
 # fn(job_id, slice_id, printed_share): a print job ended (done, failed or cancelled at the printer; share 0..1).
-# Statistics (preview image), spools (filament usage).
+# Statistics (preview image), usage (filament usage per job).
 job_ended: list[Callable[[int, int, float], Awaitable[None]]] = []
 
 # fn(order_id): an order changed in the queue (dispatch.py); orders.py announces it on the live channel.

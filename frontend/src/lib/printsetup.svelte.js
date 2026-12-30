@@ -15,16 +15,15 @@ import {
   samePrinter,
   autoMapping,
   usableTools,
-  grams,
   endClock,
 } from './printers.svelte.js';
 import { deviceSlicer } from './nativeapp.js';
 import { sliceOnDevice } from './device.js';
 import { flowCaliDefault } from './calib.js';
 import { precheck } from './precheck.js';
+import { colorFor } from './swaps.js';
 import { fixedLanes, ownLanes } from './lanes.js';
 import { enclosed } from './materials.js';
-import { spoolStore, loadSpools } from './spools.svelte.js';
 import {
   capsOf,
   bedOf,
@@ -78,13 +77,6 @@ function loadBasic() {
   return basicFrom(raw);
 }
 
-/** Only a warning: the print still starts (printers pause on their own when a spool runs out). */
-export function shortText(f) {
-  return f.slot
-    ? t('print.spool_short', { missing: grams(f.missing), slot: f.slot })
-    : t('print.spool_short_any', { missing: grams(f.missing) });
-}
-
 export class PrintDraft {
   // --- file, printer, plates ---
   file = $state(null);
@@ -111,13 +103,15 @@ export class PrintDraft {
   slotFor = $state(null); // slot whose filament is set by hand (SlotFilament)
   sending = $state('');
   plateAsk = $state(null); // action run after "Plate is clear"
-  shortAsk = $state(null); // { action, plateConfirmed } run after "Print anyway"
   checksShown = $state(0);
   // --- slice ---
   sliceId = $state(null);
   sliceErr = $state(null);
   sentKey = $state(''); // sliceKey of the last slice
   cost = $state(null);
+  swap = $state(true); // different colours on one slot: swap the spool during the print (lib/swaps.js)
+  swapPlan = $state(null); // plan of the finished slice (GET /slices/{id}/swaps)
+  swapSuggestion = $state(null); // a mapping without conflicts, if the backend found one
   cutting = $state(false);
   // --- 3D view, edit, paint, parts ---
   viewer = $state();
@@ -169,7 +163,6 @@ export class PrintDraft {
   prevShown = null;
   editPlate = 1;
   chainDone = 0;
-  spoolsAsked = false;
 
   ownFilaments = $derived(this.ownProfiles.filter((x) => x.kind === 'filament'));
   ownProcesses = $derived(this.ownProfiles.filter((x) => x.kind === 'process'));
@@ -205,7 +198,6 @@ export class PrintDraft {
   slice = $derived(this.sliceId ? store.slices[this.sliceId] : null);
   result = $derived(this.slice?.status === 'done' ? this.slice.result : null);
   used = $derived(this.result?.used_filaments ?? null);
-  short = $derived(this.cost?.short ?? []);
   groupSlices = $derived(this.group.length > 1 ? this.group.map((g) => ({ ...g, s: store.slices[g.id] })) : []);
   groupDone = $derived(this.groupSlices.length > 0 && this.groupSlices.every((g) => g.s?.status === 'done'));
   // with several plates only send when all are done
@@ -277,7 +269,8 @@ export class PrintDraft {
   layerFilaments = $derived(
     this.filaments.map((f, i) => {
       const tl = this.toolFor(i);
-      return { color: tl?.color || f.color || null, type: tl?.type || f.type || null, slot: tl?.label || null };
+      const color = colorFor(i, { plan: this.swap ? this.swapPlan : null, own: f.color, spool: tl?.color });
+      return { color, type: tl?.type || f.type || null, slot: tl?.label || null };
     }),
   );
   // pre-print check (lib/precheck.js): the filaments this print uses, with the slot each one comes from
@@ -308,10 +301,6 @@ export class PrintDraft {
           smartOff: this.smartOff,
           basic: this.basic,
           warnings: this.fresh ? (this.result.warnings ?? []) : [],
-          short: this.fresh
-            ? this.short.map((f) => ({ spool_id: f.spool_id, missing: grams(f.missing), slot: f.slot }))
-            : [],
-          spools: spoolStore.spools,
           now: Date.now(),
         })
       : [],
@@ -367,7 +356,7 @@ export class PrintDraft {
       const f = this.creatorForeign;
       if (this.creatorPossible) untrack(() => (this.useCreator = !f));
     });
-    // estimated filament cost (spool price from Spoolman, otherwise the default price) and spools running low
+    // estimated filament and electricity cost
     $effect(() => {
       const id = this.result ? this.sliceId : null;
       this.cost = null;
@@ -375,6 +364,20 @@ export class PrintDraft {
       get(`/slices/${id}/cost`)
         .then((c) => {
           if (this.sliceId === id) this.cost = c;
+        })
+        .catch(() => {});
+    });
+    // spool swaps during the print (more colours than slots): the plan of the finished slice
+    $effect(() => {
+      const id = this.result && this.caps.filament_swap ? this.sliceId : null;
+      this.swapPlan = null;
+      this.swapSuggestion = null;
+      if (!id) return;
+      get(`/slices/${id}/swaps`)
+        .then((r) => {
+          if (this.sliceId !== id) return;
+          this.swapPlan = r.plan ?? null;
+          this.swapSuggestion = r.suggestion ?? null;
         })
         .catch(() => {});
     });
@@ -486,23 +489,22 @@ export class PrintDraft {
       linkWish(this.wishId, chain.jobs?.[0]);
       const n = chain.jobs?.length ?? 1;
       const key = { print: 'print.started', queue: 'print.queued', upload: 'print.uploaded' }[chain.action];
-      const warn = chain.short?.length ? chain.short.map(shortText).join(' ') : '';
       const name = this.printer?.name ?? '';
-      if (warn) toast(t('print.started_short', { warn }), { kind: 'error', ms: 7000 });
-      else toast(n > 1 ? t('print.plates_sent', { n, name }) : t(key, { name }));
+      toast(n > 1 ? t('print.plates_sent', { n, name }) : t(key, { name }));
       go('/');
-    });
-    // how long a spool has been open comes from Spoolman: only load it when a slot names its spool
-    $effect(() => {
-      if (this.spoolsAsked || spoolStore.loaded || !this.checkFilaments.some((f) => f.tool?.spool_id)) return;
-      this.spoolsAsked = true;
-      loadSpools();
     });
   }
 
   // --- printer and mapping ---
 
   toolFor = (i) => (this.printer?.state?.tools ?? []).find((x) => x.index === this.mapping[i]);
+  // colour of filament i as printed: a colour swapped in during the print keeps its own (lib/swaps.js)
+  colorFor = (i) =>
+    colorFor(i, {
+      plan: this.swap ? this.swapPlan : null,
+      own: this.filaments[i]?.color,
+      spool: this.toolFor(i)?.color,
+    });
 
   autoMap() {
     return autoMapping(this.filaments, this.printer, this.shownIdx.length > 1);

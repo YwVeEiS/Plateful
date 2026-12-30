@@ -1,7 +1,7 @@
 """Shared HTTP client (code audit E7).
 
 ``client()`` is one ``httpx.AsyncClient`` for the app's outgoing calls that don't belong to a printer adapter
-(model import, Spoolman, failure detection): one connection pool instead of a new connection and TLS handshake per
+(model import, failure detection): one connection pool instead of a new connection and TLS handshake per
 call. Every call passes its own timeout. It keeps no cookies, so nothing a site sets for one import or user reaches
 the next. Opened on first use, closed by ``close()`` in the lifespan.
 """

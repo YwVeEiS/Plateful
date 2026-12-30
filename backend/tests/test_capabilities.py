@@ -59,10 +59,10 @@ def test_bed_mesh_from_the_start_gcode(monkeypatch):
 def test_adapter_capabilities_per_protocol():
     bambu = BambuAdapter.static_capabilities(_row("bambu", "bambu_p1s"))
     assert bambu["can_remap"] and bambu["bed_level_option"] and bambu["timelapse_option"]
-    assert not bambu["timelapse_default"] and bambu["plateful_books_usage"] and bambu["rfid_vendor"] == "Bambu Lab"
+    assert not bambu["timelapse_default"]
     assert bambu["filament_system"] == "ams" and bambu["skip_objects"] == "ids"
     klipper = MoonrakerAdapter.static_capabilities(_row("moonraker", "voron"))
-    assert klipper["manual_lanes"] and klipper["spool_link"] and klipper["skip_objects"] == "defined"
+    assert klipper["manual_lanes"] and klipper["skip_objects"] == "defined"
     assert not klipper["can_remap"] and not klipper["bed_level_option"] and klipper["timelapse_default"]
     u1 = MoonrakerAdapter.static_capabilities(_row("moonraker", "snapmaker_u1"))
     assert not u1["manual_lanes"] and u1["bed_level_option"] and u1["filament_system"] == "toolchanger"

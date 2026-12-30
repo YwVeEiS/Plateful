@@ -7,7 +7,7 @@ A short map of the backend and the rules the code follows. New printer systems: 
 ```
 routers          printing/, importer, dispatch, orders, printers/api, main
    ↓ import
-services         spools, stats, calibration, maintenance, timelapse, push, cameras, learn, …
+services         usage, stats, calibration, maintenance, timelapse, push, cameras, learn, …
    ↓
 engine/ printers/  slicing, profiles, 3D files │ adapters, manager, types
    ↓
@@ -15,7 +15,7 @@ infrastructure   config, db, auth, settings_schema, live, hooks, net, background
 ```
 
 Imports only go down. A module that has to react to one above it registers a callback in `app/hooks.py` (a job
-ended, an order changed) or in `manager.listeners` / `manager.tool_listeners` (a printer's state or spools changed).
+ended, an order changed) or in `manager.listeners` / `manager.tool_listeners` (a printer's state or the filament in its tools changed).
 No import cycles and no app imports inside functions. `backend/tests/test_import_layers.py` checks all of this.
 
 ## Important modules
@@ -30,6 +30,7 @@ No import cycles and no app imports inside functions. `backend/tests/test_import
 | `printing/` | slices, jobs, the queue's reaction to printer states (`lifecycle.py`) |
 | `orders.py`, `dispatch.py` | queue across printers: orders, and handing them to the next free fitting printer |
 | `engine/` | Orca profiles, catalog, slicer runs, 3D files, G-code |
+| `engine/swaps.py`, `swapwatch.py` | more colours than slots: plan the spool swaps from the G-code, pause in the job's copy, notify and resume during the print |
 | `live.py` | WebSocket hub of the web app |
 | `settings_schema.py` | account settings |
 | `net.py`, `background.py` | shared HTTP client, `LogThrottle`, `stop_task` |
@@ -57,7 +58,7 @@ is strict (422), reading tolerant (defaults for values that no longer fit). The 
 ## HTTP clients and logging in loops
 
 - Each adapter keeps its own `httpx.AsyncClient`, opened in `start()` and closed in `stop()`.
-- Other outgoing calls (model import, Spoolman, failure detection) use the shared client `net.client()`, closed in
+- Other outgoing calls (model import, failure detection) use the shared client `net.client()`, closed in
   the lifespan. Every call passes its own timeout.
 - Loops that retry every few seconds log through `background.LogThrottle` (first traceback per key, then at most
   once per interval) and stop tasks with `background.stop_task`.

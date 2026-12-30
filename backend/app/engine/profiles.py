@@ -1,7 +1,7 @@
 """Read slicer profiles from the engine's profile folder (Snapmaker Orca) and flatten them.
 
-The CLI needs flat profiles: Plateful resolves `inherits` itself (first in the vendor,
-then in all others, e.g. OrcaFilamentLibrary), removes the UTF-8 BOM of some files
+The CLI needs flat profiles: Plateful resolves `inherits` itself (like Orca: a parent in the vendor of the
+profile that names it, then in OrcaFilamentLibrary, then in any other), removes the UTF-8 BOM of some files
 and clears entries the CLI crashes on (see PLAN, M0 results).
 """
 
@@ -13,6 +13,8 @@ import threading
 from pathlib import Path
 
 KINDS = ("machine", "process", "filament")
+# The vendor folder with Orca's shared profiles (fdm_filament_pla …, Generic PLA @System …)
+SHARED_VENDOR = "OrcaFilamentLibrary"
 
 # Entries the CLI can't handle: `wipe_tower_filament` in the U1 process makes it crash, so does
 # `wipe_tower_extruder` (many vendor processes, e.g. every Anycubic one) in Snapmaker Orca 2.4.1 (fixed in
@@ -128,7 +130,8 @@ class Library:
     def raw(self, kind: str, name: str, vendor: str | None = None) -> tuple[str, dict] | None:
         idx = self._load()[kind]
         if vendor:
-            hit = idx.get(f"{vendor}\0{name}")
+            # the vendor's own profile, else Orca's shared library (where vendors' filaments build on), else any
+            hit = idx.get(f"{vendor}\0{name}") or idx.get(f"{SHARED_VENDOR}\0{name}")
             if hit:
                 return hit
         return idx.get(name)
@@ -156,18 +159,21 @@ class Library:
         key = (kind, name, vendor or "")
         if key not in self._flat:
 
-            def resolve(n: str, chain: list[str]) -> dict:
+            def resolve(n: str, chain: list[str], v: str | None) -> dict:
                 if n in chain:
                     raise ProfileError(f"Circular reference in profiles: {' → '.join(chain + [n])}")
-                hit = self.raw(kind, n, vendor)
+                hit = self.raw(kind, n, v)
                 if hit is None:
                     raise ProfileError(f"Profile missing: {kind}/{n}")
-                _, d = hit
-                base = resolve(d["inherits"], chain + [n]) if d.get("inherits") else {}
+                # A parent is looked up in the vendor of the profile that names it, like Orca does: base names
+                # such as fdm_filament_common exist in many vendors, and without this the alphabetically first
+                # one (Afinia) won, so "Bambu PETG HF @BBL X1C" lost its SuperTack bed temperature and read "PET".
+                hv, d = hit
+                base = resolve(d["inherits"], chain + [n], hv) if d.get("inherits") else {}
                 base.update(d)
                 return base
 
-            d = resolve(name, [])
+            d = resolve(name, [], vendor)
             d.pop("inherits", None)
             for k in DROP_KEYS:
                 d.pop(k, None)

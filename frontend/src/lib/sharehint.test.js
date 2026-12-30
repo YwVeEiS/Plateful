@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { platformOf, thingiverseSteps } from './sharehint.js';
+import { browserSteps, platformOf, thingiverseSteps } from './sharehint.js';
 import { dictionary } from './locales/node.js';
 
 test('Plattform aus der Adresse der App', () => {
@@ -21,10 +21,25 @@ test('Android teilt die Datei, sonst ablegen', () => {
   }
 });
 
+test('Snapmaker: in der Mac-App über „Open in Snapmaker Orca“, sonst herunterladen', () => {
+  assert.equal(browserSteps('snapmaker', 'desktop').steps.at(-1), 'sm_step_orca');
+  assert.deepEqual(browserSteps('snapmaker', 'android').steps.slice(-2), ['sm_step_download', 'tv_step_share']);
+  assert.equal(browserSteps('snapmaker', 'android').note, 'sm_note_share');
+  for (const p of [null, 'ios']) {
+    assert.deepEqual(browserSteps('snapmaker', p).steps.slice(-2), ['sm_step_download', 'tv_step_drop']);
+  }
+  assert.equal(browserSteps('makeronline', 'android').steps.at(-1), 'tv_step_share');
+  assert.equal(browserSteps('printables', 'android'), null);
+});
+
 test('alle Schritte haben Texte', async () => {
-  const { link } = await dictionary('de');
-  for (const p of [null, 'android', 'desktop', 'ios']) {
-    const { steps, note } = thingiverseSteps(p);
-    for (const k of [...steps, note]) assert.equal(typeof link[k], 'string', k);
+  for (const lang of ['de', 'en']) {
+    const { link } = await dictionary(lang);
+    for (const src of ['thingiverse', 'snapmaker', 'makeronline']) {
+      for (const p of [null, 'android', 'desktop', 'ios']) {
+        const { steps, note } = browserSteps(src, p);
+        for (const k of [...steps, note]) assert.equal(typeof link[k], 'string', `${lang} ${src} ${k}`);
+      }
+    }
   }
 });

@@ -49,7 +49,6 @@ checksums.
 | Component | License | Note |
 |---|---|---|
 | [Obico ML API](https://github.com/TheSpaghettiDetective/obico-server) | AGPL-3.0 | failure detection, not part of Plateful |
-| [Spoolman](https://github.com/Donkie/Spoolman) | MIT | spool management, not part of Plateful |
 
 ## Protocol knowledge
 

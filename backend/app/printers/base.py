@@ -82,9 +82,6 @@ CAPABILITIES: Capabilities = {
     "timelapse_default": True,  # records a timelapse unless the job switches it off (Bambu: only when switched on)
     "manual_lanes": False,  # filament lanes can be set by hand (Klipper with a changer Klipper doesn't report)
     "filament_system": None,  # "ams" | "toolchanger" | "qidi_box" | None
-    "spool_link": False,  # Spoolman spools are linked at the printer (SET_SPOOL_ID), which books the usage
-    "plateful_books_usage": False,  # Plateful books the filament usage in Spoolman after a print
-    "rfid_vendor": None,  # vendor of spools the printer recognises by their chip when the chip doesn't say
     "skip_objects": None,  # skip objects of a running print: "ids" | "defined" (once the G-code defined them)
     # controls the printer page offers (control() of the adapter):
     "temp_control": False,  # set target temperatures
@@ -96,6 +93,8 @@ CAPABILITIES: Capabilities = {
     "filament_load": False,  # load the filament of a slot
     "filament_unload": None,  # "slot" (unload a slot) | "current" (unload whatever is loaded)
     "timelapses": False,  # the printer keeps timelapse videos (timelapses(), timelapse_fetch(), …)
+    "filament_swap": None,  # more colours than slots, spool swapped during the print: "live" (a free slot can be
+    # swapped while printing, AMS) | "pause" (only in the pause, toolchanger) | None (not offered)
     "experimental": None,  # support is still experimental: key of the note in the frontend ("anycubic" | "qidi")
 }
 
@@ -193,10 +192,6 @@ class Adapter:
     def printer_objects(self) -> list[JSON]:
         """Objects of the running print as the printer knows them (Klipper), else empty: then the slice's."""
         return []
-
-    async def link_spool(self, index: int, spool_id: int | None) -> None:
-        """Link a spool at the printer (only where the printer books usage itself, e.g. U1 with SpoolLink)."""
-        return None
 
     async def macros(self) -> list[JSON]:
         return []

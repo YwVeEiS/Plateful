@@ -5,7 +5,7 @@ import json
 
 from fastapi import HTTPException
 
-from app import db, printing, push, stats
+from app import db, printing, push
 
 
 def _slice(conn, user_id, then, result=None, status="done"):
@@ -32,7 +32,7 @@ def _then(sid):
         conn.close()
 
 
-def _setup(monkeypatch, short=(), fail=None):
+def _setup(monkeypatch, fail=None):
     calls, notes = [], []
 
     async def new_job(conn, s, user_id, action, options, plate_confirmed):
@@ -41,15 +41,11 @@ def _setup(monkeypatch, short=(), fail=None):
         calls.append((s["id"], action))
         return {"id": 100 + len(calls)}
 
-    async def estimate(conn, s):
-        return {"short": list(short)}
-
     async def notify(*a, **kw):
         notes.append(a)
         return 0
 
     monkeypatch.setattr(printing.jobs, "_new_job", new_job)
-    monkeypatch.setattr(stats, "estimate", estimate)
     monkeypatch.setattr(push, "notify", notify)
     return calls, notes
 
@@ -83,25 +79,6 @@ def test_held_on_soft_nozzle(client, admin, monkeypatch):
     assert not calls
     assert _then(soft)["state"] == "held" and _then(soft)["reason"] == "nozzle_too_soft"
     assert len(notes) == 1
-
-
-def test_short_spool_only_warns(client, admin, monkeypatch):
-    short = [{"spool_id": 1, "need": 120.0, "left": 80.0, "missing": 40.0, "slot": "2"}]
-    calls, notes = _setup(monkeypatch, short=short)
-    conn = db.connect()
-    sid = _slice(conn, admin["id"], {})
-    queued = _slice(conn, admin["id"], {"action": "queue"})
-    upload = _slice(conn, admin["id"], {"action": "upload"})
-    conn.close()
-    for x in (sid, queued, upload):
-        asyncio.run(printing.run_then(x))
-    assert calls == [(sid, "print"), (queued, "queue"), (upload, "upload")]
-    t = _then(sid)
-    assert t["state"] == "started" and t["reason"] is None and t["short"] == short
-    assert _then(queued)["state"] == "started" and _then(queued)["short"] == short
-    # only uploading: nothing runs out, no warning
-    assert _then(upload)["short"] == []
-    assert len(notes) == 2 and "Spule" in notes[0][1]
 
 
 def test_held_when_printer_cannot_start(client, admin, monkeypatch):

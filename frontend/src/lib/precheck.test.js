@@ -3,16 +3,16 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   precheck,
+  checkSharedSlot,
+  checkProfileFallback,
   checkBed,
   checkAms,
   checkEnclosure,
   checkDamp,
-  checkOpenSpool,
   checkSupports,
   checkStand,
   checkOrca,
   checkNozzle,
-  checkShort,
   checkLanes,
   tooDamp,
   EXTERNAL,
@@ -77,6 +77,27 @@ test('bed: ASA on the Cool Plate is too cold', () => {
   const r = checkBed({ printer: bambu, plate: 'cool', filaments: [fil('ASA')] });
   assert.equal(r[0].why, 'bed_why_cold');
   assert.deepEqual(r[0].fix, { plate: 'textured' });
+});
+
+test('bed: ABS on SuperTack is too cold', () => {
+  const r = checkBed({ printer: bambu, plate: 'supertack', filaments: [fil('ABS')] });
+  assert.equal(r[0].why, 'bed_why_cold');
+  assert.deepEqual(r[0].fix, { plate: 'textured' });
+});
+
+test('bed: TPU on SuperTack is not a matter of heat', () => {
+  const r = checkBed({ printer: bambu, plate: 'supertack', filaments: [fil('TPU')] });
+  assert.equal(r[0].why, 'bed_why_profile');
+});
+
+test('bed: the slicer flags a plate the profile marks as unsuitable', () => {
+  const warnings = [{ code: 'bed_unsuitable', filaments: [1], plate: 'engineering' }];
+  const r = checkBed({ printer: bambu, plate: 'engineering', filaments: [fil('PETG'), fil('PLA', null, 1)], warnings });
+  assert.equal(r.length, 1);
+  assert.equal(r[0].vars.mat, 'PLA');
+  assert.equal(r[0].why, 'bed_why_profile');
+  // a warning for another plate (the result before the plate changed) does not count
+  assert.deepEqual(checkBed({ printer: bambu, plate: 'textured', filaments: [fil('PLA', null, 1)], warnings }), []);
 });
 
 test('bed: fine or unknown material → nothing', () => {
@@ -148,27 +169,6 @@ test('damp: PETG in a damp AMS → dry it', () => {
   assert.deepEqual(r[0].vars, { mat: 'PETG', slot: 'A1', temp: 65, hours: 8 });
 });
 
-test('open spool: Spoolman first use long ago, hygroscopic only', () => {
-  const now = Date.parse('2026-12-15T12:00:00');
-  const spools = [
-    { id: 1, first_used: '2026-10-01 10:00:00' },
-    { id: 2, first_used: '2026-12-01 10:00:00' },
-  ];
-  const ctx = (type, id, extra = {}) => ({
-    now,
-    spools,
-    filaments: [fil(type, slot(0, '1', { spool_id: id, ...extra }))],
-  });
-  const r = checkOpenSpool(ctx('PA', 1));
-  assert.deepEqual(ids(r), ['open:PA']);
-  assert.equal(r[0].vars.weeks, 10);
-  assert.deepEqual(checkOpenSpool(ctx('PA', 2)), []); // two weeks
-  assert.deepEqual(checkOpenSpool(ctx('PETG', 1)), []); // PETG: from 90 days
-  assert.deepEqual(checkOpenSpool(ctx('PLA', 1)), []);
-  assert.deepEqual(checkOpenSpool(ctx('PA', 3)), []); // unknown spool
-  assert.deepEqual(checkOpenSpool(ctx('PA', 1, { humidity_level: 1 })), []); // the damp note says it already
-});
-
 test('supports: overhangs found, supports off → turn on', () => {
   const smart = { supports: 'auto', adhesion: 'auto', footprint: 400, height: 20 };
   const r = checkSupports({ smart, basic: { supports: 'off' } });
@@ -210,22 +210,9 @@ test('orca: known warnings in plain words, the rest as Orca says it', () => {
   ]);
 });
 
-test('nozzle and short spool stay, they cannot be hidden', () => {
+test('nozzle stays, it cannot be hidden', () => {
   assert.equal(checkNozzle({ warnings: [{ code: 'nozzle_too_soft' }] })[0].sticky, true);
   assert.deepEqual(checkNozzle({ warnings: [] }), []);
-  const r = checkShort({
-    short: [
-      { spool_id: 3, missing: '12 g', slot: 'A2' },
-      { spool_id: 4, missing: '5 g', slot: null },
-    ],
-  });
-  assert.deepEqual(
-    r.map((x) => [x.id, x.key, x.sticky]),
-    [
-      ['short:3', 'short', true],
-      ['short:4', 'short_any', true],
-    ],
-  );
 });
 
 test('precheck: all together, nothing for a plain PLA print', () => {
@@ -261,4 +248,40 @@ test('lanes set by hand: filament n has to come from lane n', () => {
   assert.deepEqual(checkLanes({ printer: { ...klipper, fixedLanes: false }, filaments: swapped }), []);
   assert.deepEqual(checkLanes({ printer: null, filaments: swapped }), []);
   assert.ok(ids(precheck({ printer: klipper, filaments: swapped })).includes('lanes'));
+});
+
+test('colours sharing a slot without a swap: one warning with the slot labels, it cannot be hidden', () => {
+  const warnings = [
+    { code: 'shared_slot', slots: [{ tool: 3, filaments: [[0], [4]], colors: ['#000000', '#FF0000'] }] },
+  ];
+  const [w] = checkSharedSlot({ warnings, tools: [{ index: 3, label: 'T4' }] });
+  assert.equal(w.key, 'shared_slot');
+  assert.equal(w.vars.slots, 'T4');
+  assert.equal(w.sticky, true);
+  assert.equal(w.warn, true);
+  assert.equal(checkSharedSlot({ warnings, tools: [] })[0].vars.slots, '4');
+  assert.deepEqual(checkSharedSlot({ warnings: [] }), []);
+});
+
+test('materials without a profile of their own: PLA as a warning, a related profile as a tip', () => {
+  const warnings = [
+    {
+      code: 'profile_fallback',
+      filaments: [
+        { filament: 1, material: 'PET-CF', profile: 'Generic PETG-CF @U1 0.4 nozzle', kind: 'family' },
+        { filament: 2, material: 'PP', profile: 'Generic PLA @U1 0.4 nozzle', kind: 'none' },
+        { filament: 3, material: 'PP', profile: 'Generic PLA @U1 0.4 nozzle', kind: 'none' },
+      ],
+    },
+  ];
+  const [none, family] = checkProfileFallback({ warnings });
+  assert.equal(none.key, 'profile_none');
+  assert.deepEqual(none.vars, { mat: 'PP', profile: 'Generic PLA @U1 0.4 nozzle' });
+  assert.equal(none.warn, true);
+  assert.equal(none.sticky, true);
+  assert.equal(family.key, 'profile_family');
+  assert.equal(family.vars.mat, 'PET-CF');
+  assert.equal(family.warn, undefined);
+  assert.deepEqual(checkProfileFallback({ warnings: [] }), []);
+  assert.ok(precheck({ warnings }).some((x) => x.key === 'profile_none'));
 });

@@ -122,8 +122,9 @@
   $effect(() => {
     if (wantDefault && tool && sys.length) {
       wantDefault = false;
-      if (profile == null) profile = defaultFor(type) ?? defaultFor('PLA');
-      if (profile === defaultFor('PLA')) type = 'PLA';
+      // a slot with another material (PET-CF, PP …) keeps "matching the material", never Generic PLA
+      if (profile == null) profile = defaultFor(type) ?? (tool.type ? null : defaultFor('PLA'));
+      if (profile != null && profile === defaultFor('PLA')) type = 'PLA';
     }
   });
 

@@ -1,5 +1,6 @@
 """History, statistics and cost estimate."""
 
+import asyncio
 import json
 
 from app import db
@@ -39,7 +40,7 @@ def _seed():
                     (sid, pid, name, status, start, end),
                 ).lastrowid
             )
-        # first job has real usage with a spool price
+        # first job has real usage rows (one from the former Spoolman integration with a spool id)
         conn.execute(
             "INSERT INTO spool_usage(job_id, printer_id, spool_id, tool, filament, material, color, grams, "
             "cost, booked) VALUES (?, ?, 7, 0, 0, 'PLA', '#FF0000', 10, 0.25, 1)",
@@ -87,19 +88,15 @@ def test_slice_cost_default_price(client, admin):
     assert c["cost"] == 0.38 and c["currency"] == "EUR" and [f["cost"] for f in c["filaments"]] == [0.25, 0.12]
 
 
-def test_slice_cost_short_spool(client, admin, monkeypatch):
-    """Spoolman (mocked) says a spool has too little left: named with its slot and the missing grams."""
-    from app import spools
+def test_record_job_usage_once_and_share(client, admin, monkeypatch):
+    """At the end of a job the grams per filament are recorded once, priced with the default price, and only the
+    printed share of a cancelled job."""
+    from app import usage
     from app.printers.manager import manager
 
-    pid, sid, _ = _seed()
-    client.put("/api/admin/settings", json={"spoolman_url": "http://spoolman.test"})
-
-    async def all_spools(force=False):
-        return [{"id": 7, "remaining_weight": 4.0}, {"id": 8, "remaining_weight": 500.0}]
-
-    monkeypatch.setattr(spools, "all_spools", all_spools)
-    tools = [{"index": 0, "label": "1", "spool_id": 7}, {"index": 1, "label": "2", "spool_id": 8}]
+    client.put("/api/admin/settings", json={"price_per_kg": 30})
+    pid, sid, jobs = _seed()
+    tools = [{"index": 0, "label": "1", "type": "PLA", "color": "#FF0000"}, {"index": 1, "label": "2", "type": "PETG"}]
 
     class Fake:
         state = {"tools": tools}
@@ -108,8 +105,33 @@ def test_slice_cost_short_spool(client, admin, monkeypatch):
             pass
 
     monkeypatch.setitem(manager.adapters, pid, Fake())
-    c = client.get(f"/api/slices/{sid}/cost").json()
-    assert c["short"] == [{"spool_id": 7, "need": 10.0, "left": 4.0, "missing": 6.0, "slot": "1"}]
+    conn = db.connect()
+    try:
+        for j in jobs[2:]:
+            conn.execute("UPDATE jobs SET mapping = '[0, 1]' WHERE id = ?", (j,))
+        conn.commit()
+    finally:
+        conn.close()
+    asyncio.run(usage.record_job(jobs[2], 1.0))
+    asyncio.run(usage.record_job(jobs[2], 1.0))  # not twice
+    asyncio.run(usage.record_job(jobs[3], 0.5))
+    conn = db.connect()
+    try:
+        u = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT job_id, tool, material, grams, cost FROM spool_usage WHERE job_id IN (?, ?) ORDER BY id",
+                (jobs[2], jobs[3]),
+            )
+        ]
+    finally:
+        conn.close()
+    assert u == [
+        {"job_id": jobs[2], "tool": 0, "material": "PLA", "grams": 10.0, "cost": 0.3},
+        {"job_id": jobs[2], "tool": 1, "material": "PETG", "grams": 5.0, "cost": 0.15},
+        {"job_id": jobs[3], "tool": 0, "material": "PLA", "grams": 5.0, "cost": 0.15},
+        {"job_id": jobs[3], "tool": 1, "material": "PETG", "grams": 2.5, "cost": 0.075},
+    ]
 
 
 def test_power_defaults():

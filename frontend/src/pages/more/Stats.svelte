@@ -14,7 +14,7 @@
   import { t, i18n, errorText, formatDate } from '../../lib/i18n.svelte.js';
   import { route } from '../../lib/router.svelte.js';
   import { store, loadPrinters, duration } from '../../lib/printers.svelte.js';
-  import { grams, money } from '../../lib/spools.svelte.js';
+  import { grams, money } from '../../lib/amounts.js';
 
   if (!store.loaded) loadPrinters();
 

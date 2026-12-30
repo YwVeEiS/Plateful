@@ -120,8 +120,6 @@ class BambuAdapter(Adapter):
         "timelapse_option": True,
         "timelapse_default": False,
         "filament_system": "ams",
-        "plateful_books_usage": True,  # the printer doesn't know Spoolman
-        "rfid_vendor": "Bambu Lab",
         "skip_objects": "ids",
         "temp_control": True,
         "fan_control": "always",
@@ -131,6 +129,7 @@ class BambuAdapter(Adapter):
         "filament_load": True,  # switches to the slot
         "filament_unload": "current",
         "timelapses": True,
+        "filament_swap": "live",  # ams_mapping takes several filaments per slot; a free AMS slot can be swapped
     }
 
     def check_ready(self, mapping: list[int]) -> None:

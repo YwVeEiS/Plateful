@@ -3,7 +3,7 @@
   import Icon from '../Icon.svelte';
   import { t, i18n } from '../../lib/i18n.svelte.js';
   import { duration, grams } from '../../lib/printers.svelte.js';
-  import { money } from '../../lib/spools.svelte.js';
+  import { money } from '../../lib/amounts.js';
   import { sliceTimeText } from '../../lib/slicetime.js';
 
   let { draft: d } = $props();
@@ -60,7 +60,7 @@
       {#each result.grams as g, i}
         {#if g > 0}
           <span>
-            <i style:background={d.toolFor(i)?.color || d.filaments[i]?.color || 'var(--fill)'}></i>{grams(g)}
+            <i style:background={d.colorFor(i) || 'var(--fill)'}></i>{grams(g)}
           </span>
         {/if}
       {/each}

@@ -13,7 +13,6 @@ const tool = (index, color) => ({
   loaded: null,
   empty: false,
   remain: 80,
-  spool_id: null,
 });
 const printerOf = (model) => ({
   id: 3,

@@ -5,20 +5,17 @@ import { material, bedFit, betterBed } from './materials.js';
 import { wrongLanes } from './lanes.js';
 
 export const EXTERNAL = 254; // Bambu's external spool (vt_tray)
-const DAY = 86400000;
 
 /**
  * ctx:
  *   printer:   {filamentSystem (capabilities.filament_system), enclosed, plates: [plate ids the printer has], fixedLanes (lanes set by hand, lanes.js)}
  *   plate:     chosen build plate ('textured', 'smooth', …)
  *   filaments: [{i, type, tool}] the filaments this print uses; tool = the slot's state
- *              ({index, label, humidity_level (1 damp … 5 dry), humidity (%), spool_id}) or null
+ *              ({index, label, humidity_level (1 damp … 5 dry), humidity (%)}) or null
  *   tools:     the printer's usable slots (is there a spool on the external holder?)
  *   smart:     detect.js result ({supports, adhesion, footprint, height}) or null; smartOff: settings from the file
  *   basic:     {supports, adhesion}
- *   warnings:  result.warnings of the slice ([{code: 'orca', msg} | {code: 'nozzle_too_soft'}])
- *   spools:    Spoolman spools ({id, first_used}), now: time in ms
- *   short:     spools that may run out ([{spool_id, missing (text), slot}], from /slices/<id>/cost)
+ *   warnings:  result.warnings of the slice ([{code: 'orca', msg} | {code: 'nozzle_too_soft'} | {code: 'shared_slot', slots} | {code: 'profile_fallback', filaments}])
  * Returns [{id, key, vars, why, fix?, sticky?}], most important first. `key`/`why` are i18n keys under precheck.
  * `fix`: {plate} | {tool, filament} | {basic: {key: value}} | {lanes: true} (filament n → lane n). `sticky`: can't be hidden for good.
  * `warn`: a warning of the slicer, not a tip; still shows in experienced mode (lib/hints.js).
@@ -37,6 +34,36 @@ export function checkNozzle(ctx) {
   return (ctx.warnings ?? []).some((w) => w.code === 'nozzle_too_soft')
     ? [{ id: 'nozzle', key: 'nozzle', why: 'nozzle_why', sticky: true }]
     : [];
+}
+
+// different colours on one slot and no spool swap (off, or the printer can't): all print in the loaded spool's colour
+export function checkSharedSlot(ctx) {
+  const w = (ctx.warnings ?? []).find((x) => x.code === 'shared_slot');
+  if (!w?.slots?.length) return [];
+  const label = (i) => (ctx.tools ?? []).find((t) => t.index === i)?.label ?? String(i + 1);
+  const slots = w.slots.map((s) => label(s.tool)).join(', ');
+  return [{ id: 'shared_slot', key: 'shared_slot', vars: { slots }, why: 'shared_slot_why', sticky: true, warn: true }];
+}
+
+// the printer has no profile for a loaded material (slice warning profile_fallback, backend catalog.filament_choice):
+// sliced with a related material's profile (PET-CF → PETG-CF), or with nothing close at all with PLA's
+export function checkProfileFallback(ctx) {
+  const w = (ctx.warnings ?? []).find((x) => x.code === 'profile_fallback');
+  const out = [];
+  for (const kind of ['none', 'family']) {
+    const fs = (w?.filaments ?? []).filter((f) => f.kind === kind);
+    if (!fs.length) continue;
+    const mat = uniq(fs.map((f) => f.material)).join(', ');
+    const profile = uniq(fs.map((f) => f.profile)).join(', ');
+    out.push({
+      id: `profile_${kind}:${mat}`,
+      key: `profile_${kind}`,
+      vars: { mat, profile },
+      why: `profile_${kind}_why`,
+      ...(kind === 'none' ? { sticky: true, warn: true } : {}),
+    });
+  }
+  return out;
 }
 
 // lanes set by hand: the printer can't switch them, filament n has to come from lane n (the start is refused otherwise)
@@ -59,24 +86,20 @@ export function checkLanes(ctx) {
     : [];
 }
 
-// a spool may not last (Spoolman); the printer pauses on its own when it runs out
-export function checkShort(ctx) {
-  return (ctx.short ?? []).map((f) => ({
-    id: `short:${f.spool_id}`,
-    key: f.slot ? 'short' : 'short_any',
-    vars: { missing: f.missing, slot: f.slot },
-    why: 'short_why',
-    sticky: true,
-  }));
-}
+// the build plate doesn't suit the material: PETG/TPU weld onto smooth PEI, ABS & co. get too little heat on a Cool or
+// SuperTack plate. Also the filaments whose profile marks the plate as unsuitable (slice warning bed_unsuitable: the
+// server heats the bed to the filament's usual temperature instead of the profile's 0).
+// the hottest bed Bambu uses on these plates for any filament (backend engine/bedtemps.py PLATE_MAX)
+const PLATE_MAX = { cool: 45, supertack: 80 };
 
-// the build plate doesn't suit the material: PETG/TPU weld onto smooth PEI, ABS & co. get too little heat on a Cool Plate
 export function checkBed(ctx) {
   const plate = ctx.plate;
   if (!plate) return [];
-  const bad = mats(ctx).filter((f) => bedFit(f.type, plate) === 'bad');
+  const flagged = (ctx.warnings ?? []).find((w) => w.code === 'bed_unsuitable' && w.plate === plate)?.filaments ?? [];
+  const bad = mats(ctx).filter((f) => bedFit(f.type, plate) === 'bad' || flagged.includes(f.i));
   if (!bad.length) return [];
   const keys = uniq(bad.map((f) => f.m.key));
+  const tooCold = bad.some((f) => f.m.bed?.[0] > (PLATE_MAX[plate] ?? Infinity));
   const types = uniq(mats(ctx).map((f) => f.type));
   const better = betterBed(types, ctx.printer?.plates);
   return [
@@ -84,7 +107,7 @@ export function checkBed(ctx) {
       id: `bed:${keys.join('+')}:${plate}`,
       key: 'bed',
       vars: { mat: keys.join(', '), plate },
-      why: plate === 'cool' ? 'bed_why_cold' : 'bed_why_stick',
+      why: tooCold ? 'bed_why_cold' : plate === 'smooth' ? 'bed_why_stick' : 'bed_why_profile',
       fix: better && better !== plate ? { plate: better } : null,
     },
   ];
@@ -141,28 +164,6 @@ export function checkDamp(ctx) {
     }));
 }
 
-// spool open for a long time (Spoolman's first use) with a hygroscopic material
-export function checkOpenSpool(ctx) {
-  const now = ctx.now ?? Date.now();
-  const spools = ctx.spools ?? [];
-  const out = [];
-  for (const f of mats(ctx)) {
-    if (!f.m.damp || !f.tool?.spool_id || tooDamp(f.tool, f.m.damp)) continue;
-    const s = spools.find((x) => x.id === Number(f.tool.spool_id));
-    const since = s?.first_used ? Date.parse(String(s.first_used).replace(' ', 'T')) : NaN;
-    if (!Number.isFinite(since)) continue;
-    const days = (now - since) / DAY;
-    if (days < (f.m.damp === 'high' ? 30 : 90)) continue;
-    out.push({
-      id: `open:${f.m.key}`,
-      key: 'open',
-      vars: { mat: f.m.key, weeks: Math.floor(days / 7), temp: f.m.dry[0], hours: f.m.dry[1] },
-      why: 'damp_why',
-    });
-  }
-  return out;
-}
-
 // overhangs found but supports off
 export function checkSupports(ctx) {
   const s = ctx.smart;
@@ -212,13 +213,13 @@ export function checkOrca(ctx) {
 
 const CHECKS = [
   checkNozzle,
+  checkProfileFallback,
+  checkSharedSlot,
   checkLanes,
-  checkShort,
   checkBed,
   checkAms,
   checkEnclosure,
   checkDamp,
-  checkOpenSpool,
   checkSupports,
   checkStand,
   checkOrca,

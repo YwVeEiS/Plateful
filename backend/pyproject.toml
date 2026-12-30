@@ -87,7 +87,6 @@ module = [
     "app.push",
     "app.samples",
     "app.settings_schema",
-    "app.spools",
     "app.stats",
     "app.store",
     "app.timelapse",

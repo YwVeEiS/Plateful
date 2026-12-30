@@ -18,7 +18,7 @@
     <key>NSAllowsLocalNetworking</key>
     <true/>
   </dict>
-  <!-- Knöpfe „In Bambu Studio / PrusaSlicer / OrcaSlicer öffnen“ auf MakerWorld und Printables.
+  <!-- Knöpfe „In Bambu Studio / PrusaSlicer / OrcaSlicer / Snapmaker Orca öffnen“ auf MakerWorld, Printables und Snapmaker Space.
        Welche App sie öffnen, legt macOS fest; Plateful stellt das im Menü Server ein. -->
   <key>CFBundleURLTypes</key>
   <array>
@@ -30,6 +30,7 @@
         <string>bambustudioopen</string>
         <string>prusaslicer</string>
         <string>orcaslicer</string>
+        <string>snapmaker-orca</string>
       </array>
     </dict>
   </array>

@@ -29,7 +29,6 @@ const PAGES = [
   '/more/notifications',
   '/more/tokens',
   '/more/accounts',
-  '/more/spools',
   '/more/stats',
   '/more/materials',
   '/more/materials?m=PET-CF',

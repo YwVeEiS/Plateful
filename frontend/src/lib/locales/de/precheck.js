@@ -12,7 +12,7 @@ export default {
     settings_header: 'Hinweise nach dem Slicen',
     settings_on: 'Hinweise vor dem Druck zeigen',
     settings_footer:
-      'Tipps zu Druckplatte, Material, Stützen und Co. Echte Probleme wie eine zu weiche Düse oder eine Spule, die nicht reicht, siehst du immer. Gilt für dein Konto auf allen Geräten.',
+      'Tipps zu Druckplatte, Material, Stützen und Co. Echte Probleme wie eine zu weiche Düse siehst du immer. Gilt für dein Konto auf allen Geräten.',
     settings_show_hidden: 'Ausgeblendete wieder zeigen',
     settings_shown: 'Alle Hinweise werden wieder gezeigt',
     applied: 'Übernommen',
@@ -23,14 +23,13 @@ export default {
     nozzle: 'Die Düse ist zu weich für Filament mit Fasern.',
     nozzle_why:
       'Kohle- oder Glasfasern schleifen eine Messingdüse in wenigen Stunden aus. Setze eine gehärtete Düse ein oder stelle den Düsentyp in den Druckereinstellungen um. Bis dahin hält Plateful den Druck an.',
-    short: 'Spule in {slot} reicht vielleicht nicht, es fehlen etwa {missing}.',
-    short_any: 'Eine Spule reicht vielleicht nicht, es fehlen etwa {missing}.',
-    short_why: 'Der Drucker hält an, wenn die Spule leer ist. Dann neue Spule einlegen und weiterdrucken.',
     bed: '{mat} passt nicht gut zu {plate}.',
     bed_why_stick:
       'Auf glattem PEI schweißt sich das Material fest und kann beim Ablösen die Oberfläche herausreißen. Wenn du glatt willst: vorher dünn Klebestift als Trennschicht auftragen.',
     bed_why_cold:
-      'Die Cool Plate wird für dieses Material nicht heiß genug. Das Teil löst sich unterwegs oder verzieht sich.',
+      'Cool Plate und SuperTack sind für niedrige Betttemperaturen gebaut und werden für dieses Material nicht heiß genug. Das Teil löst sich unterwegs oder verzieht sich. Plateful heizt die Platte nur so weit, wie sie dafür gebaut ist.',
+    bed_why_profile:
+      'Das Filamentprofil markiert diese Platte als ungeeignet. Plateful heizt das Bett auf die übliche Temperatur des Filaments. Nimm Klebestift oder eine andere Platte.',
     bed_tip:
       'Texturiert ist der sichere Standard. Glatt gibt eine glänzende Unterseite, Schimmer eine Effekt-Unterseite.',
     ams: '{mat} in {slot}: weiches Filament hängt leicht im AMS.',
@@ -42,7 +41,6 @@ export default {
     damp: 'Das AMS mit {slot} ist feucht, {mat} zieht Wasser.',
     damp_why:
       'Feuchtes Filament knistert, zieht Fäden und wird spröde. Vorher trocknen (etwa {temp} °C, {hours} h) und das Trockenmittel im AMS tauschen.',
-    open: 'Die {mat}-Spule ist seit {weeks} Wochen offen.',
     supports: 'Das Modell hat Überhänge, Stützen sind aus.',
     supports_why: 'Überhänge, die flacher als etwa 45° sind, hängen ohne Stützen durch oder fallen ab.',
     brim: 'Wenig Auflagefläche und kein Brim.',
@@ -66,6 +64,16 @@ export default {
       'Zwischen zwei Teilen fehlt Material, der obere Teil hätte keinen Halt. Prüfe, ob das Modell richtig auf dem Bett liegt.',
     orca_thin: 'Manche Wände sind sehr dünn.',
     orca_thin_why: 'Wände, die dünner als eine Linie der Düse sind, werden lückenhaft oder fehlen ganz.',
+    shared_slot:
+      'Verschiedene Farben teilen sich einen Slot ({slots}). Sie kommen alle in der Farbe der eingelegten Spule.',
+    shared_slot_why:
+      'Die Spule wird während des Drucks nicht getauscht. Schalte „Während des Drucks wechseln“ ein, wenn der Drucker das kann, oder ordne die Farben anderen Slots zu.',
+    profile_none: 'Kein Profil für {mat} auf diesem Drucker: mit dem PLA-Profil ({profile}) gesliced.',
+    profile_none_why:
+      'Temperaturen und Geschwindigkeiten von PLA passen fast nie zu {mat}. Wähle vor dem Druck ein Filamentprofil für den Slot (Slot beim Drucker antippen).',
+    profile_family: 'Kein eigenes Profil für {mat}: mit {profile} gesliced.',
+    profile_family_why:
+      'Der Drucker hat kein Profil für dieses Material, Plateful hat das nächstverwandte genommen. Klappt der Druck nicht gut, wähle für den Slot ein anderes Filamentprofil.',
     orca_other: 'Orca meldet: {msg}',
     orca_other_why: 'Eine Warnung des Slicers. Sie hält den Druck nicht auf.',
   },

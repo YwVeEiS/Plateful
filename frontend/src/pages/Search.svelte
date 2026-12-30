@@ -160,6 +160,24 @@
       <Button
         kind="gray"
         size="sm"
+        href={`https://space.snapmaker.com/en/search/featured?keyword=${enc(searched || q)}`}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        Snapmaker Space
+      </Button>
+      <Button
+        kind="gray"
+        size="sm"
+        href={`https://www.makeronline.com/en/search/modelList?keyword=${enc(searched || q)}`}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        MakerOnline
+      </Button>
+      <Button
+        kind="gray"
+        size="sm"
         href={`https://www.thingiverse.com/search?q=${enc(searched || q)}&type=things`}
         target="_blank"
         rel="noopener noreferrer"

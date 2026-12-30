@@ -29,10 +29,11 @@ from .. import calibration, config, db, push, userprofiles
 from ..auth import current_user
 from ..db import get_db, row, rows, transaction
 from ..engine import catalog, device, layers, nozzle, scene, slicer
-from ..engine.catalog import filament_profiles
+from ..engine.catalog import filament_choice, filament_profiles
 from ..engine.profiles import PROFILE_ERRORS
 from ..live import hub
 from ..printers.manager import load_row, manager
+from ..printers.matching import SIMILAR, color_distance
 from ..store import (
     model_path,
 )
@@ -77,6 +78,9 @@ class SliceIn(BaseModel):
     process_name: str | None = Field(default=None, max_length=300)
     filament_names: list[str | None] = Field(default_factory=list, max_length=32)
     then: ThenIn | None = None  # start a job right after slicing (Print in one step)
+    # different colours on one slot: swap the spool during the print (engine/swaps.py); off (the default for the
+    # queue and API clients) = print them all with the spool in the slot
+    swap: bool = False
 
 
 def public_slice(r: dict) -> dict:
@@ -106,13 +110,26 @@ def _decode_png(data: str | None) -> bytes | None:
     return png if png[:8] == b"\x89PNG\r\n\x1a\n" and len(png) < 2_000_000 else None
 
 
-def filament_colors(tools: list[dict], mapping: list[int], wanted: list[dict]) -> list[str]:
-    """Colour per model filament: that of the spool in the mapped tool/slot, otherwise the one from the file."""
+def filament_colors(tools: list[dict], mapping: list[int], wanted: list[dict], swap: bool = False) -> list[str]:
+    """Colour per model filament: that of the spool in the mapped tool/slot, otherwise the one from the file.
+    swap: several different colours on one slot are swapped during the print (engine/swaps.py): only the one
+    closest to the loaded spool takes its colour, the others keep their own (preview, flush volumes)."""
     by_index = {t["index"]: t for t in tools}
+    keep: set[int] = set()
+    if swap:
+        for tool in {m for m in mapping[: len(wanted)] if m is not None and m >= 0}:
+            fils = [i for i, m in enumerate(mapping[: len(wanted)]) if m == tool]
+            spool = (by_index.get(tool) or {}).get("color")
+            own = [wanted[i].get("color") for i in fils]
+            if len(fils) < 2 or not spool or all(color_distance(own[0], c) <= SIMILAR for c in own):
+                continue
+            closest = min(fils, key=lambda i: color_distance(spool, wanted[i].get("color")))
+            keep.update(i for i in fils if i != closest and wanted[i].get("color"))
     out = []
     for i, w in enumerate(wanted):
         t = by_index.get(mapping[i]) if i < len(mapping) else None
-        out.append(((t or {}).get("color") or w.get("color") or "")[:7])
+        c = w.get("color") if i in keep else ((t or {}).get("color") or w.get("color"))
+        out.append((c or "")[:7])
     return out
 
 
@@ -418,6 +435,8 @@ def slice_params(
         params["calibration"] = calibration_id
     if order_id:
         params["order"] = order_id
+    if body.swap:
+        params["swap"] = True
     if s.parts:
         params["parts"] = {
             str(k): {"parts": [{"kind": p["kind"], "name": p["name"]} for p in v["parts"]], "ranges": len(v["ranges"])}
@@ -525,6 +544,7 @@ class _Plan:
     own_process: dict | None
     own_fils: list
     own_info: dict
+    fallbacks: list[dict]  # catalog.filament_choice: materials without a profile of their own
 
 
 def _plan_slice(conn, user: dict, body: SliceIn, tools: list[dict]) -> _Plan:
@@ -562,7 +582,7 @@ def _plan_slice(conn, user: dict, body: SliceIn, tools: list[dict]) -> _Plan:
         raise HTTPException(400, {"code": str(e)}) from None
     mapping = fill_mapping(body.mapping, len(fp.wanted))
     try:
-        filaments = filament_profiles(model_id, tools, mapping, fp.wanted)
+        filaments, fallbacks = filament_choice(model_id, tools, mapping, fp.wanted)
     except KeyError as e:
         raise HTTPException(400, {"code": "profile_missing", "detail": str(e)}) from None
     try:
@@ -588,6 +608,7 @@ def _plan_slice(conn, user: dict, body: SliceIn, tools: list[dict]) -> _Plan:
             own_info.setdefault("filaments", {})[str(i)] = info
         else:
             own_fils.append(None)
+    fallbacks = used_fallbacks(fallbacks, body.filament_names, own_fils)
     return _Plan(
         body,
         f,
@@ -608,7 +629,19 @@ def _plan_slice(conn, user: dict, body: SliceIn, tools: list[dict]) -> _Plan:
         own_process,
         own_fils,
         own_info,
+        fallbacks,
     )
+
+
+def used_fallbacks(fallbacks: list[dict], filament_names: list[str | None], own_fils: list) -> list[dict]:
+    """The profile fallbacks (catalog.filament_choice) the slice can use: not where the user picked an Orca or an
+    own profile. With a 3MF's own settings the slicer keeps only the swapped ones (slicer._creator_swaps)."""
+    return [
+        fb
+        for fb in fallbacks
+        if not (fb["filament"] < len(filament_names) and filament_names[fb["filament"]])
+        and not (fb["filament"] < len(own_fils) and own_fils[fb["filament"]])
+    ]
 
 
 def _make_job(p: _Plan, workdir: Path, tools: list[dict], state: dict | None) -> slicer.SliceJob:
@@ -631,14 +664,30 @@ def _make_job(p: _Plan, workdir: Path, tools: list[dict], state: dict | None) ->
         parts=p.s.parts,
         mixes=p.fp.mix_defs,
         base_extruder=p.fp.base_ext,
-        colors=filament_colors(tools, p.mapping, p.fp.wanted),
+        colors=filament_colors(tools, p.mapping, p.fp.wanted, swap=p.body.swap),
         process_profile=p.own_process,
         filament_data=p.own_fils,
         process_name=p.process_name,
         nozzle_type=nozzle.effective_type(p.prow["settings"], state),
         calib=p.test["calib"] if p.test else None,
         adaptive_mesh=p.prow["settings"].get("adaptive_mesh", True) is not False,
+        shared_check=shared_check(p.body, p.prow["id"], p.mapping, p.fp.wanted),
+        profile_fallbacks=p.fallbacks,
     )
+
+
+def shared_check(body: SliceIn, printer_id: int, mapping: list[int], wanted: list[dict]) -> dict | None:
+    """What the slicer needs for the warning "shared_slot" (engine/swaps.py shared_slots): the mapping and the
+    model's own colours (not the spools'), None when the spools are swapped during the print."""
+    if swaps_on(body, printer_id):
+        return None
+    return {"mapping": list(mapping), "colors": [w.get("color") for w in wanted]}
+
+
+def swaps_on(body: SliceIn, printer_id: int) -> bool:
+    """Spool swaps during the print: asked for and the printer offers them (jobs.swap_plan)."""
+    a = manager.adapters.get(printer_id)
+    return bool(body.swap and a and a.capabilities().get("filament_swap"))
 
 
 def _prepare_slice(
@@ -886,15 +935,13 @@ async def run_then(sid: int) -> None:
         if not then or then.get("state") != "waiting" or s["status"] != "done":
             return
         group = [row(conn.execute("SELECT * FROM slices WHERE id = ?", (i,))) for i in then.get("group") or [sid]]
-        state, reason, job_ids, short = "started", None, [], []
+        state, reason, job_ids = "started", None, []
         if any(not g or g["status"] != "done" for g in group):
             state, reason = "held", "slice_failed"
         else:
             reason = jobs._hold_reason(s)
             if reason:
                 state = "held"
-            elif then["action"] != "upload":
-                short = await jobs._short_spools(conn, s)
         if state == "started":
             try:
                 j = await jobs._new_job(
@@ -914,7 +961,7 @@ async def run_then(sid: int) -> None:
             except HTTPException as e:
                 state = "held"
                 reason = (e.detail or {}).get("code", "send_failed") if isinstance(e.detail, dict) else "send_failed"
-        params["then"] = {**then, "state": state, "reason": reason, "jobs": job_ids, "short": short}
+        params["then"] = {**then, "state": state, "reason": reason, "jobs": job_ids}
         file_id = s["file_id"]
         user_id = s["user_id"]
     finally:
@@ -925,15 +972,6 @@ async def run_then(sid: int) -> None:
             "problem",
             "Druck nicht gestartet",
             "Das Slicen ist fertig, der Druck wartet auf dich.",
-            f"#/print/{file_id}",
-            f"slice-{sid}",
-            user_id=user_id,
-        )
-    elif short:
-        await push.notify(
-            "problem",
-            "Spule reicht vielleicht nicht",
-            "Laut Spoolman fehlt Filament. Der Drucker pausiert, wenn die Spule leer ist.",
             f"#/print/{file_id}",
             f"slice-{sid}",
             user_id=user_id,

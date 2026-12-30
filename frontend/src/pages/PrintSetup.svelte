@@ -14,6 +14,7 @@
   import SliceResult from '../components/printsetup/SliceResult.svelte';
   import PlateSection from '../components/printsetup/PlateSection.svelte';
   import FilamentSection from '../components/printsetup/FilamentSection.svelte';
+  import SwapSection from '../components/printsetup/SwapSection.svelte';
   import SettingsSection from '../components/printsetup/SettingsSection.svelte';
   import MoreSettings from '../components/printsetup/MoreSettings.svelte';
   import OptionsSection from '../components/printsetup/OptionsSection.svelte';
@@ -59,6 +60,7 @@
             <PlateSection draft={d} />
           {/if}
           <FilamentSection draft={d} />
+          {#if !d.pool && d.printer}<SwapSection draft={d} />{/if}
           {#if d.pool && d.printer}
             <PoolTarget
               bind:this={d.poolTarget}

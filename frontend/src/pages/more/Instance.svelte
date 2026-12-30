@@ -13,25 +13,19 @@
 
   let name = $state(session.app.instance_name);
   let busy = $state(false);
-  let spoolman = $state(session.app.spoolman_url || '');
   let perKg = $state(String(session.app.price_per_kg ?? 20).replace('.', ','));
   let currency = $state(session.app.currency || 'EUR');
 
-  function spoolValues() {
+  function costValues() {
     const n = Number(perKg.replace(',', '.'));
     return {
-      spoolman_url: spoolman.trim(),
       price_per_kg: Number.isFinite(n) ? n : 20,
       currency: currency.trim().toUpperCase(),
     };
   }
-  const spoolDirty = $derived.by(() => {
-    const v = spoolValues();
-    return (
-      v.spoolman_url !== (session.app.spoolman_url || '') ||
-      v.price_per_kg !== session.app.price_per_kg ||
-      v.currency !== session.app.currency
-    );
+  const costDirty = $derived.by(() => {
+    const v = costValues();
+    return v.price_per_kg !== session.app.price_per_kg || v.currency !== session.app.currency;
   });
 
   // electricity price for the estimated power cost (statistics, print page)
@@ -79,7 +73,6 @@
     try {
       session.app = await put('/admin/settings', values);
       name = session.app.instance_name;
-      spoolman = session.app.spoolman_url || '';
       applyLook();
       toast(t('common.saved'));
     } catch (e) {
@@ -124,27 +117,20 @@
     <AccentPicker value={session.app.accent} onchange={(v) => save({ accent: v })} />
   </List>
 
-  <List header={t('instance.spools_header')} footer={t('instance.spools_footer')}>
+  <List header={t('instance.cost_header')} footer={t('instance.cost_footer')}>
     <form
       class="pad fields"
       onsubmit={(e) => {
         e.preventDefault();
-        save(spoolValues());
+        save(costValues());
       }}
     >
-      <Field
-        label={t('instance.spoolman_url')}
-        hint={t('instance.spoolman_hint')}
-        bind:value={spoolman}
-        type="url"
-        placeholder="http://192.168.1.10:7912"
-      />
       <div class="two">
         <Field label={t('instance.price_per_kg')} inputmode="decimal" bind:value={perKg} />
         <Field label={t('instance.currency')} bind:value={currency} maxlength="3" />
       </div>
       <div class="save inline">
-        <Button type="submit" kind="secondary" {busy} disabled={!spoolDirty}>{t('common.save')}</Button>
+        <Button type="submit" kind="secondary" {busy} disabled={!costDirty}>{t('common.save')}</Button>
       </div>
     </form>
   </List>
