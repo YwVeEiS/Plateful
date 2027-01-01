@@ -936,6 +936,7 @@ async def run_then(sid: int) -> None:
             return
         group = [row(conn.execute("SELECT * FROM slices WHERE id = ?", (i,))) for i in then.get("group") or [sid]]
         state, reason, job_ids = "started", None, []
+        reason_data: dict = {}
         if any(not g or g["status"] != "done" for g in group):
             state, reason = "held", "slice_failed"
         else:
@@ -961,7 +962,9 @@ async def run_then(sid: int) -> None:
             except HTTPException as e:
                 state = "held"
                 reason = (e.detail or {}).get("code", "send_failed") if isinstance(e.detail, dict) else "send_failed"
-        params["then"] = {**then, "state": state, "reason": reason, "jobs": job_ids}
+                if isinstance(e.detail, dict):  # e.g. the tools of tool_no_filament, for the message
+                    reason_data = {k: v for k, v in e.detail.items() if k not in ("code", "detail")}
+        params["then"] = {**then, "state": state, "reason": reason, "reason_data": reason_data, "jobs": job_ids}
         file_id = s["file_id"]
         user_id = s["user_id"]
     finally:

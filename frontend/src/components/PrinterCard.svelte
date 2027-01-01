@@ -41,6 +41,7 @@
     pauseText,
     lastEndedJob,
     showRepeat as repeatOffered,
+    loadingText,
   } from '../lib/printer.js';
 
   let { printer, onsettings, detail = false } = $props();
@@ -364,7 +365,8 @@
           <div class="qmain">
             <span class="qname"><Name name={job.name} lines={1} /></span>
             <span class="qsub" class:err={job.status === 'failed'}>
-              {#if job.status === 'sending'}{t('printers.queue_sending')}
+              {#if job.status === 'sending' && job.loading}{loadingText(t, job.loading)}
+              {:else if job.status === 'sending'}{t('printers.queue_sending')}
               {:else if job.status === 'uploaded'}{t('printers.queue_uploaded')}
               {:else if job.status === 'failed'}{t('printers.queue_failed')}{job.error
                   ? ` · ${errorText(job.error)}`

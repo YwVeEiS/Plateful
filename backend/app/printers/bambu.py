@@ -132,13 +132,13 @@ class BambuAdapter(Adapter):
         "filament_swap": "live",  # ams_mapping takes several filaments per slot; a free AMS slot can be swapped
     }
 
-    def check_ready(self, mapping: list[int]) -> None:
+    def check_ready(self, mapping: list[int], autoload: bool = False) -> None:
         """A Bambu takes a new print after a failed one (Bambu Studio allows it too); a fault that really
         blocks it is refused by the printer itself."""
         if self.state["status"] == "error":
             self.ensure_idle()
             return
-        super().check_ready(mapping)
+        super().check_ready(mapping, autoload)
 
     def __init__(self, printer: JSON, on_change: OnChange) -> None:
         super().__init__(printer, on_change)

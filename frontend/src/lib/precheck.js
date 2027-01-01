@@ -8,10 +8,11 @@ export const EXTERNAL = 254; // Bambu's external spool (vt_tray)
 
 /**
  * ctx:
- *   printer:   {filamentSystem (capabilities.filament_system), enclosed, plates: [plate ids the printer has], fixedLanes (lanes set by hand, lanes.js)}
+ *   printer:   {filamentSystem (capabilities.filament_system), enclosed, plates: [plate ids the printer has], fixedLanes (lanes set by hand, lanes.js),
+ *              autoload (capabilities.filament_autoload: an unloaded tool with a spool in its feeder is loaded before the start)}
  *   plate:     chosen build plate ('textured', 'smooth', …)
  *   filaments: [{i, type, tool}] the filaments this print uses; tool = the slot's state
- *              ({index, label, humidity_level (1 damp … 5 dry), humidity (%)}) or null
+ *              ({index, label, loaded, detected, humidity_level (1 damp … 5 dry), humidity (%)}) or null
  *   tools:     the printer's usable slots (is there a spool on the external holder?)
  *   smart:     detect.js result ({supports, adhesion, footprint, height}) or null; smartOff: settings from the file
  *   basic:     {supports, adhesion}
@@ -84,6 +85,45 @@ export function checkLanes(ctx) {
         },
       ]
     : [];
+}
+
+/** Tools of this print without loaded filament (each once): {load: [labels the printer loads before the start],
+ * missing: [labels without a spool, the start is refused]}. Only for printers that load by themselves (U1). */
+export function unloadedTools(ctx) {
+  const load = [],
+    missing = [];
+  if (!ctx.printer?.autoload) return { load, missing };
+  const seen = new Set();
+  for (const f of ctx.filaments ?? []) {
+    const tl = f.tool;
+    if (!tl || tl.loaded !== false || seen.has(tl.index)) continue;
+    seen.add(tl.index);
+    (tl.detected ? load : missing).push(tl.label);
+  }
+  return { load, missing };
+}
+
+// U1: a tool isn't loaded. With a spool in the feeder Plateful loads it before the start (a note); without one
+// the start is refused (a warning)
+export function checkAutoload(ctx) {
+  const { load, missing } = unloadedTools(ctx);
+  const out = [];
+  if (missing.length) {
+    const slot = missing.join(', ');
+    out.push({
+      id: `no_spool:${slot}`,
+      key: 'no_spool',
+      vars: { slot },
+      why: 'no_spool_why',
+      sticky: true,
+      warn: true,
+    });
+  }
+  if (load.length) {
+    const slot = load.join(', ');
+    out.push({ id: `autoload:${slot}`, key: 'autoload', vars: { slot }, why: 'autoload_why', sticky: true });
+  }
+  return out;
 }
 
 // the build plate doesn't suit the material: PETG/TPU weld onto smooth PEI, ABS & co. get too little heat on a Cool or
@@ -216,6 +256,7 @@ const CHECKS = [
   checkProfileFallback,
   checkSharedSlot,
   checkLanes,
+  checkAutoload,
   checkBed,
   checkAms,
   checkEnclosure,

@@ -93,7 +93,8 @@ export function errorText(e) {
   const code = e?.code || 'unknown';
   const known =
     lookup(messages[i18n.lang]?.errors, code) !== undefined || lookup(messages[FALLBACK]?.errors, code) !== undefined;
-  return known ? t(`errors.${code}`, e?.data || {}) : t('errors.unknown', { code });
+  // e.data: the details of an API error; a stored job error ({code, detail, tool …}) carries them itself
+  return known ? t(`errors.${code}`, e?.data || e || {}) : t('errors.unknown', { code });
 }
 
 /** Short date in the chosen language. Server times are UTC "YYYY-MM-DD HH:MM:SS". */

@@ -14,6 +14,8 @@ import {
   checkOrca,
   checkNozzle,
   checkLanes,
+  checkAutoload,
+  unloadedTools,
   tooDamp,
   EXTERNAL,
 } from './precheck.js';
@@ -284,4 +286,25 @@ test('materials without a profile of their own: PLA as a warning, a related prof
   assert.equal(family.warn, undefined);
   assert.deepEqual(checkProfileFallback({ warnings: [] }), []);
   assert.ok(precheck({ warnings }).some((x) => x.key === 'profile_none'));
+});
+
+test('U1: an unloaded tool with a spool is loaded before the start (note), one without a spool is a warning', () => {
+  const printer = { ...u1, autoload: true };
+  const filaments = [
+    fil('PLA', slot(0, '1', { loaded: true, detected: true }), 0),
+    fil('PLA', slot(2, '3', { loaded: false, detected: true }), 1),
+    fil('PETG', slot(2, '3', { loaded: false, detected: true }), 2), // same tool: named once
+    fil('PLA', slot(3, '4', { loaded: false, detected: false }), 3),
+  ];
+  assert.deepEqual(unloadedTools({ printer, filaments }), { load: ['3'], missing: ['4'] });
+  const out = checkAutoload({ printer, filaments });
+  assert.deepEqual(ids(out), ['no_spool:4', 'autoload:3']);
+  assert.equal(out[0].warn, true);
+  assert.deepEqual(out[1].vars, { slot: '3' });
+  assert.ok(ids(precheck({ printer, filaments })).includes('autoload:3'));
+  // printers that don't load by themselves: nothing (their start check says it)
+  assert.deepEqual(checkAutoload({ printer: u1, filaments }), []);
+  assert.deepEqual(checkAutoload({ printer: null, filaments }), []);
+  // loaded state unknown (null): no note
+  assert.deepEqual(checkAutoload({ printer, filaments: [fil('PLA', slot(1, '2', { loaded: null }), 0)] }), []);
 });

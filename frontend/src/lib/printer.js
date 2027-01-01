@@ -38,6 +38,7 @@ export const DEFAULT_CAPS = {
   timelapses: false,
   experimental: null,
   filament_swap: null,
+  filament_autoload: false,
   bed_size: null,
   gcode_flavor: null,
   auto_flow_dynamics: false,
@@ -343,6 +344,15 @@ export function refillsDone(s) {
 }
 
 /** @typedef {{text?: string} | null} Report  reportView() of the printer page */
+
+/** Queue row of a job that loads filament into a tool before its start (U1): job.loading {label, n, of}.
+ *  @param {Translate} t
+ *  @param {{label: string, n: number, of: number}} loading */
+export function loadingText(t, loading) {
+  return loading.of > 1
+    ? t('printers.queue_loading_n', { label: loading.label, n: loading.n, of: loading.of })
+    : t('printers.queue_loading', { label: loading.label });
+}
 
 /** Line under the job name: the error, the pause reason, else the stage. report: reportView() or null.
  *  @param {Translate} t
