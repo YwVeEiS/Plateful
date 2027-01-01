@@ -46,7 +46,9 @@
       <span class="bad"><Icon name="warning" size={16} stroke={2} />{errText}</span>
     {:else if d.held}
       <span class="warn">
-        <Icon name="warning" size={16} stroke={2} />{t('print.held', { reason: heldText(d.held) })}
+        <Icon name="warning" size={16} stroke={2} />{t('print.held', {
+          reason: heldText(d.held, d.chain?.reason_data),
+        })}
       </span>
     {:else if d.pool && !fresh}
       <span>{t('pool.ready_text')}</span>

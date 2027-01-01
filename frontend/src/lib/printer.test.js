@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   caps,
   modelCaps,
+  loadingText,
   bedWidth,
   statusOf,
   controls,
@@ -388,4 +389,10 @@ test('jobs: history, rating, print again', () => {
   assert.equal(showRepeat('error', cancelled, now), false); // a day later
   assert.equal(showRepeat('printing', cancelled, soon), false);
   assert.equal(showRepeat('finished', null, now), false);
+});
+
+test('queue row while a tool is loaded before the start', () => {
+  const tt = (k, v) => `${k}:${JSON.stringify(v)}`;
+  assert.equal(loadingText(tt, { label: '3', n: 1, of: 1 }), 'printers.queue_loading:{"label":"3"}');
+  assert.equal(loadingText(tt, { label: '4', n: 2, of: 2 }), 'printers.queue_loading_n:{"label":"4","n":2,"of":2}');
 });

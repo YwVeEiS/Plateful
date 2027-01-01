@@ -27,7 +27,7 @@ class FakePrinter(ProtocolCaps, Adapter):
     async def _noop(self, pid):
         return None
 
-    def check_ready(self, mapping):
+    def check_ready(self, mapping, autoload=False):
         return None
 
 

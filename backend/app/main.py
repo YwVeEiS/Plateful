@@ -65,6 +65,7 @@ async def lifespan(app: FastAPI):
     if not app.state.testing:
         scheduler.start()
         await manager.start()
+        await printing.jobs.fail_interrupted()  # before the queue: their printers are free again
         dispatch.kick()  # orders that waited while the server was down
         cleaner = asyncio.create_task(printing.cleanup_loop())
         detector = asyncio.create_task(detect.loop())

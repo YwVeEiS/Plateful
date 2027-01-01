@@ -93,6 +93,7 @@ CAPABILITIES: Capabilities = {
     "filament_load": False,  # load the filament of a slot
     "filament_unload": None,  # "slot" (unload a slot) | "current" (unload whatever is loaded)
     "timelapses": False,  # the printer keeps timelapse videos (timelapses(), timelapse_fetch(), …)
+    "filament_autoload": False,  # loads the filament of an unloaded tool by itself before the start (load_tool())
     "filament_swap": None,  # more colours than slots, spool swapped during the print: "live" (a free slot can be
     # swapped while printing, AMS) | "pause" (only in the pause, toolchanger) | None (not offered)
     "experimental": None,  # support is still experimental: key of the note in the frontend ("anycubic" | "qidi")
@@ -122,6 +123,7 @@ class Adapter:
         self.on_change = on_change
         self.state = empty_state()
         self.reported_tools: list[Tool] = []  # tools as the printer reports them, before the entries from slots.py
+        self.loading: int | None = None  # tool being loaded before a start (load_tool()): the printer is busy
 
     @property
     def id(self) -> int:
@@ -220,7 +222,7 @@ class Adapter:
         return None
 
     def ensure_idle(self) -> None:
-        if self.state["status"] in BUSY:
+        if self.state["status"] in BUSY or self.loading is not None:
             raise PrinterError("printer_busy")
         if self.state["status"] == "offline":
             raise PrinterError("printer_offline")
@@ -232,12 +234,23 @@ class Adapter:
     async def settings_changed(self) -> None:
         """A printer setting the state depends on changed (e.g. the lanes): evaluate the state again."""
 
-    def check_ready(self, mapping: list[int]) -> None:
-        """Before starting: is the printer free, are the tools loaded? Raises PrinterError."""
+    def loadable(self, mapping: list[int]) -> list[int]:
+        """Tools of the mapping that aren't loaded but that the printer can load by itself before the start
+        (load_tool()), each once, in mapping order. Empty for printers that can't."""
+        return []
+
+    async def load_tool(self, tool: int) -> None:
+        """Load the filament of a tool before a start; returns once it's loaded, raises PrinterError otherwise
+        (load_failed, load_timeout, …). Sets self.loading while it runs."""
+        raise PrinterError("not_supported")
+
+    def check_ready(self, mapping: list[int], autoload: bool = False) -> None:
+        """Before starting: is the printer free, are the tools loaded? Raises PrinterError.
+        autoload: tools the printer loads before the start (loadable()) count as ready."""
         st = self.state["status"]
         if st == "offline":
             raise PrinterError("printer_offline")
-        if st in ("printing", "preparing", "paused"):
+        if st in ("printing", "preparing", "paused") or self.loading is not None:
             raise PrinterError("printer_busy")
         if st == "error" and self.state.get("error") not in (None, ""):
             raise PrinterError("printer_error", str(self.state.get("error")))

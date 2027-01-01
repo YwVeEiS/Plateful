@@ -21,6 +21,7 @@ import json
 import logging
 import re
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -82,6 +83,22 @@ UPLOAD_DIR = "plateful"
 RUNOUT_MODULE, RUNOUT_CODE = 523, 0
 ACTION_REPLENISHING = 131
 REFILL_DECIDE_S = 45  # paused on runout with action IDLE this long: the printer found nothing, it waits for someone
+
+# Loading an unloaded tool before the start (AUTO_FEEDING … LOAD=1 → filament_feed FEED_AUTO): the U1 homes X/Y,
+# picks the tool, heats, feeds and flushes by itself and switches the heater off again; its own stages time out
+# after 45 to 60 s each. Plateful waits this long for the answer, then reports load_timeout and never starts.
+LOAD_TIMEOUT_S = 300
+FEED_QUERY = "/printer/objects/query?filament_feed%20left&filament_feed%20right"
+# feeder states of a load still running (u1-klipper filament_feed FEED_STA_LOAD_*)
+LOADING_STATES = {
+    "load_prepare",
+    "load_homing",
+    "load_picking",
+    "load_heating",
+    "load_feeding",
+    "load_extruding",
+    "load_flushing",
+}
 
 # WebSocket: retry after a failed or dropped socket, doubling up to the maximum; a socket that ran this long
 # counts as good (backoff starts from the minimum again)
@@ -154,6 +171,7 @@ U1_CAPS: Capabilities = {
     "manual_lanes": False,
     "filament_system": "toolchanger",
     "filament_swap": "pause",  # MAP_TABLE takes several filaments per tool; a parked tool keeps its filament
+    "filament_autoload": True,  # an unloaded tool with filament in its feeder is loaded before the start
 }
 
 
@@ -217,6 +235,9 @@ class MoonrakerAdapter(Adapter):
         self._filas_retry = 0.0  # monotonic time to fetch the lists again after a failure
         self._nozzle: str | None = None  # nozzle_diameter of [extruder] in the Klipper config
         self._paused_at: float | None = None  # since when print_stats says "paused" (automatic refill)
+        self._feed: Feed = {}  # U1: filament_feed per extruder of the last state (can this tool be loaded?)
+        # after a load Plateful stopped waiting for (timeout, connection lost): ends self.loading once it's true
+        self._load_over: Callable[[Feed], bool] | None = None
 
     async def start(self) -> None:
         self.client = httpx.AsyncClient(base_url=self.base, timeout=httpx.Timeout(8, connect=4))
@@ -312,6 +333,7 @@ class MoonrakerAdapter(Adapter):
                 self._fails += 1
                 if self._fails >= 2 and self.state["status"] != "offline":
                     log.info("Klipper %s not reachable: %s", self.printer.get("host"), e)
+                    self.loading, self._load_over = None, None  # a load it lost track of ended with the printer
                     await self._changed(empty_state())
                     self._objects = None  # explore again after the restart
             # poll again right after a control command (_wake), otherwise on schedule
@@ -520,11 +542,10 @@ class MoonrakerAdapter(Adapter):
                     for i in range(max(1, len(self._extruders), self._lanes()))
                 ]
         ptc = s.get("print_task_config") or {}
-        feed: Feed = {}
-        for side in ("left", "right"):
-            for k, v in (s.get(f"filament_feed {side}") or {}).items():
-                if k.startswith("extruder"):
-                    feed[int(k[8:] or 0)] = v
+        feed = _feed(s)
+        self._feed = feed
+        if self.loading is not None and self._load_over is not None and self._load_over(feed):
+            self.loading, self._load_over = None, None  # a load Plateful lost track of has ended on the printer
         tools: list[Tool] = st["tools"] if not self._u1 else []
         types = ptc.get("filament_type") or [] if self._u1 else []
         cards = ((s.get("filament_detect") or {}).get("info")) or []
@@ -640,12 +661,75 @@ class MoonrakerAdapter(Adapter):
         if wrong:
             raise PrinterError("lane_order", ",".join(map(str, wrong)), filaments=wrong)
 
-    def check_ready(self, mapping: list[int]) -> None:
-        super().check_ready(mapping)
+    def check_ready(self, mapping: list[int], autoload: bool = False) -> None:
+        super().check_ready(mapping, autoload)
         tools = {t["index"]: t for t in self.state.get("tools", [])}
-        not_loaded = [m + 1 for m in mapping if m >= 0 and m in tools and tools[m].get("loaded") is False]
-        if not_loaded:
-            raise PrinterError("tool_not_loaded", ",".join(map(str, not_loaded)), tools=not_loaded)
+        skip = set(self.loadable(mapping)) if autoload else set()
+        not_loaded = [m for m in dict.fromkeys(mapping) if m >= 0 and m in tools and tools[m].get("loaded") is False]
+        not_loaded = [m for m in not_loaded if m not in skip]
+        if not not_loaded:
+            return
+        labels = [m + 1 for m in not_loaded]
+        if autoload and self._u1:  # say why the printer can't load it by itself
+            feed = [self._feed.get(m) or {} for m in not_loaded]
+            if any(not f.get("filament_detected") for f in feed):
+                raise PrinterError("tool_no_filament", ",".join(map(str, labels)), tools=labels)
+            if any(f.get("disable_auto") for f in feed):
+                raise PrinterError("tool_autoload_off", ",".join(map(str, labels)), tools=labels)
+        raise PrinterError("tool_not_loaded", ",".join(map(str, labels)), tools=labels)
+
+    def loadable(self, mapping: list[int]) -> list[int]:
+        """U1: tools without loaded filament whose feeder holds a spool and may load it (auto feeding on)."""
+        if not self._u1 or "gcode_macro AUTO_FEEDING" not in (self._objects or []):
+            return []
+        tools = {t["index"]: t for t in self.state.get("tools", [])}
+        return [
+            m
+            for m in dict.fromkeys(mapping)
+            if m >= 0 and m in tools and tools[m].get("loaded") is False and _can_feed(self._feed.get(m))
+        ]
+
+    async def load_tool(self, tool: int) -> None:
+        """Load the filament of a U1 tool with the printer's own routine, the same as "Load" on its screen
+        (AUTO_FEEDING EXTRUDER=n LOAD=1). The answer alone doesn't prove it: the firmware returns without a word
+        when the feeder is missing or auto feeding is off, so the channel has to report load_finish afterwards."""
+        label = str(tool + 1)
+        if tool not in self.loadable([tool]):
+            raise PrinterError("load_failed", "not loadable", tool=label)
+        self.ensure_idle()
+        self.loading, self._load_over = tool, None
+        still_loading = False
+        try:
+            try:
+                await self._gcode(
+                    f"AUTO_FEEDING EXTRUDER={tool} LOAD=1", timeout=LOAD_TIMEOUT_S, timeout_code="load_timeout"
+                )
+            except PrinterError as e:
+                if e.code == "printer_refused":
+                    raise PrinterError("load_failed", e.detail, tool=label) from None
+                # no answer: Klipper may still be loading, the printer stays busy until its feeder says it's over
+                still_loading = True
+                code = "load_timeout" if e.code == "load_timeout" else e.code
+                raise PrinterError(code, e.detail, tool=label) from None
+            fd = await self._feed_now(tool)
+            if fd.get("channel_state") != "load_finish" or fd.get("channel_error") not in (None, "ok"):
+                detail = f"{fd.get('channel_state')}/{fd.get('channel_error')}"
+                raise PrinterError("load_failed", detail, tool=label)
+        finally:
+            if still_loading:
+                self._load_over = lambda feed: (feed.get(tool) or {}).get("channel_state") not in LOADING_STATES
+            else:
+                self.loading = None
+            self._wake.set()
+
+    async def _feed_now(self, tool: int) -> JSON:
+        """The feeder state of a tool as the printer reports it right now (not the cached state)."""
+        try:
+            r = await self._api().get(FEED_QUERY)
+            r.raise_for_status()
+            return _feed(r.json()["result"]["status"]).get(tool) or {}
+        except _ANSWER_ERRORS as e:
+            raise PrinterError("printer_unreachable", str(e)) from None
 
     # --- Timelapse: Moonraker root "timelapse" (MP4 and JPG with the same name) ---
     async def timelapses(self) -> list[JSON]:
@@ -752,11 +836,15 @@ class MoonrakerAdapter(Adapter):
         self._meta.pop(remote, None)
         return remote
 
-    async def _gcode(self, script: str, timeout: float = 30) -> None:
+    async def _gcode(self, script: str, timeout: float = 30, timeout_code: str | None = None) -> None:
+        """Run G-code and wait for Klipper's answer. timeout_code: error code when the answer doesn't come in time
+        (the printer may still be working on it), instead of printer_unreachable."""
         try:
             r = await self._api().post(
                 "/printer/gcode/script", params={"script": script}, timeout=httpx.Timeout(timeout, connect=5)
             )
+        except httpx.ReadTimeout as e:
+            raise PrinterError(timeout_code or "printer_unreachable", str(e)) from None
         except httpx.HTTPError as e:
             raise PrinterError("printer_unreachable", str(e)) from None
         if r.status_code >= 300:
@@ -915,6 +1003,22 @@ class MoonrakerAdapter(Adapter):
             raise PrinterError("printer_unreachable", str(e)) from None
         if r.status_code >= 300:
             raise PrinterError("printer_refused", r.text[:300])
+
+
+def _feed(s: JSON) -> Feed:
+    """filament_feed left|right of a status answer per extruder index."""
+    feed: Feed = {}
+    for side in ("left", "right"):
+        for k, v in (s.get(f"filament_feed {side}") or {}).items():
+            if k.startswith("extruder") and isinstance(v, dict):
+                feed[int(k[8:] or 0)] = v
+    return feed
+
+
+def _can_feed(fd: JSON | None) -> bool:
+    """A U1 feeder that loads by itself: module there, spool detected, auto feeding not switched off."""
+    fd = fd or {}
+    return bool(fd.get("module_exist") and fd.get("filament_detected") and not fd.get("disable_auto"))
 
 
 def _label(i: object) -> str | None:

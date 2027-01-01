@@ -26,6 +26,9 @@ from .common import _now, log
 router = APIRouter(prefix="/api", tags=["printing"])
 
 _job_tasks: dict[int, asyncio.Task] = {}
+# Jobs loading filament into a tool before the start (U1): job id → {"printer_id", "tool", "label", "n", "of"}.
+# Only in memory: the web app shows it while the job is "sending"; the printer counts as busy meanwhile.
+_loading: dict[int, dict] = {}
 
 
 class JobIn(BaseModel):
@@ -50,11 +53,17 @@ def public_job(r: dict) -> dict:
         "options": json.loads(r["options"] or "{}"),
         "remote_file": r["remote_file"],
         "error": json.loads(r["error"]) if r["error"] else None,
+        "loading": _loading_view(r["id"]),
         "position": r["position"],
         "created_at": r["created_at"],
         "started_at": r["started_at"],
         "finished_at": r["finished_at"],
     }
+
+
+def _loading_view(job_id: int) -> dict | None:
+    x = _loading.get(job_id)
+    return {k: x[k] for k in ("tool", "label", "n", "of")} if x else None
 
 
 def _job_mapping(slice_row: dict) -> list[int]:
@@ -148,11 +157,13 @@ def _ensure_can_start(printer_id: int, mapping: list[int], plate_confirmed: bool
     a = manager.adapters.get(printer_id)
     if not a:
         raise HTTPException(404, {"code": "printer_not_found"})
+    if any(x["printer_id"] == printer_id for x in _loading.values()):
+        raise HTTPException(409, {"code": "printer_busy"})  # another job loads filament before its start
     pub = manager.public(printer_id)
     if not plate_confirmed and not pub["plate_clear"]:
         raise HTTPException(409, {"code": "plate_not_clear"})
     try:
-        a.check_ready([m for m in mapping if m >= 0])
+        a.check_ready([m for m in mapping if m >= 0], autoload=True)
         a.check_mapping(mapping)
     except PrinterError as e:
         raise HTTPException(409, {"code": e.code, "detail": e.detail, **e.extra}) from None
@@ -211,7 +222,42 @@ async def _new_job(
     warnings = _start_warnings(s)
     if warnings:
         out["warnings"] = warnings
+    if action == "print":
+        _add_autoload(out, printer_id, mapping)
     return out
+
+
+def _add_autoload(out: dict, printer_id: int, mapping: list[int]) -> None:
+    """The answer to a start names the tools the printer loads first (labels), for the web app's message."""
+    a = manager.adapters.get(printer_id)
+    tools = a.loadable(mapping) if a else []
+    if tools:
+        out["autoload"] = [_tool_label(a, t) for t in tools]
+
+
+def _tool_label(a, tool: int) -> str:
+    return next((t["label"] for t in a.state.get("tools") or [] if t["index"] == tool), str(tool + 1))
+
+
+async def _load_tools(job_id: int, a, mapping: list[int]) -> None:
+    """Before the start: load the tools that have a spool in the feeder but no filament in the nozzle (U1), one
+    after another, with the progress on the job. Raises PrinterError; then nothing was started."""
+    tools = a.loadable(mapping)
+    try:
+        for n, tool in enumerate(tools, 1):
+            _loading[job_id] = {
+                "printer_id": a.id,
+                "tool": tool,
+                "label": _tool_label(a, tool),
+                "n": n,
+                "of": len(tools),
+            }
+            await _broadcast_job(job_id)
+            log.info("Job %s: loading filament into tool %s", job_id, tool + 1)
+            await a.load_tool(tool)
+    finally:
+        if _loading.pop(job_id, None):
+            await _broadcast_job(job_id)
 
 
 def _start_warnings(s: dict) -> list[dict]:
@@ -243,6 +289,9 @@ async def _send(job_id: int, start: bool) -> None:
             raise PrinterError("printer_not_found")
         if not path.exists():
             raise PrinterError("slice_missing")
+        mapping = json.loads(j["mapping"])
+        if start:  # an unloaded tool first (U1): upload and start only once every tool is loaded
+            await _load_tools(job_id, a, mapping)
         planned = json.loads(j["options"] or "{}").get("swaps")
         if planned:  # the job's own copy with the pauses for the spool swaps
             copy = path.parent / f"job_{job_id}{out_ext}"
@@ -252,7 +301,7 @@ async def _send(job_id: int, start: bool) -> None:
                 raise PrinterError("swap_failed", str(e)) from None
             path = copy
         try:
-            remote = await a.send_job(path, remote_name, json.loads(j["mapping"]), start, json.loads(j["options"]))
+            remote = await a.send_job(path, remote_name, mapping, start, json.loads(j["options"]))
         finally:
             if planned:
                 path.unlink(missing_ok=True)
@@ -273,7 +322,7 @@ async def _send(job_id: int, start: bool) -> None:
             conn,
             job_id,
             status="failed",
-            error=json.dumps({"code": e.code, "detail": e.detail[:300]}),
+            error=json.dumps({"code": e.code, "detail": e.detail[:300], **_json_extra(e.extra)}),
             finished_at=_now(),
         )
     except Exception as e:  # noqa: BLE001 – task boundary: any other error marks the job failed
@@ -289,6 +338,28 @@ async def _send(job_id: int, start: bool) -> None:
         conn.close()
         _job_tasks.pop(job_id, None)
     await _broadcast_job(job_id)
+
+
+async def fail_interrupted() -> None:
+    """At startup: jobs still "sending" lost their task with the last server (restart during an upload or a
+    filament load). Whether the printer started is unknown: mark them failed, the user looks and starts again."""
+    conn = db.connect()
+    try:
+        ids = [r[0] for r in conn.execute("SELECT id FROM jobs WHERE status = 'sending'")]
+        for jid in ids:
+            _set_job(conn, jid, status="failed", error=json.dumps({"code": "interrupted"}), finished_at=_now())
+    finally:
+        conn.close()
+    for jid in ids:
+        log.warning("Job %s was still being sent when the server stopped: marked failed", jid)
+        await _broadcast_job(jid)  # orders follow (dispatch.on_job)
+
+
+def _json_extra(extra: dict) -> dict:
+    """Extra fields of a PrinterError that go into the job's error (e.g. the tool that didn't load)."""
+    return {
+        k: v for k, v in extra.items() if isinstance(v, (str, int, float, bool, list)) and k not in ("code", "detail")
+    }
 
 
 @router.get("/jobs")
@@ -337,6 +408,7 @@ async def start_job(
     warnings = _start_warnings(s) if s else []
     if warnings:
         out["warnings"] = warnings
+    _add_autoload(out, j["printer_id"], mapping)
     return out
 
 

@@ -20,7 +20,7 @@ import {
 import { deviceSlicer } from './nativeapp.js';
 import { sliceOnDevice } from './device.js';
 import { flowCaliDefault } from './calib.js';
-import { precheck } from './precheck.js';
+import { precheck, unloadedTools } from './precheck.js';
 import { colorFor } from './swaps.js';
 import { fixedLanes, ownLanes } from './lanes.js';
 import { enclosed } from './materials.js';
@@ -293,6 +293,7 @@ export class PrintDraft {
                 enclosed: enclosed(this.printer.model, this.model),
                 plates: this.model?.plates ?? [],
                 fixedLanes: fixedLanes(this.printer),
+                autoload: !!this.caps.filament_autoload,
               },
           plate: this.pool ? null : this.plateType,
           filaments: this.checkFilaments,
@@ -303,6 +304,15 @@ export class PrintDraft {
           warnings: this.fresh ? (this.result.warnings ?? []) : [],
           now: Date.now(),
         })
+      : [],
+  );
+  // tools the printer loads before the start (U1), labels: for the "print started" message
+  loadTools = $derived(
+    this.printer && !this.pool
+      ? unloadedTools({
+          printer: { autoload: !!this.caps.filament_autoload },
+          filaments: this.checkFilaments,
+        }).load
       : [],
   );
   finishedJob = $derived(finishedJobName(this.printer?.state));
@@ -490,7 +500,14 @@ export class PrintDraft {
       const n = chain.jobs?.length ?? 1;
       const key = { print: 'print.started', queue: 'print.queued', upload: 'print.uploaded' }[chain.action];
       const name = this.printer?.name ?? '';
-      toast(n > 1 ? t('print.plates_sent', { n, name }) : t(key, { name }));
+      const load = chain.action === 'print' ? this.loadTools : [];
+      toast(
+        n > 1
+          ? t('print.plates_sent', { n, name })
+          : load.length
+            ? t('print.started_loading', { tools: load.join(', '), name })
+            : t(key, { name }),
+      );
       go('/');
     });
   }

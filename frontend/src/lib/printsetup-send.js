@@ -182,7 +182,9 @@ export async function send(d, action, plateConfirmed = false) {
     toast(
       rest.length
         ? t('print.plates_sent', { n: rest.length + 1, name: d.printer.name })
-        : t(key, { name: d.printer.name }),
+        : job.autoload?.length
+          ? t('print.started_loading', { tools: job.autoload.join(', '), name: d.printer.name })
+          : t(key, { name: d.printer.name }),
     );
     go('/');
   } catch (e) {
@@ -237,9 +239,9 @@ export function sliceErrorText(d) {
   return '';
 }
 
-export function heldText(code) {
+export function heldText(code, data = null) {
   if (code === 'nozzle_too_soft') return t('print.nozzle_too_soft');
-  return errorText({ code });
+  return errorText({ code, data });
 }
 
 /** Cut: split in the browser, put it into the library as a new 3MF, then go on with the new file. */
