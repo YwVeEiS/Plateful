@@ -105,6 +105,9 @@ export default {
     delete_confirm: 'Really delete the account “{name}”? This can’t be undone.',
     reset_link: 'Password reset link',
     reset_text: 'Valid for 24 hours. Send it to {name}.',
+    reset_own_hint:
+      'Forgot your password? The link lets you set a new one. Role, disable and delete only work for other accounts.',
+    reset_own_text: 'Valid for 24 hours. Open it and set a new password, then sign in again on all devices.',
     role_admin_hint: 'Can do everything, including managing accounts and settings.',
     role_user_hint: 'Can print and control printers.',
   },

@@ -6,6 +6,7 @@
   import { post } from '../lib/api.js';
   import { t, errorText } from '../lib/i18n.svelte.js';
   import { go } from '../lib/router.svelte.js';
+  import { loadSession } from '../lib/session.svelte.js';
 
   let { token } = $props();
   let password = $state('');
@@ -20,6 +21,7 @@
     try {
       await post('/auth/reset', { token, password });
       done = true;
+      await loadSession(); // the reset ends all sessions of the account, also a signed-in one here
     } catch (err) {
       error = errorText(err);
     } finally {

@@ -105,6 +105,10 @@ export default {
     delete_confirm: 'Konto „{name}“ wirklich löschen? Das lässt sich nicht rückgängig machen.',
     reset_link: 'Link zum Passwort-Zurücksetzen',
     reset_text: 'Gilt 24 Stunden. Schick ihn an {name}.',
+    reset_own_hint:
+      'Passwort vergessen? Mit dem Link setzt du ein neues. Rolle, Sperren und Löschen gehen nur bei anderen Konten.',
+    reset_own_text:
+      'Gilt 24 Stunden. Öffne ihn und setz ein neues Passwort, danach meldest du dich auf allen Geräten neu an.',
     role_admin_hint: 'Darf alles, auch Konten und Einstellungen verwalten.',
     role_user_hint: 'Darf drucken und Drucker steuern.',
   },

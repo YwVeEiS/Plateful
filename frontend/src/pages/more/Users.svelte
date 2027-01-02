@@ -32,6 +32,8 @@
   // chosen account
   let selected = $state(null);
   let userOpen = $state(false);
+  // your own account: only the reset link (role, disable and delete are for other accounts)
+  const own = $derived(selected?.id === session.user.id);
 
   const baseUrl = `${location.origin}${location.pathname}`;
 
@@ -93,7 +95,6 @@
   }
 
   function openUser(u) {
-    if (u.id === session.user.id) return;
     selected = u;
     userOpen = true;
   }
@@ -114,7 +115,7 @@
       userOpen = false;
       showLink(
         t('users.reset_link'),
-        t('users.reset_text', { name: selected.display_name || selected.username }),
+        own ? t('users.reset_own_text') : t('users.reset_text', { name: selected.display_name || selected.username }),
         `${baseUrl}#/reset/${r.token}`,
       );
     } catch (e) {
@@ -170,7 +171,7 @@
 
   <List header={t('users.accounts')}>
     {#each users as u (u.id)}
-      <Row onclick={u.id === session.user.id ? undefined : () => openUser(u)} chevron={u.id !== session.user.id}>
+      <Row onclick={() => openUser(u)} chevron>
         <span class="user">
           <span class="avatar" class:off={u.disabled}>{(u.display_name || u.username).slice(0, 1).toUpperCase()}</span>
           <span class="who">
@@ -229,7 +230,12 @@
 </Sheet>
 
 <Sheet bind:open={userOpen} title={selected?.display_name || selected?.username || ''}>
-  {#if selected}
+  {#if selected && own}
+    <p class="subhead">{t('users.reset_own_hint')}</p>
+    <List>
+      <Row icon="key" tint="#ff9500" title={t('users.reset_link')} onclick={resetLink} />
+    </List>
+  {:else if selected}
     <List>
       {#if selected.role !== 'admin'}
         <Row icon="shield" tint="#007aff" title={t('users.make_admin')} onclick={() => patchUser({ role: 'admin' })} />
