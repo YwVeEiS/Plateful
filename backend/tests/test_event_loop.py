@@ -4,6 +4,14 @@ While a handler blocks the loop, the printer status, the camera relay and every 
 the requests in an event loop in debug mode: asyncio then logs every step of a task (callback) that takes longer
 than `slow_callback_duration`, and the test fails on such a step. Rule: a handler is only `async` when it really
 waits; heavy file, zip, hashing or CPU work goes into `asyncio.to_thread` (see README, Development).
+
+Against false alarms on slow shared CI runners (steps of 0.1-0.2 s seen there that take < 0.03 s on a Mac):
+- Every zip open is slowed down by SLOW_STORAGE, well above LIMIT: a zip opened in a handler blocks the loop by at
+  least that much on any machine, while the normal steps keep a wide margin below the limit.
+- FastAPI sets up its routes on the first request that passes them (0.02-0.05 s on a Mac, in the loop). That happens
+  once per process and is not the app's doing, so one request runs through all routes before measuring.
+- A request that blocked the loop is run once more, and only a block that comes back counts (a stall of the runner
+  doesn't). Not caught any more: a block that happens only on the first request of a process.
 """
 
 import asyncio
@@ -21,8 +29,8 @@ from app import db, dispatch, printing
 from app.engine import slicer
 from app.main import app
 
-LIMIT = 0.1  # seconds a single step of the event loop may take
-SLOW_STORAGE = float(os.environ.get("PLATEFUL_LOOP_TEST_SLOW", "0.15"))  # extra seconds to open a zip
+LIMIT = 0.25  # seconds a single step of the event loop may take
+SLOW_STORAGE = float(os.environ.get("PLATEFUL_LOOP_TEST_SLOW", "0.4"))  # extra seconds to open a zip (> LIMIT)
 RECORD = 0.005  # steps from this long on are recorded (to report the longest one)
 SIZE_MB = float(os.environ.get("PLATEFUL_LOOP_TEST_MB", "15"))  # size of the synthetic 3MF file (measured with 50)
 
@@ -134,10 +142,13 @@ def test_big_3mf_upload_and_slice_start_keep_loop_free(client, admin, monkeypatc
 
     edit = [{"src": 0, "m": [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]}]
 
+    uploads = []
+
     async def upload():
+        uploads.append(1)  # a new name each time: the same file under the same name is not stored again
         async with _asgi(client) as c, asyncio.timeout(120):
             with open(src, "rb") as fh:
-                r = await c.post("/api/files", files={"file": ("big.3mf", fh, "model/3mf")})
+                r = await c.post("/api/files", files={"file": (f"big{len(uploads)}.3mf", fh, "model/3mf")})
             assert r.status_code == 200, r.text
             return r.json()["id"]
 
@@ -157,11 +168,21 @@ def test_big_3mf_upload_and_slice_start_keep_loop_free(client, admin, monkeypatc
             r = await c.post("/api/orders", json={"file_id": fid, "edit": edit})
             assert r.status_code == 201, r.text
 
+    def measured(coro_fn):
+        """watch_loop, run a second time when a step took too long: only a block that repeats is the app's."""
+        result, steps = watch_loop(coro_fn)
+        if steps and steps[0][0] > LIMIT:
+            print(f"\n{coro_fn.__name__}: step of {steps[0][0]:.3f} s, running it again")  # noqa: T201
+            result, steps = watch_loop(coro_fn)
+        return result, steps
+
+    # FastAPI's one-time route setup, outside the measurement: an unknown path runs through all routes
+    assert client.get("/api/loop-test-warm-up").status_code == 404
     mb = src.stat().st_size / 1e6
-    fid, up_steps = watch_loop(upload)
-    sid, slice_steps = watch_loop(slice_start)
-    assert started and started[0].workdir.name == str(sid)
-    _, order_steps = watch_loop(order)
+    fid, up_steps = measured(upload)
+    sid, slice_steps = measured(slice_start)
+    assert started and started[-1].workdir.name == str(sid)
+    _, order_steps = measured(order)
     slow = []
     for what, steps in (("upload", up_steps), ("slice start", slice_steps), ("queue order", order_steps)):
         print(f"\n{what} ({mb:.0f} MB 3MF): longest event-loop step {steps[0][0] if steps else 0:.3f} s")  # noqa: T201
