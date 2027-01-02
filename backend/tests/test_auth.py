@@ -122,6 +122,14 @@ def test_password_reset(client, admin):
     assert other.post("/api/auth/login", json={"username": "anna", "password": "neuesPasswort"}).status_code == 200
 
 
+def test_password_reset_for_own_account(client, admin):
+    """An admin who forgot their password creates the link for themselves (More, Users & invites)."""
+    token = client.post(f"/api/admin/users/{admin['id']}/reset").json()["token"]
+    assert client.post("/api/auth/reset", json={"token": token, "password": "neuesPasswort"}).status_code == 200
+    assert client.get("/api/me").status_code == 401  # signed out everywhere, also here
+    assert client.post("/api/auth/login", json={"username": "admin", "password": "neuesPasswort"}).status_code == 200
+
+
 def test_websocket_requires_login(client, admin):
     with client.websocket_connect("/ws") as ws:
         hello = ws.receive_json()
