@@ -5,10 +5,13 @@ the requests in an event loop in debug mode: asyncio then logs every step of a t
 than `slow_callback_duration`, and the test fails on such a step. Rule: a handler is only `async` when it really
 waits; heavy file, zip, hashing or CPU work goes into `asyncio.to_thread` (see README, Development).
 
-A blocking call in a handler blocks the loop on every request (the zip opens are slowed down to make sure of that).
-A shared CI runner sometimes stalls the process for a moment instead (once 0.2 s in the upload, which takes < 0.01 s
-otherwise). So a request that blocked the loop is run once more, and only a block that comes back counts. Not caught
-any more: a block that happens only on the first request of a process (e.g. a cache filled in the loop).
+Against false alarms on slow shared CI runners (steps of 0.1-0.2 s seen there that take < 0.03 s on a Mac):
+- Every zip open is slowed down by SLOW_STORAGE, well above LIMIT: a zip opened in a handler blocks the loop by at
+  least that much on any machine, while the normal steps keep a wide margin below the limit.
+- FastAPI sets up its routes on the first request that passes them (0.02-0.05 s on a Mac, in the loop). That happens
+  once per process and is not the app's doing, so one request runs through all routes before measuring.
+- A request that blocked the loop is run once more, and only a block that comes back counts (a stall of the runner
+  doesn't). Not caught any more: a block that happens only on the first request of a process.
 """
 
 import asyncio
@@ -26,8 +29,8 @@ from app import db, dispatch, printing
 from app.engine import slicer
 from app.main import app
 
-LIMIT = 0.1  # seconds a single step of the event loop may take
-SLOW_STORAGE = float(os.environ.get("PLATEFUL_LOOP_TEST_SLOW", "0.15"))  # extra seconds to open a zip
+LIMIT = 0.25  # seconds a single step of the event loop may take
+SLOW_STORAGE = float(os.environ.get("PLATEFUL_LOOP_TEST_SLOW", "0.4"))  # extra seconds to open a zip (> LIMIT)
 RECORD = 0.005  # steps from this long on are recorded (to report the longest one)
 SIZE_MB = float(os.environ.get("PLATEFUL_LOOP_TEST_MB", "15"))  # size of the synthetic 3MF file (measured with 50)
 
@@ -173,6 +176,8 @@ def test_big_3mf_upload_and_slice_start_keep_loop_free(client, admin, monkeypatc
             result, steps = watch_loop(coro_fn)
         return result, steps
 
+    # FastAPI's one-time route setup, outside the measurement: an unknown path runs through all routes
+    assert client.get("/api/loop-test-warm-up").status_code == 404
     mb = src.stat().st_size / 1e6
     fid, up_steps = measured(upload)
     sid, slice_steps = measured(slice_start)
